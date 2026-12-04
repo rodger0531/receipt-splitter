@@ -1,0 +1,121 @@
+import { expect, test, type Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+
+const receiptImage = fileURLToPath(new URL('./fixtures/synthetic-receipt.jpg', import.meta.url));
+
+/** Fails the test if the app talks to anything but its own origin. */
+function guardNetwork(page: Page) {
+  const external: string[] = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (!['localhost', '127.0.0.1'].includes(u.hostname) && !u.protocol.startsWith('blob') && !u.protocol.startsWith('data')) external.push(r.url());
+  });
+  return () => expect(external, 'external requests').toEqual([]);
+}
+
+async function seedPeopleAndSession(page: Page, opts: { defaultR?: boolean } = {}) {
+  await page.goto('./#/people');
+  await page.getByRole('button', { name: /新增 R、J、C/ }).click();
+  await expect(page.getByText('家用')).toBeVisible();
+  await page.goto('./#/new');
+  await page.getByRole('button', { name: 'R', exact: true }).click();
+  await page.getByRole('button', { name: 'J', exact: true }).click();
+  if (opts.defaultR) await page.getByLabel('預設成員').selectOption({ label: 'R' });
+  await page.getByLabel('名稱').fill('E2E trip');
+  await page.getByRole('button', { name: '建立' }).click();
+  await expect(page.getByRole('heading', { name: 'E2E trip' })).toBeVisible();
+}
+
+async function addLine(page: Page, description: string, amount: string) {
+  await page.getByRole('button', { name: '＋ 新增品項' }).click();
+  const card = page.locator('li').filter({ has: page.getByLabel('品名') }).last();
+  await card.getByLabel('品名').fill(description);
+  await card.getByLabel('品名').blur();
+  await card.getByLabel('金額', { exact: true }).fill(amount);
+  await card.getByLabel('金額', { exact: true }).blur();
+  await expect(page.getByText(description, { exact: true }).first()).toBeVisible();
+}
+
+test('manual receipt: enter, review, assign, settle, survive reload, no network', async ({ page }) => {
+  const noExternal = guardNetwork(page);
+  await seedPeopleAndSession(page, { defaultR: true });
+
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await addLine(page, '衛生紙', '419');
+  await addLine(page, '櫻桃', '399');
+  await page.getByLabel('收據總金額').fill('818');
+  await page.getByLabel('收據總金額').blur();
+  await expect(page.getByRole('status').getByText('與總額相符')).toBeVisible();
+  await page.getByRole('button', { name: /確認完成/ }).click();
+  await expect(page.getByRole('button', { name: '重新編輯' })).toBeVisible();
+
+  await page.getByRole('button', { name: '返回' }).click();
+  await page.getByLabel('付款人').selectOption({ label: 'R' });
+  await page.getByRole('button', { name: '分配品項' }).click();
+  // 衛生紙 → J; 櫻桃 stays with the default member R.
+  const row = page.locator('section').filter({ hasText: '衛生紙' }).first();
+  await row.getByRole('button', { name: 'J', exact: true }).first().click();
+  await page.getByRole('button', { name: '返回' }).click();
+  await page.getByRole('button', { name: '結算' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'J → R' })).toContainText('NT$419');
+
+  await page.reload();
+  await expect(page.getByText(/J → R/)).toBeVisible();
+  noExternal();
+});
+
+test('scan a receipt photo on the device and add it to the session', async ({ page }) => {
+  test.setTimeout(240_000);
+  const noExternal = guardNetwork(page);
+  await seedPeopleAndSession(page);
+  await page.getByRole('button', { name: /拍照辨識/ }).click();
+  await page.locator('input[type=file][multiple]').setInputFiles(receiptImage);
+  await page.getByRole('button', { name: '辨識 1 張照片' }).click();
+  await expect(page.getByText('找到 1 張收據')).toBeVisible({ timeout: 200_000 });
+  await page.getByRole('button', { name: '加入分帳' }).click();
+  await expect(page.getByText('與總額相符')).toBeVisible();
+  await page.getByText(/1\. 賣場/).click();
+  await expect(page.getByText('COUPON FOR #1022330')).toBeVisible();
+  noExternal();
+});
+
+test('works offline after the first load', async ({ page, context }) => {
+  await page.goto('./');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload(); // now controlled by the service worker
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /新增分帳/ })).toBeVisible();
+  await seedPeopleAndSession(page);
+  await expect(page.getByText('離線中')).toBeVisible();
+  // The lazily loaded capture page and the OCR assets are precached.
+  await page.getByRole('button', { name: /拍照辨識/ }).click();
+  await expect(page.getByRole('heading', { name: '拍照辨識' })).toBeVisible();
+  const cached = await page.evaluate(async () => {
+    const urls = ['ocr/tessdata/chi_tra.traineddata.gz', 'ocr/worker.min.js', 'ocr/core/tesseract-core-simd-lstm.wasm.js'];
+    return Promise.all(urls.map(async (u) => (await fetch(u)).ok));
+  });
+  expect(cached).toEqual([true, true, true]);
+});
+
+test('backup round trip; a malformed file changes nothing', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.goto('./#/settings');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '匯出備份' }).click()]);
+  const path = await download.path();
+
+  const input = page.locator('input[type=file][accept*=json]');
+  await input.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"format":"nope"}') });
+  await expect(page.getByText('這不是有效的備份檔')).toBeVisible();
+
+  await input.setInputFiles(path);
+  await expect(page.getByText(/4 位成員、0 個組合、1 筆分帳/)).toBeVisible();
+  await page.getByRole('button', { name: '全部取代' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '確認' }).click();
+  await expect(page.getByText('已還原。')).toBeVisible();
+  await page.goto('./');
+  await expect(page.getByText('E2E trip')).toBeVisible();
+});

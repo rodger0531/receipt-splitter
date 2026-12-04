@@ -1,0 +1,56 @@
+import { describe, expect, test } from 'vitest';
+import { describeAllocation, everyone, percentToShares, toggleMember } from '../../src/core/allocationEdit.ts';
+import { parseRoute, routePath, type Route } from '../../src/app/router.ts';
+import { translate } from '../../src/app/i18n.ts';
+import { en } from '../../src/locales/en.ts';
+import { zhTW } from '../../src/locales/zh-TW.ts';
+
+const order = ['R', 'J', 'C'];
+const members = order.map((id) => ({ personId: id, name: id, initials: id, color: '' }));
+
+describe('chip toggling', () => {
+  test('none → sole → equal → back', () => {
+    let a = toggleMember(null, 'J', order);
+    expect(a).toEqual({ kind: 'sole', memberId: 'J' });
+    a = toggleMember(a, 'R', order);
+    expect(a).toEqual({ kind: 'equal', memberIds: ['R', 'J'] }); // session order, not tap order
+    a = toggleMember(a, 'J', order);
+    expect(a).toEqual({ kind: 'sole', memberId: 'R' });
+    expect(toggleMember(a, 'R', order)).toBeNull();
+  });
+  test('custom split collapses to its members when tapped', () => {
+    expect(toggleMember({ kind: 'shares', shares: [{ memberId: 'J', weight: 1 }, { memberId: 'R', weight: 2 }] }, 'C', order)).toEqual({ kind: 'equal', memberIds: ['R', 'J', 'C'] });
+    expect(everyone(order)).toEqual({ kind: 'equal', memberIds: order });
+  });
+  test('percent → integer weights, only when it sums to 100', () => {
+    expect(percentToShares([{ memberId: 'R', percent: 50 }, { memberId: 'J', percent: 50 }])).toEqual({ kind: 'shares', shares: [{ memberId: 'R', weight: 500 }, { memberId: 'J', weight: 500 }] });
+    expect(percentToShares([{ memberId: 'R', percent: 33.3 }, { memberId: 'J', percent: 66.7 }])).not.toBeNull();
+    expect(percentToShares([{ memberId: 'R', percent: 60 }, { memberId: 'J', percent: 50 }])).toBeNull();
+    expect(percentToShares([{ memberId: 'R', percent: 100 }])).toEqual({ kind: 'sole', memberId: 'R' });
+  });
+  test('descriptions', () => {
+    expect(describeAllocation({ kind: 'shares', shares: [{ memberId: 'J', weight: 1 }, { memberId: 'R', weight: 2 }] }, members)).toBe('J 1 : R 2');
+    expect(describeAllocation({ kind: 'fixed', fixed: [{ memberId: 'J', amount: 10000 }], remainder: { kind: 'equal', memberIds: ['R', 'C'] } }, members)).toBe('J NT$100 + R+C');
+  });
+});
+
+describe('router', () => {
+  test('round-trips every route', () => {
+    const routes: Route[] = [
+      { name: 'home' }, { name: 'people' }, { name: 'settings' }, { name: 'newSession' },
+      { name: 'session', id: 'a' }, { name: 'capture', id: 'a' }, { name: 'receipt', id: 'a', receiptId: 'b' }, { name: 'assign', id: 'a' }, { name: 'settle', id: 'a' },
+    ];
+    for (const r of routes) expect(parseRoute(routePath(r))).toEqual(r);
+    expect(parseRoute('#/nonsense')).toEqual({ name: 'home' });
+  });
+});
+
+describe('i18n', () => {
+  test('zh-TW covers every key and placeholders match', () => {
+    for (const key of Object.keys(en) as (keyof typeof en)[]) {
+      const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+      expect(vars(zhTW[key]), key).toEqual(vars(en[key]));
+    }
+    expect(translate('en', 'home.receipts', { n: 3 })).toBe('3 receipts');
+  });
+});
