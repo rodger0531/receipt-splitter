@@ -126,33 +126,36 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
   onCustom: () => void;
 }) {
   const involved = new Set(c.allocation && c.origin === 'manual' ? allocationMembers(c.allocation) : []);
-  const isIn = (id: string) => involved.has(id);
   const credits = c.lineIds.length - 1;
   const voided = c.net === 0 && credits > 0;
+  const custom = c.origin === 'manual' && c.allocation && (c.allocation.kind === 'fixed' || c.allocation.kind === 'shares') ? describeAllocation(c.allocation, session.members) : null;
+  // Row height never changes on tap: state is shown by chip fill, the left border (unassigned) and the custom button label.
+  const unassigned = c.origin === 'unassigned' && !voided;
   return (
-    <Card className={`flex flex-col gap-2 p-3 ${selected ? 'ring-2 ring-teal-600' : ''}`}>
+    <Card className={`flex flex-col gap-2 border-l-4 p-3 ${unassigned ? 'border-l-amber-400' : 'border-l-transparent'} ${selected ? 'ring-2 ring-teal-600' : ''}`}>
       <div className="flex items-center gap-2">
         {selecting && <input type="checkbox" className="h-6 w-6" checked={selected} onChange={onSelect} aria-label={c.label} />}
-        <div className="min-w-0 flex-1">
-          <div className="truncate">{c.label || '—'}</div>
-          <div className="text-xs text-slate-500">
-            {c.origin === 'default' && <Badge>{t('assign.default')}</Badge>} {c.origin === 'unassigned' && !voided && <Badge tone="amber">{t('assign.unassigned')}</Badge>}{' '}
-            {c.allocation && c.origin === 'manual' && (c.allocation.kind === 'fixed' || c.allocation.kind === 'shares') && describeAllocation(c.allocation, session.members)}
-            {voided && <Badge>{t('assign.voided')}</Badge>}
-          </div>
+        <div className="min-w-0 flex-1 truncate">
+          {c.label || '—'}
+          {voided && (
+            <span className="ml-2">
+              <Badge>{t('assign.voided')}</Badge>
+            </span>
+          )}
+          {unassigned && <span className="sr-only"> {t('assign.unassigned')}</span>}
         </div>
         <span className="tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
       </div>
       {!selecting && !voided && (
         <div className="flex flex-wrap items-center gap-2">
           {session.members.map((m) => (
-            <MemberChip key={m.personId} member={m} active={isIn(m.personId)} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
+            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
           ))}
           <Button variant="ghost" onClick={onAll}>
             {t('assign.everyone')}
           </Button>
-          <Button variant="ghost" onClick={onCustom} disabled={c.net === null}>
-            {t('assign.custom')}
+          <Button variant={custom ? 'secondary' : 'ghost'} onClick={onCustom} disabled={c.net === null} className="max-w-40 truncate">
+            {custom ?? t('assign.custom')}
           </Button>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { settlementCsv, settlementJson, settlementText } from '../../core/export.ts';
+import { settlementCsv, settlementJson, settlementText, type SummaryLabel } from '../../core/export.ts';
 import { formatMoney } from '../../core/money.ts';
 import { toNumber } from '../../core/rational.ts';
 import { checkSettlement, settleSession } from '../../core/settle.ts';
@@ -18,16 +18,18 @@ export function SettlePage({ id }: { id: string }) {
   const invariantErrors = checkSettlement(st);
   const name = (pid: string) => memberById(session, pid)?.name ?? pid;
   const receiptOf = (chargeableId: string) => session.receipts.find((r) => r.lines.some((l) => l.id === chargeableId) || r.adjustments.some((a) => a.id === chargeableId));
-  const labels = { title: '🧾', owes: t('settle.owes'), paid: t('settle.paid'), pays: t('settle.pays'), nothing: t('settle.nothing') };
+  const label: SummaryLabel = (key, vars) =>
+    key === 'section' ? `${vars?.n} ${t(`section.${vars?.section as 'main'}`)}` : t(`summary.${key}`, vars);
+  const summary = st.ok ? settlementText(session, st, label) : '';
   const file = `${session.name || 'session'}-${session.date ?? ''}`.replace(/[^\p{L}\p{N}-]+/gu, '_');
 
   const copy = async () => {
-    await navigator.clipboard.writeText(settlementText(session, st, labels));
+    await navigator.clipboard.writeText(summary);
     toast(t('common.copied'));
   };
   const share = async () => {
     try {
-      await navigator.share({ title: session.name, text: settlementText(session, st, labels) });
+      await navigator.share({ title: session.name, text: summary });
     } catch {
       /* user dismissed the share sheet */
     }
@@ -123,11 +125,19 @@ export function SettlePage({ id }: { id: string }) {
             {invariantErrors.length > 0 && <p className="mt-2 text-sm text-red-700">{invariantErrors.join('; ')}</p>}
           </Card>
 
+          <Card>
+            <h2 className="mb-2 font-semibold">{t('summary.preview')}</h2>
+            <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-sans text-sm leading-relaxed">{summary}</pre>
+          </Card>
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="primary" onClick={() => void copy()}>
+            {'share' in navigator && (
+              <Button variant="primary" onClick={() => void share()}>
+                {t('common.share')}
+              </Button>
+            )}
+            <Button variant={'share' in navigator ? 'secondary' : 'primary'} onClick={() => void copy()}>
               {t('settle.copyText')}
             </Button>
-            {'share' in navigator ? <Button onClick={() => void share()}>{t('common.share')}</Button> : <span />}
             <Button onClick={() => download(`${file}.csv`, settlementCsv(session, st), 'text/csv;charset=utf-8')}>{t('settle.csv')}</Button>
             <Button onClick={() => download(`${file}.json`, JSON.stringify(settlementJson(session, st), null, 2))}>{t('settle.json')}</Button>
           </div>
