@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { allocationMembers, validateAllocation } from '../../core/allocation.ts';
 import { describeAllocation, everyone, percentToShares, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
-import { chargeables, type Chargeable } from '../../core/session.ts';
+import { chargeables, computeOwed, type Chargeable } from '../../core/session.ts';
+import { toNumber } from '../../core/rational.ts';
 import type { Allocation, Money, Session } from '../../core/types.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
+import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, MemberChip, MoneyInput, Sheet } from '../../components/ui.tsx';
+import { Badge, Button, Card, MemberChip, MoneyInput, Sheet, toast } from '../../components/ui.tsx';
 import { receiptTitle } from '../common.tsx';
 
 type Filter = 'all' | 'unassigned' | string; // or a member id
@@ -37,6 +39,21 @@ export function AssignPage({ id }: { id: string }) {
   const visible = (c: Chargeable) =>
     filter === 'all' ? true : filter === 'unassigned' ? c.origin !== 'manual' && c.net !== 0 : !!c.allocation && allocationMembers(c.allocation).includes(filter);
 
+  // Live totals while assigning (exact shares, shown to the dollar), and what is still open.
+  const owed = computeOwed(session).total;
+  const open = all.flatMap(({ cs }) => cs).filter((c) => c.origin !== 'manual' && c.net !== null && c.net !== 0);
+  const openTotal = open.reduce((sum, c) => sum + (c.net ?? 0), 0);
+  const toCheck = session.receipts.flatMap((r) => r.lines.filter((l) => l.review.flagged && !l.review.confirmed).map(() => r.id));
+
+  /** Give every line nobody picked yet (including default-member lines) to one person. */
+  const restTo = (memberId: string, name: string) => {
+    const ids = new Set(open.map((c) => c.id));
+    void mutateSession(id, (s) => {
+      for (const { cs } of all) for (const c of cs) if (ids.has(c.id)) setAssignment(s, c, { kind: 'sole', memberId });
+    });
+    toast(t('assign.restDone', { n: ids.size, name }));
+  };
+
   const applyBulk = () => {
     const a = bulkMembers.length === 0 ? null : bulkMembers.length === 1 ? ({ kind: 'sole', memberId: bulkMembers[0]! } as const) : ({ kind: 'equal', memberIds: order.filter((m) => bulkMembers.includes(m)) } as const);
     void mutateSession(id, (s) => {
@@ -57,6 +74,11 @@ export function AssignPage({ id }: { id: string }) {
         </Button>
       }
     >
+      {toCheck.length > 0 && (
+        <button className="rounded-xl bg-amber-50 p-3 text-left text-sm text-amber-900 ring-1 ring-amber-200" onClick={() => navigate({ name: 'receipt', id, receiptId: toCheck[0]! })}>
+          ⚠ {t('assign.toCheck', { n: toCheck.length })} →
+        </button>
+      )}
       <div className="flex gap-2 overflow-x-auto pb-1" role="tablist">
         {(['all', 'unassigned'] as const).map((f) => (
           <Button key={f} role="tab" aria-selected={filter === f} variant={filter === f ? 'primary' : 'secondary'} onClick={() => setFilter(f)}>
@@ -92,6 +114,37 @@ export function AssignPage({ id }: { id: string }) {
           ))}
         </section>
       ))}
+
+      {!selecting && (
+        <>
+          <div className="h-36" aria-hidden />
+          <div className="fixed inset-x-0 bottom-0 z-10 mx-auto flex max-w-lg flex-col gap-2 border-t border-slate-200 bg-white/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums" aria-live="polite">
+              {session.members.map((m) => (
+                <span key={m.personId} className="inline-flex items-center gap-1">
+                  <MemberChip member={m} size="sm" active /> {formatMoney(Math.round(toNumber(owed.get(m.personId) ?? { n: 0n, d: 1n }) / 100) * 100)}
+                </span>
+              ))}
+              {openTotal !== 0 && <span className="text-amber-800">{t('assign.unassigned')} {formatMoney(openTotal)}</span>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {open.length > 0 ? (
+                <>
+                  <span className="text-sm text-slate-600">{t('assign.restTo')}</span>
+                  {session.members.map((m) => (
+                    <MemberChip key={m.personId} member={m} onClick={() => restTo(m.personId, m.name)} />
+                  ))}
+                </>
+              ) : (
+                <span className="flex-1" />
+              )}
+              <Button variant="primary" className="ml-auto" onClick={() => navigate({ name: 'settle', id })}>
+                {t('assign.toSettle')}
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
 
       {selecting && selected.size > 0 && (
         <div className="sticky bottom-0 flex flex-col gap-2 rounded-2xl bg-white p-3 shadow-lg ring-1 ring-slate-200">
@@ -137,6 +190,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
         {selecting && <input type="checkbox" className="h-6 w-6" checked={selected} onChange={onSelect} aria-label={c.label} />}
         <div className="min-w-0 flex-1 truncate">
           {c.label || '—'}
+          {custom && <span className="ml-2 text-xs text-teal-800">{custom}</span>}
           {voided && (
             <span className="ml-2">
               <Badge>{t('assign.voided')}</Badge>
@@ -151,12 +205,12 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
           {session.members.map((m) => (
             <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
           ))}
-          <Button variant="ghost" onClick={onAll}>
-            {t('assign.everyone')}
-          </Button>
-          <Button variant={custom ? 'secondary' : 'ghost'} onClick={onCustom} disabled={c.net === null} className="max-w-40 truncate">
-            {custom ?? t('assign.custom')}
-          </Button>
+          <button type="button" onClick={onAll} aria-label={t('assign.everyone')} title={t('assign.everyone')} className="h-11 min-w-11 rounded-full border-2 border-slate-300 bg-white px-2 text-sm font-semibold text-slate-600">
+            {t('assign.everyoneShort')}
+          </button>
+          <button type="button" onClick={onCustom} disabled={c.net === null} aria-label={t('assign.custom')} title={t('assign.custom')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${custom ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-300 bg-white text-slate-600'} disabled:opacity-40`}>
+            ⋯
+          </button>
         </div>
       )}
     </Card>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { memberFromPerson, newSession } from '../../core/factory.ts';
 import { db } from '../../storage/db.ts';
-import { saveSession, setSetting } from '../../storage/repo.ts';
+import { saveSession, setSuggestedPayer } from '../../storage/repo.ts';
 import { usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
@@ -36,7 +36,8 @@ export function NewSessionPage() {
   const create = async () => {
     const members = memberIds.map((id) => people!.find((p) => p.id === id)!).map(memberFromPerson);
     const s = await saveSession(db, newSession({ name: name.trim() || t('session.namePlaceholder', { date: date.slice(5).replace('-', '/') }), date: date || null, members, defaultMemberId: defaultMemberId || null }));
-    if (presetId) await setSetting(db, `presetForSession:${s.id}`, presetId);
+    const preset = presets?.find((p) => p.id === presetId);
+    if (preset?.defaultPayerId && memberIds.includes(preset.defaultPayerId)) await setSuggestedPayer(db, s.id, preset.defaultPayerId);
     navigate({ name: 'session', id: s.id }, { replace: true });
   };
 

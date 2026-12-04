@@ -3,7 +3,8 @@ import { formatMoney } from '../../core/money.ts';
 import { receiptStatus } from '../../core/session.ts';
 import type { Payment, Receipt, Session } from '../../core/types.ts';
 import { useT } from '../../app/i18n.ts';
-import { Button, Card, MemberChip, MoneyInput, Select } from '../../components/ui.tsx';
+import { Button, Card, MemberChip, MoneyInput } from '../../components/ui.tsx';
+import { PayerChips } from '../session/PayerChips.tsx';
 
 export function PaymentEditor({ session, receipt, onChange }: { session: Session; receipt: Receipt; onChange: (p: Payment | null) => void }) {
   const t = useT();
@@ -48,12 +49,7 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
           </p>
         </>
       ) : (
-        <Select
-          aria-label={t('session.payer')}
-          value={p?.kind === 'single' ? p.memberId : ''}
-          onChange={(v) => onChange(v ? { kind: 'single', memberId: v } : null)}
-          options={[{ value: '', label: t('session.payerMissing') }, ...session.members.map((m) => ({ value: m.personId, label: m.name }))]}
-        />
+        <PayerChips session={session} receipt={receipt} onPick={(memberId) => onChange({ kind: 'single', memberId })} />
       )}
     </Card>
   );

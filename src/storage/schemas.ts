@@ -59,6 +59,7 @@ export const receiptSchema = z.object({
   lines: z.array(lineSchema),
   adjustments: z.array(z.object({ id, label: z.string().min(1).max(60), amount: money, assignment: assignmentSchema.nullable() })),
   payment: paymentSchema.nullable(),
+  paymentAuto: z.boolean().optional(),
   printedTotal: money.nullable(),
   totalEvidence: z.array(z.object({ source: z.enum(['printed_total', 'tender_minus_change', 'barcode', 'unlabeled', 'manual']), value: money })),
   checks: z.array(z.object({ name: z.enum(['coupon_count', 'item_count']), printed: z.number().int(), found: z.number().int() })),

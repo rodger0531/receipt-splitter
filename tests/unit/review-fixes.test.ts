@@ -75,18 +75,18 @@ describe('storage cleanup', () => {
     const local = new AppDB(`t-${crypto.randomUUID()}`);
     const s = await saveSession(local, newSession({ name: 'old' }));
     await addDraftPhoto(local, s.id, new Blob(['x']), 1, 1);
-    await setSetting(local, `presetForSession:${s.id}`, 'p');
+    await setSetting(local, `payerForSession:${s.id}`, 'p');
     await setSetting(local, 'photoRetentionDays', 3);
     const empty = await exportBackup(new AppDB(`t-${crypto.randomUUID()}`));
     await restoreBackup(local, empty, 'replace');
     expect(await local.draftPhotos.count()).toBe(0);
-    expect(await local.settings.get(`presetForSession:${s.id}`)).toBeUndefined();
+    expect(await local.settings.get(`payerForSession:${s.id}`)).toBeUndefined();
     expect((await local.settings.get('photoRetentionDays'))?.value).toBe(3);
 
     const s2 = await saveSession(local, newSession());
-    await setSetting(local, `presetForSession:${s2.id}`, 'p');
+    await setSetting(local, `payerForSession:${s2.id}`, 'p');
     await deleteSession(local, s2.id);
-    expect(await local.settings.get(`presetForSession:${s2.id}`)).toBeUndefined();
+    expect(await local.settings.get(`payerForSession:${s2.id}`)).toBeUndefined();
   });
 });
 

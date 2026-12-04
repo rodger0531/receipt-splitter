@@ -6,14 +6,16 @@ import type { Receipt } from '../../core/types.ts';
 import { scanPhotos, type ScanStage } from '../../ocr/pipeline.ts';
 import { extractionToReceipt } from '../../ocr/toReceipt.ts';
 import { createBrowserEngine, type BrowserEngine } from '../../ocr-browser/engine.ts';
-import { blobToRgba, normalisePhoto } from '../../ocr-browser/photos.ts';
-import { db } from '../../storage/db.ts';
-import { addDraftPhoto, skuNameMap } from '../../storage/repo.ts';
-import { mutateSession, useSession } from '../../app/data.ts';
+import { blobToRgba } from '../../ocr-browser/photos.ts';
+import { db, type DraftPhoto } from '../../storage/db.ts';
+import { getSetting, setSetting, skuNameMap } from '../../storage/repo.ts';
+import { useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
+import { acceptReceipts, addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, toast } from '../../components/ui.tsx';
+import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { receiptTitle, StatusBadge } from '../common.tsx';
 
 type Progress = { photo: number; photos: number; stage: ScanStage | 'loading' };
@@ -24,62 +26,46 @@ function Thumb({ blob, label }: { blob: Blob; label: string }) {
   return <img src={url} alt={label} className="h-24 w-18 rounded-lg object-cover ring-1 ring-slate-200" />;
 }
 
+/** Draft photos of this session not yet used by a receipt, oldest first. */
+async function pendingPhotos(id: string): Promise<DraftPhoto[]> {
+  const s = await db.sessions.get(id);
+  const used = new Set(s?.receipts.flatMap((r) => r.photos.map((p) => p.photoId)));
+  return (await db.draftPhotos.where('sessionId').equals(id).sortBy('createdAt')).filter((p) => !used.has(p.id));
+}
+
 export function CapturePage({ id }: { id: string }) {
   const t = useT();
   const session = useSession(id);
-  // Draft photos of this session not yet used by a receipt, in capture order.
   const [order, setOrder] = useState<string[] | null>(null);
-  const pending = useLiveQuery(async () => {
-    const s = await db.sessions.get(id);
-    const used = new Set(s?.receipts.flatMap((r) => r.photos.map((p) => p.photoId)));
-    return (await db.draftPhotos.where('sessionId').equals(id).sortBy('createdAt')).filter((p) => !used.has(p.id));
-  }, [id]);
-  const photos = pending && (order ? order.map((pid) => pending.find((p) => p.id === pid)).filter((p) => !!p) : pending);
+  const pending = useLiveQuery(() => pendingPhotos(id), [id]);
+  const photos = pending && (order ? [...order.map((pid) => pending.find((p) => p.id === pid)).filter((p) => !!p), ...pending.filter((p) => !order.includes(p.id))] : pending);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [results, setResults] = useState<Receipt[] | null>(null);
   const run = useRef<{ ctrl: AbortController; engine: BrowserEngine | null } | null>(null);
+  const helpSeen = useLiveQuery(() => getSetting(db, 'captureHelpSeen', false), []);
+  const autoScan = useAutoScan();
 
-  const add = async (files: FileList | null) => {
-    if (!files) return;
-    const ids = photos?.map((p) => p.id) ?? [];
-    for (const f of Array.from(files)) {
-      try {
-        const n = await normalisePhoto(f);
-        ids.push((await addDraftPhoto(db, id, n.blob, n.width, n.height)).id);
-      } catch {
-        toast(t('capture.decodeFailed', { name: f.name }));
-      }
-    }
-    setOrder(ids);
-    setResults(null);
-  };
-  const move = (i: number, dir: -1 | 1) => {
-    const ids = photos!.map((p) => p.id);
-    const j = i + dir;
-    if (j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
-    setOrder(ids);
-  };
-  const remove = async (pid: string) => {
-    await db.draftPhotos.delete(pid);
-    setOrder((photos ?? []).map((p) => p.id).filter((x) => x !== pid));
-    setResults(null);
-  };
-
-  const scan = async () => {
-    if (!photos?.length) return;
+  const scan = async (list: DraftPhoto[]) => {
+    if (!list.length || run.current) return;
     const ctrl = new AbortController();
     run.current = { ctrl, engine: null };
     setResults(null);
     try {
-      const engine = await createBrowserEngine(() => setProgress({ photo: 0, photos: photos.length, stage: 'loading' }));
+      const engine = await createBrowserEngine(() => setProgress({ photo: 0, photos: list.length, stage: 'loading' }));
       run.current.engine = engine;
       const rgba = [];
-      for (const p of photos) rgba.push(await blobToRgba(p.blob));
+      for (const p of list) rgba.push(await blobToRgba(p.blob));
       const res = await scanPhotos(engine, rgba, { signal: ctrl.signal, onProgress: (p) => setProgress(p) });
-      const names = await skuNameMap(db);
-      setResults(res.receipts.map((x) => extractionToReceipt(x, photos.map((p) => p.id), names)));
       await engine.terminate();
+      const names = await skuNameMap(db);
+      const receipts = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
+      void setSetting(db, 'captureHelpSeen', true);
+      // Clean scans (every receipt matches its printed total) go straight to assigning.
+      if (receipts.length && receipts.every((r) => receiptStatus(r).state === 'matched') && (await acceptReceipts(id, receipts))) {
+        navigate({ name: 'assign', id }, { replace: true });
+        return;
+      }
+      setResults(receipts);
     } catch (e) {
       await run.current?.engine?.terminate();
       if (ctrl.signal.aborted) toast(t('capture.cancelled'));
@@ -89,36 +75,64 @@ export function CapturePage({ id }: { id: string }) {
       setProgress(null);
     }
   };
+
+  // Photos picked on the home screen: start right away.
+  const { sessionId: autoId, set: setAutoId } = autoScan;
+  useEffect(() => {
+    if (autoId !== id || !pending?.length) return;
+    setAutoId(null);
+    const list = pending;
+    queueMicrotask(() => void scan(list)); // outside the effect body: scan updates state
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per hand-off from the home screen
+  }, [autoId, id, pending]);
+
+  /** Add photos and rescan everything pending (later photos continue a long receipt). */
+  const add = async (files: File[]) => {
+    const failed = await addPhotos(id, files);
+    for (const name of failed) toast(t('capture.decodeFailed', { name }));
+    const all = await pendingPhotos(id);
+    const ordered = [...(photos ?? []).map((p) => all.find((x) => x.id === p.id)).filter((p) => !!p), ...all.filter((x) => !photos?.some((p) => p.id === x.id))];
+    setOrder(ordered.map((p) => p.id));
+    void scan(ordered);
+  };
+  const move = (i: number, dir: -1 | 1) => {
+    const ids = photos!.map((p) => p.id);
+    const j = i + dir;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    setOrder(ids);
+    setResults(null);
+  };
+  const remove = async (pid: string) => {
+    await db.draftPhotos.delete(pid);
+    setOrder((photos ?? []).map((p) => p.id).filter((x) => x !== pid));
+    setResults(null);
+  };
   const cancel = () => {
     run.current?.ctrl.abort();
     void run.current?.engine?.terminate();
   };
   const accept = async () => {
-    if (!results) return;
-    const saved = await mutateSession(id, (s) => {
-      s.receipts.push(...results);
-      if (!s.date) s.date = results.find((r) => r.date)?.date ?? s.date;
-    });
-    // Keep the results on screen if saving failed, so nothing is lost.
-    if (saved) navigate({ name: 'session', id }, { replace: true });
+    // Stay on this page if saving failed, so nothing is lost.
+    if (results && (await acceptReceipts(id, results))) navigate({ name: 'assign', id }, { replace: true });
   };
 
   if (!session) return null;
+  const busy = !!progress;
   return (
     <Page title={t('capture.title')} back={{ name: 'session', id }}>
-      <Card className="flex flex-col gap-2 text-sm text-slate-600">
-        <p>{t('capture.help')}</p>
-        <p className="text-xs">🔒 {t('capture.privacy')} {t('capture.offlineFirst')}</p>
-      </Card>
+      <details open={helpSeen === false} className="rounded-2xl bg-white p-4 text-sm text-slate-600 ring-1 ring-slate-200">
+        <summary className="cursor-pointer font-medium text-slate-800">{t('capture.howTo')}</summary>
+        <p className="mt-2">{t('capture.help')}</p>
+        <p className="mt-1 text-xs">🔒 {t('capture.privacy')} {t('capture.offlineFirst')}</p>
+      </details>
       <div className="grid grid-cols-2 gap-2">
-        <label className="inline-flex min-h-12 cursor-pointer items-center justify-center rounded-xl bg-teal-700 font-medium text-white">
+        <PhotoPicker camera className="bg-teal-700 text-white" onFiles={(f) => void add(f)} disabled={busy}>
           📷 {t('capture.camera')}
-          <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => void add(e.target.files).then(() => (e.target.value = ''))} />
-        </label>
-        <label className="inline-flex min-h-12 cursor-pointer items-center justify-center rounded-xl bg-white font-medium ring-1 ring-slate-300">
+        </PhotoPicker>
+        <PhotoPicker className="bg-white ring-1 ring-slate-300" onFiles={(f) => void add(f)} disabled={busy}>
           🖼 {t('capture.gallery')}
-          <input type="file" accept="image/*" multiple className="sr-only" onChange={(e) => void add(e.target.files).then(() => (e.target.value = ''))} />
-        </label>
+        </PhotoPicker>
       </div>
 
       {!!photos?.length && (
@@ -130,24 +144,29 @@ export function CapturePage({ id }: { id: string }) {
                 <span className="w-5 text-center text-sm text-slate-500">{i + 1}</span>
                 <Thumb blob={p.blob} label={`${i + 1}`} />
                 <div className="ml-auto flex gap-1">
-                  <Button aria-label={t('capture.moveUp')} disabled={!!progress} onClick={() => move(i, -1)}>
+                  <Button aria-label={t('capture.moveUp')} disabled={busy} onClick={() => move(i, -1)}>
                     ↑
                   </Button>
-                  <Button aria-label={t('capture.moveDown')} disabled={!!progress} onClick={() => move(i, 1)}>
+                  <Button aria-label={t('capture.moveDown')} disabled={busy} onClick={() => move(i, 1)}>
                     ↓
                   </Button>
-                  <Button variant="danger" aria-label={t('capture.remove')} disabled={!!progress} onClick={() => void remove(p.id)}>
+                  <Button variant="danger" aria-label={t('capture.remove')} disabled={busy} onClick={() => void remove(p.id)}>
                     ✕
                   </Button>
                 </div>
               </li>
             ))}
           </ol>
+          {!busy && !results && (
+            <Button variant="primary" className="mt-3 w-full" onClick={() => void scan(photos)}>
+              {t('capture.scan', { n: photos.length })}
+            </Button>
+          )}
         </Card>
       )}
 
-      {progress ? (
-        <Card className="flex flex-col gap-3" >
+      {progress && (
+        <Card className="flex flex-col gap-3">
           <div role="status" aria-live="polite" className="text-sm">
             {t('capture.scanning', { photo: Math.min(progress.photo + 1, progress.photos), photos: progress.photos, stage: t(`capture.stage.${progress.stage}`) })}
           </div>
@@ -156,35 +175,33 @@ export function CapturePage({ id }: { id: string }) {
             {t('capture.cancel')}
           </Button>
         </Card>
-      ) : (
-        <Button variant="primary" disabled={!photos?.length} onClick={() => void scan()}>
-          {t('capture.scan', { n: photos?.length ?? 0 })}
-        </Button>
       )}
 
       {results && (
         <Card className="flex flex-col gap-2">
           <h2 className="font-semibold">{results.length ? t('capture.found', { n: results.length }) : t('capture.none')}</h2>
-          {results.map((r, i) => {
-            const st = receiptStatus(r);
-            return (
-              <div key={r.id} className="flex items-center justify-between rounded-xl bg-slate-50 p-3">
-                <div>
-                  <div className="font-medium">{receiptTitle(r, session.receipts.length + i, t)}</div>
-                  <div className="text-xs text-slate-500">{t('receipt.lines', { n: r.lines.length })}</div>
-                </div>
-                <div className="flex flex-col items-end gap-1">
-                  <span className="tabular-nums">{r.printedTotal === null ? '—' : formatMoney(r.printedTotal)}</span>
-                  <StatusBadge status={st} reviewed={false} t={t} />
-                </div>
+          {results.map((r, i) => (
+            <div key={r.id} className="flex items-center justify-between rounded-xl bg-slate-50 p-3">
+              <div>
+                <div className="font-medium">{receiptTitle(r, session.receipts.length + i, t)}</div>
+                <div className="text-xs text-slate-500">{t('receipt.lines', { n: r.lines.length })}</div>
               </div>
-            );
-          })}
-          {results.length > 0 && (
-            <Button variant="primary" onClick={() => void accept()}>
+              <div className="flex flex-col items-end gap-1">
+                <span className="tabular-nums">{r.printedTotal === null ? '—' : formatMoney(r.printedTotal)}</span>
+                <StatusBadge status={receiptStatus(r)} reviewed={false} t={t} />
+              </div>
+            </div>
+          ))}
+          {/* Not every total matched: often the photo missed part of a long receipt. */}
+          <p className="text-sm text-amber-900">{t('capture.incomplete')}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <PhotoPicker camera className="bg-white ring-1 ring-slate-300" onFiles={(f) => void add(f)}>
+              📷 {t('capture.addMore')}
+            </PhotoPicker>
+            <Button variant="primary" disabled={!results.length} onClick={() => void accept()}>
               {t('capture.addToSession')}
             </Button>
-          )}
+          </div>
         </Card>
       )}
     </Page>

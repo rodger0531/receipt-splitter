@@ -60,6 +60,7 @@ export type Receipt = {
   lines: ReceiptLine[];
   adjustments: Adjustment[];
   payment: Payment | null;
+  paymentAuto?: boolean; // payer was pre-filled from last time and not yet confirmed by a tap
   printedTotal: Money | null;
   totalEvidence: { source: TotalSource; value: Money }[];
   checks: { name: 'coupon_count' | 'item_count'; printed: number; found: number }[];

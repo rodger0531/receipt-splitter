@@ -1,0 +1,40 @@
+// Shared steps of the photo → receipts flow (home quick start and capture page).
+import { create } from 'zustand';
+import type { Receipt } from '../core/types.ts';
+import { normalisePhoto } from '../ocr-browser/photos.ts';
+import { db } from '../storage/db.ts';
+import { addDraftPhoto, getSuggestedPayer } from '../storage/repo.ts';
+import { mutateSession } from './data.ts';
+
+/** Session whose capture page should start scanning as soon as it opens. */
+export const useAutoScan = create<{ sessionId: string | null; set: (id: string | null) => void }>((set) => ({ sessionId: null, set: (sessionId) => set({ sessionId }) }));
+
+/** Store picked photos (re-encoded, metadata dropped). Returns the names that could not be decoded. */
+export async function addPhotos(sessionId: string, files: FileList | File[]): Promise<string[]> {
+  const failed: string[] = [];
+  for (const f of Array.from(files)) {
+    try {
+      const n = await normalisePhoto(f);
+      await addDraftPhoto(db, sessionId, n.blob, n.width, n.height);
+    } catch {
+      failed.push(f.name);
+    }
+  }
+  return failed;
+}
+
+/** Add scanned receipts to the session, pre-filling the suggested payer (marked as automatic). */
+export async function acceptReceipts(sessionId: string, receipts: Receipt[]): Promise<boolean> {
+  const payer = await getSuggestedPayer(db, sessionId);
+  return mutateSession(sessionId, (s) => {
+    const isMember = !!payer && s.members.some((m) => m.personId === payer);
+    for (const r of receipts) {
+      if (!r.payment && isMember) {
+        r.payment = { kind: 'single', memberId: payer };
+        r.paymentAuto = true;
+      }
+    }
+    s.receipts.push(...receipts);
+    if (!s.date) s.date = receipts.find((r) => r.date)?.date ?? s.date;
+  });
+}

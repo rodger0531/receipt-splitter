@@ -122,7 +122,16 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
         </Button>
       </Card>
 
-      <PaymentEditor session={session} receipt={receipt} onChange={(p) => void edit((r) => void (r.payment = p))} />
+      <PaymentEditor
+        session={session}
+        receipt={receipt}
+        onChange={(p) =>
+          void edit((r) => {
+            r.payment = p;
+            r.paymentAuto = false;
+          })
+        }
+      />
 
       {receipt.reviewed ? (
         <Button onClick={() => void edit((r) => void (r.reviewed = false))}>{t('receipt.reopen')}</Button>

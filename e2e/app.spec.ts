@@ -16,7 +16,7 @@ function guardNetwork(page: Page) {
 async function seedPeopleAndSession(page: Page, opts: { defaultR?: boolean } = {}) {
   await page.goto('./#/people');
   await page.getByRole('button', { name: /新增 R、J、C/ }).click();
-  await expect(page.getByText('家用')).toBeVisible();
+  await expect(page.getByText('家用', { exact: true })).toBeVisible();
   await page.goto('./#/new');
   await page.getByRole('button', { name: 'R', exact: true }).click();
   await page.getByRole('button', { name: 'J', exact: true }).click();
@@ -50,13 +50,12 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await expect(page.getByRole('button', { name: '重新編輯' })).toBeVisible();
 
   await page.getByRole('button', { name: '返回' }).click();
-  await page.getByLabel('付款人').selectOption({ label: 'R' });
+  await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
   await page.getByRole('button', { name: '分配品項' }).click();
   // 衛生紙 → J; 櫻桃 stays with the default member R.
   const row = page.locator('section').filter({ hasText: '衛生紙' }).first();
   await row.getByRole('button', { name: 'J', exact: true }).first().click();
-  await page.getByRole('button', { name: '返回' }).click();
-  await page.getByRole('button', { name: '結算' }).click();
+  await page.getByRole('button', { name: '結算 →' }).click();
   const transfer = page.getByRole('listitem').filter({ hasText: 'J → R' });
   await expect(transfer).toContainText('NT$419');
   // The shareable summary lists each person's lines.
@@ -69,19 +68,40 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   noExternal();
 });
 
-test('scan a receipt photo on the device and add it to the session', async ({ page }) => {
+test('quick start: photo from the home screen → scanned, added, assign → share', async ({ page }) => {
   test.setTimeout(240_000);
   const noExternal = guardNetwork(page);
-  await seedPeopleAndSession(page);
-  await page.getByRole('button', { name: /拍照辨識/ }).click();
-  await page.locator('input[type=file][multiple]').setInputFiles(receiptImage);
-  await page.getByRole('button', { name: '辨識 1 張照片' }).click();
-  await expect(page.getByText('找到 1 張收據')).toBeVisible({ timeout: 200_000 });
-  await page.getByRole('button', { name: '加入分帳' }).click();
-  await expect(page.getByText('與總額相符')).toBeVisible();
-  await page.getByText(/1\. 賣場/).click();
-  await expect(page.getByText('COUPON FOR #1022330')).toBeVisible();
+  await page.goto('./#/people');
+  await page.getByRole('button', { name: /新增 R、J、C/ }).click();
+  await expect(page.getByText('家用', { exact: true })).toBeVisible();
+  await page.goto('./');
+  // One tap on 拍照分帳 opens the picker; choosing the photo starts everything else.
+  await page.locator('label', { hasText: '拍照分帳' }).locator('input[type=file]').setInputFiles(receiptImage);
+  // A clean scan (total matches) is added automatically and lands on Assign.
+  await expect(page.getByRole('heading', { name: '分配' })).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByText('超能量電池').first()).toBeVisible();
+  // Everything to J in one tap, then settle.
+  const bar = page.locator('div.fixed').filter({ hasText: '其餘給' });
+  await bar.getByRole('button', { name: 'J', exact: true }).click();
+  await expect(page.getByText(/4 項 → J/)).toBeVisible();
+  await page.getByRole('button', { name: '結算 →' }).click();
+  // First session ever: no payer to reuse, so it is asked for right here.
+  await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
+  await expect(page.locator('pre')).toContainText('👤 J｜應付 NT$2,296');
+  await expect(page.locator('pre')).toContainText('・台灣松阪豬肉 1,211');
+  await expect(page.getByRole('button', { name: '複製摘要' })).toBeVisible();
   noExternal();
+});
+
+test('session page: scan photos from the main button, payer chips', async ({ page }) => {
+  test.setTimeout(240_000);
+  await seedPeopleAndSession(page);
+  await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(receiptImage);
+  await expect(page.getByRole('heading', { name: '分配' })).toBeVisible({ timeout: 200_000 });
+  await page.getByRole('button', { name: '返回' }).click();
+  await expect(page.getByText('與總額相符')).toBeVisible();
+  await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'J', exact: true }).click();
+  await expect(page.getByRole('radiogroup', { name: '付款人' }).getByRole('radio', { checked: true })).toContainText('J');
 });
 
 test('works offline after the first load', async ({ page, context }) => {
@@ -97,7 +117,7 @@ test('works offline after the first load', async ({ page, context }) => {
   await seedPeopleAndSession(page);
   await expect(page.getByText('離線中')).toBeVisible();
   // The lazily loaded capture page and the OCR assets are precached.
-  await page.getByRole('button', { name: /拍照辨識/ }).click();
+  await page.goto(`${page.url()}/capture`);
   await expect(page.getByRole('heading', { name: '拍照辨識' })).toBeVisible();
   const cached = await page.evaluate(async () => {
     const urls = ['ocr/tessdata/chi_tra.traineddata.gz', 'ocr/worker.min.js', 'ocr/core/tesseract-core-simd-lstm.wasm.js'];

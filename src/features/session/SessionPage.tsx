@@ -1,44 +1,42 @@
 import { useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { memberFromPerson, newReceipt } from '../../core/factory.ts';
 import { formatMoney } from '../../core/money.ts';
-import { receiptStatus } from '../../core/session.ts';
+import { computeOwed, receiptStatus } from '../../core/session.ts';
 import type { Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
-import { deleteSession, duplicateSession, getSetting } from '../../storage/repo.ts';
+import { deleteSession, duplicateSession } from '../../storage/repo.ts';
 import { mutateSession, usePeople, useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
+import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
+import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { Button, Card, CommitInput, confirmDialog, Field, inputClass, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
 import { memberInUse, receiptTitle, sessionTotal, StatusBadge } from '../common.tsx';
+import { PayerChips } from './PayerChips.tsx';
 
 export function SessionPage({ id }: { id: string }) {
   const t = useT();
   const session = useSession(id);
-  const [adding, setAdding] = useState(false);
+  const [details, setDetails] = useState(false);
   const [menu, setMenu] = useState(false);
-  const suggestedPayer = useLiveQuery(async () => {
-    const presetId = await getSetting<string | null>(db, `presetForSession:${id}`, null);
-    return presetId ? ((await db.presets.get(presetId))?.defaultPayerId ?? null) : null;
-  }, [id]);
   if (session === undefined) return null;
   if (session === null) return <Page title="—" back={{ name: 'home' }}>{null}</Page>;
   const total = sessionTotal(session);
+  const problems = computeOwed(session).problems;
 
-  const removeMember = (personId: string, name: string) => {
-    if (memberInUse(session, personId)) return toast(t('session.memberInUse', { name }));
-    void mutateSession(id, (s) => {
-      s.members = s.members.filter((m) => m.personId !== personId);
-      if (s.defaultMemberId === personId) s.defaultMemberId = null;
-    });
+  const scanPhotos = async (files: File[]) => {
+    for (const name of await addPhotos(id, files)) toast(t('capture.decodeFailed', { name }));
+    useAutoScan.getState().set(id);
+    navigate({ name: 'capture', id });
   };
   const addManual = async () => {
     const r = newReceipt({ section: 'manual', date: session.date });
     await mutateSession(id, (s) => void s.receipts.push(r));
     navigate({ name: 'receipt', id, receiptId: r.id });
   };
-  const suggested = session.members.find((m) => m.personId === suggestedPayer);
+  // One obvious next step: scan → assign → settle.
+  const next = session.receipts.length === 0 ? 'scan' : problems.length ? 'assign' : 'settle';
 
   return (
     <Page
@@ -50,49 +48,23 @@ export function SessionPage({ id }: { id: string }) {
         </Button>
       }
     >
-      <Card className="flex flex-col gap-3">
-        <div className="grid grid-cols-[1fr_auto] gap-2">
-          <Field label={t('session.name')}>{(fid) => <CommitInput id={fid} value={session.name} maxLength={80} onCommit={(v) => void mutateSession(id, (s) => void (s.name = v.trim()))} />}</Field>
-          <Field label={t('common.date')}>
-            {(fid) => <input id={fid} type="date" className={inputClass} value={session.date ?? ''} onChange={(e) => void mutateSession(id, (s) => void (s.date = e.target.value || null))} />}
-          </Field>
-        </div>
-        <div>
-          <div className="mb-1 text-sm font-medium text-slate-700">{t('session.members')}</div>
-          <div className="flex flex-wrap items-center gap-2">
-            {session.members.map((m) => (
-              <span key={m.personId} className="inline-flex items-center">
-                <MemberChip member={m} active />
-                <button className="-ml-2 h-6 w-6 rounded-full bg-slate-200 text-xs" aria-label={`${t('common.delete')} ${m.name}`} onClick={() => removeMember(m.personId, m.name)}>
-                  ✕
-                </button>
-              </span>
-            ))}
-            <Button variant="ghost" onClick={() => setAdding(true)}>
-              ＋ {t('session.addMember')}
-            </Button>
-          </div>
-        </div>
-        <Field label={t('session.defaultMember')} hint={t('session.defaultMemberHelp')}>
-          {(fid) => (
-            <Select
-              id={fid}
-              value={session.defaultMemberId ?? ''}
-              onChange={(v) => void mutateSession(id, (s) => void (s.defaultMemberId = v || null))}
-              options={[{ value: '', label: t('common.none') }, ...session.members.map((m) => ({ value: m.personId, label: m.name }))]}
-            />
-          )}
-        </Field>
-      </Card>
+      <button className="flex w-full items-center gap-2 rounded-2xl bg-white p-3 text-left ring-1 ring-slate-200" onClick={() => setDetails(true)} aria-label={t('session.details')}>
+        <span className="text-sm text-slate-600">{session.date}</span>
+        <span className="flex flex-1 flex-wrap gap-1">
+          {session.members.map((m) => (
+            <MemberChip key={m.personId} member={m} size="sm" active dashed={false} />
+          ))}
+        </span>
+        <span className="text-sm text-teal-800">{t('common.edit')}</span>
+      </button>
 
       <div className="flex items-baseline justify-between px-1 pt-1">
         <h2 className="text-sm font-semibold text-slate-500">{t('session.receipts')}</h2>
-        <span className="tabular-nums text-sm">{total === null ? '' : `${t('common.total')} ${formatMoney(total)}`}</span>
+        <span className="tabular-nums text-sm">{total === null || !session.receipts.length ? '' : `${t('common.total')} ${formatMoney(total)}`}</span>
       </div>
       {session.receipts.length === 0 && <p className="px-1 text-sm text-slate-500">{t('session.noReceipts')}</p>}
       {session.receipts.map((r, i) => {
         const st = receiptStatus(r);
-        const payer = r.payment?.kind === 'single' ? r.payment.memberId : '';
         return (
           <Card key={r.id} className="flex flex-col gap-2">
             <button className="flex items-center justify-between gap-2 text-left" onClick={() => navigate({ name: 'receipt', id, receiptId: r.id })}>
@@ -105,47 +77,53 @@ export function SessionPage({ id }: { id: string }) {
                 <StatusBadge status={st} reviewed={r.reviewed} t={t} />
               </div>
             </button>
-            {r.payment?.kind === 'split' && (
+            {r.payment?.kind === 'split' ? (
               <div className="text-sm text-slate-600">
                 {t('session.payer')}: {r.payment.parts.filter((p) => p.amount !== 0).map((p) => `${session.members.find((m) => m.personId === p.memberId)?.initials ?? '?'} ${formatMoney(p.amount)}`).join(' + ')}
               </div>
-            )}
-            {r.payment?.kind !== 'split' && (
-              <div className="flex items-center gap-2">
-                <label className="text-sm text-slate-600" htmlFor={`payer-${r.id}`}>
-                  {t('session.payer')}
-                </label>
-                <Select
-                  id={`payer-${r.id}`}
-                  className={payer ? '' : 'border-amber-400'}
-                  value={payer}
-                  onChange={(v) => void mutateSession(id, (s) => void (s.receipts[i]!.payment = v ? { kind: 'single', memberId: v } : null))}
-                  options={[{ value: '', label: t('session.payerMissing') }, ...session.members.map((m) => ({ value: m.personId, label: m.name }))]}
-                />
-                {!payer && suggested && (
-                  <Button onClick={() => void mutateSession(id, (s) => void (s.receipts[i]!.payment = { kind: 'single', memberId: suggested.personId }))}>{suggested.initials}?</Button>
-                )}
-              </div>
+            ) : (
+              <PayerChips
+                session={session}
+                receipt={r}
+                onPick={(memberId) =>
+                  void mutateSession(id, (s) => {
+                    const target = s.receipts.find((x) => x.id === r.id)!;
+                    target.payment = { kind: 'single', memberId };
+                    target.paymentAuto = false;
+                  })
+                }
+              />
             )}
           </Card>
         );
       })}
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="primary" onClick={() => navigate({ name: 'capture', id })}>
-          📷 {t('session.scan')}
-        </Button>
-        <Button onClick={() => void addManual()}>{t('session.addManual')}</Button>
-      </div>
-      {session.receipts.length > 0 && (
-        <div className="grid grid-cols-2 gap-2">
-          <Button onClick={() => navigate({ name: 'assign', id })}>{t('session.assign')}</Button>
-          <Button variant="primary" onClick={() => navigate({ name: 'settle', id })}>
-            {t('session.settle')}
-          </Button>
-        </div>
-      )}
 
-      {adding && <AddMemberSheet session={session} onClose={() => setAdding(false)} />}
+      {next === 'scan' ? (
+        <PhotoPicker className="min-h-14 w-full bg-teal-700 text-lg text-white" onFiles={(f) => void scanPhotos(f)}>
+          📷 {t('session.scan')}
+        </PhotoPicker>
+      ) : (
+        <Button variant="primary" className="min-h-14 w-full text-lg" onClick={() => navigate({ name: next, id })}>
+          {next === 'assign' ? t('session.assign') : t('session.settle')} →
+        </Button>
+      )}
+      <div className="flex flex-wrap justify-center gap-1">
+        {next !== 'scan' && (
+          <PhotoPicker className="min-h-11 px-3 text-sm text-teal-800" onFiles={(f) => void scanPhotos(f)}>
+            📷 {t('session.addReceipt')}
+          </PhotoPicker>
+        )}
+        <Button variant="ghost" onClick={() => void addManual()}>
+          {t('session.addManual')}
+        </Button>
+        {next === 'settle' && (
+          <Button variant="ghost" onClick={() => navigate({ name: 'assign', id })}>
+            {t('session.assign')}
+          </Button>
+        )}
+      </div>
+
+      {details && <DetailsSheet session={session} onClose={() => setDetails(false)} />}
       <Sheet open={menu} onClose={() => setMenu(false)} title={session.name}>
         <div className="flex flex-col gap-2">
           <Button
@@ -173,27 +151,57 @@ export function SessionPage({ id }: { id: string }) {
   );
 }
 
-function AddMemberSheet({ session, onClose }: { session: Session; onClose: () => void }) {
+/** Name, date, members and default member: rarely changed, so kept out of the main view. */
+function DetailsSheet({ session, onClose }: { session: Session; onClose: () => void }) {
   const t = useT();
-  const people = usePeople()?.filter((p) => !p.archived && !session.members.some((m) => m.personId === p.id));
+  const id = session.id;
+  const others = usePeople()?.filter((p) => !p.archived && !session.members.some((m) => m.personId === p.id));
+  const removeMember = (personId: string, name: string) => {
+    if (memberInUse(session, personId)) return toast(t('session.memberInUse', { name }));
+    void mutateSession(id, (s) => {
+      s.members = s.members.filter((m) => m.personId !== personId);
+      if (s.defaultMemberId === personId) s.defaultMemberId = null;
+    });
+  };
   return (
-    <Sheet open onClose={onClose} title={t('session.addMember')}>
-      <div className="flex flex-wrap gap-2">
-        {people?.map((p) => (
-          <MemberChip
-            key={p.id}
-            member={p}
-            onClick={() => {
-              void mutateSession(session.id, (s) => void s.members.push(memberFromPerson(p)));
-              onClose();
-            }}
-          />
-        ))}
-        {people?.length === 0 && (
-          <Button onClick={() => navigate({ name: 'people' })} className="w-full">
-            {t('people.add')}
-          </Button>
-        )}
+    <Sheet open onClose={onClose} title={t('session.details')}>
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <Field label={t('session.name')}>{(fid) => <CommitInput id={fid} value={session.name} maxLength={80} onCommit={(v) => void mutateSession(id, (s) => void (s.name = v.trim()))} />}</Field>
+          <Field label={t('common.date')}>
+            {(fid) => <input id={fid} type="date" className={inputClass} value={session.date ?? ''} onChange={(e) => void mutateSession(id, (s) => void (s.date = e.target.value || null))} />}
+          </Field>
+        </div>
+        <div>
+          <div className="mb-1 text-sm font-medium text-slate-700">{t('session.members')}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            {session.members.map((m) => (
+              <span key={m.personId} className="inline-flex items-center">
+                <MemberChip member={m} active />
+                <button className="-ml-2 h-6 w-6 rounded-full bg-slate-200 text-xs" aria-label={`${t('common.delete')} ${m.name}`} onClick={() => removeMember(m.personId, m.name)}>
+                  ✕
+                </button>
+              </span>
+            ))}
+            {others?.map((p) => (
+              <MemberChip key={p.id} member={p} dashed onClick={() => void mutateSession(id, (s) => void s.members.push(memberFromPerson(p)))} />
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">{t('session.addMember')}: {t('session.tapToAdd')}</p>
+        </div>
+        <Field label={t('session.defaultMember')} hint={t('session.defaultMemberHelp')}>
+          {(fid) => (
+            <Select
+              id={fid}
+              value={session.defaultMemberId ?? ''}
+              onChange={(v) => void mutateSession(id, (s) => void (s.defaultMemberId = v || null))}
+              options={[{ value: '', label: t('common.none') }, ...session.members.map((m) => ({ value: m.personId, label: m.name }))]}
+            />
+          )}
+        </Field>
+        <Button variant="primary" onClick={onClose}>
+          {t('common.done')}
+        </Button>
       </div>
     </Sheet>
   );

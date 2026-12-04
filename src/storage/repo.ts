@@ -1,5 +1,5 @@
 // Data access. Functions take the db so tests can use an isolated instance.
-import { newId, nowIso } from '../core/factory.ts';
+import { memberFromPerson, newId, newSession, nowIso } from '../core/factory.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
 import type { AppDB, DraftPhoto } from './db.ts';
 import { personSchema, presetSchema, sessionSchema } from './schemas.ts';
@@ -89,7 +89,7 @@ export async function deleteSession(db: AppDB, id: string): Promise<void> {
   await db.transaction('rw', db.sessions, db.draftPhotos, db.settings, async () => {
     await db.sessions.delete(id);
     await db.draftPhotos.where('sessionId').equals(id).delete();
-    await db.settings.delete(`presetForSession:${id}`);
+    await db.settings.delete(`payerForSession:${id}`);
   });
 }
 
@@ -120,6 +120,35 @@ export async function purgeDraftPhotos(db: AppDB, days = 7, now = Date.now()): P
   const stale = (await db.draftPhotos.toArray()).filter((p) => p.createdAt < cutoff || reviewed.has(p.sessionId)).map((p) => p.id);
   await db.draftPhotos.bulkDelete(stale);
   return stale.length;
+}
+
+// ---- quick start ------------------------------------------------------------
+
+/** Payer to pre-fill for a session's receipts (from its preset or from last time). */
+export const getSuggestedPayer = (db: AppDB, sessionId: string) => getSetting<string | null>(db, `payerForSession:${sessionId}`, null);
+export const setSuggestedPayer = (db: AppDB, sessionId: string, personId: string | null) =>
+  personId ? setSetting(db, `payerForSession:${sessionId}`, personId) : db.settings.delete(`payerForSession:${sessionId}`);
+
+/**
+ * One-tap session: same people, default member and payer as the most recent
+ * session (current names/colours, archived people dropped); everyone active
+ * when there is no earlier session. Null when no people exist yet.
+ */
+export async function startQuickSession(db: AppDB, today = nowIso().slice(0, 10)): Promise<Session | null> {
+  const people = (await db.people.toArray()).filter((p) => !p.archived);
+  if (!people.length) return null;
+  const last = (await listSessions(db))[0];
+  const byId = new Map(people.map((p) => [p.id, p]));
+  const fromLast = last?.members.map((m) => byId.get(m.personId)).filter((p): p is Person => !!p) ?? [];
+  const sorted = [...people].sort((a, b) => a.initials.localeCompare(b.initials));
+  const members = (fromLast.length ? fromLast : sorted).map(memberFromPerson);
+  const ids = new Set(members.map((m) => m.personId));
+  const defaultMemberId = last?.defaultMemberId && ids.has(last.defaultMemberId) ? last.defaultMemberId : null;
+  const lastPayment = last?.receipts.map((r) => r.payment).find((p) => p?.kind === 'single');
+  const payer = lastPayment?.kind === 'single' && ids.has(lastPayment.memberId) ? lastPayment.memberId : null;
+  const session = await saveSession(db, newSession({ name: `Costco ${today.slice(5).replace('-', '/')}`, date: today, members, defaultMemberId }));
+  await setSuggestedPayer(db, session.id, payer);
+  return session;
 }
 
 // ---- settings -------------------------------------------------------------

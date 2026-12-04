@@ -43,7 +43,7 @@ export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | '
     if (mode === 'replace') {
       // Draft photos and session-scoped settings belong to the sessions being replaced.
       await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.skuNames.clear(), db.draftPhotos.clear()]);
-      await db.settings.where('key').startsWith('presetForSession:').delete();
+      await db.settings.where('key').startsWith('payerForSession:').delete();
     }
     await db.people.bulkPut(backup.people);
     await db.presets.bulkPut(backup.presets);

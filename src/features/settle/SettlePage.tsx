@@ -3,7 +3,8 @@ import { formatMoney } from '../../core/money.ts';
 import { toNumber } from '../../core/rational.ts';
 import { checkSettlement, settleSession } from '../../core/settle.ts';
 import { receiptStatus } from '../../core/session.ts';
-import { useSession } from '../../app/data.ts';
+import { mutateSession, useSession } from '../../app/data.ts';
+import { PayerChips } from '../session/PayerChips.tsx';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
@@ -23,6 +24,7 @@ export function SettlePage({ id }: { id: string }) {
   const summary = st.ok ? settlementText(session, st, label) : '';
   const file = `${session.name || 'session'}-${session.date ?? ''}`.replace(/[^\p{L}\p{N}-]+/gu, '_');
 
+  const canShare = typeof navigator.share === 'function';
   const copy = async () => {
     await navigator.clipboard.writeText(summary);
     toast(t('common.copied'));
@@ -48,7 +50,7 @@ export function SettlePage({ id }: { id: string }) {
                   <span>
                     {r ? receiptTitle(r, session.receipts.indexOf(r), t) : ''}: {r?.lines.find((l) => l.id === p.chargeableId)?.description ?? ''} — {p.message === 'unassigned' ? t('assign.unassigned') : p.message === 'unknown amount' ? t('line.unknownAmount') : p.message}
                   </span>
-                  <Button onClick={() => navigate(p.message === 'unknown amount' && r ? { name: 'receipt', id, receiptId: r.id } : { name: 'assign', id })}>{t('settle.goFix')}</Button>
+                  <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate(p.message === 'unknown amount' && r ? { name: 'receipt', id, receiptId: r.id } : { name: 'assign', id })}>{t('settle.goFix')}</Button>
                 </li>
               );
             })}
@@ -56,11 +58,20 @@ export function SettlePage({ id }: { id: string }) {
               .map((r, i) => [r, i] as const)
               .filter(([r]) => !r.payment && receiptStatus(r).computedTotal !== 0)
               .map(([r, i]) => (
-                <li key={r.id} className="flex items-center justify-between gap-2">
-                  <span>
-                    {receiptTitle(r, i, t)}: {t('session.payerMissing')}
-                  </span>
-                  <Button onClick={() => navigate({ name: 'session', id })}>{t('settle.goFix')}</Button>
+                <li key={r.id} className="flex flex-col gap-1">
+                  <span>{receiptTitle(r, i, t)}</span>
+                  {/* Pick the payer right here instead of going back. */}
+                  <PayerChips
+                    session={session}
+                    receipt={r}
+                    onPick={(memberId) =>
+                      void mutateSession(id, (s) => {
+                        const target = s.receipts.find((x) => x.id === r.id)!;
+                        target.payment = { kind: 'single', memberId };
+                        target.paymentAuto = false;
+                      })
+                    }
+                  />
                 </li>
               ))}
             {st.blockers
@@ -127,21 +138,15 @@ export function SettlePage({ id }: { id: string }) {
 
           <Card>
             <h2 className="mb-2 font-semibold">{t('summary.preview')}</h2>
-            <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-sans text-sm leading-relaxed">{summary}</pre>
+            <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-sans text-sm leading-relaxed">{summary}</pre>
           </Card>
-          <div className="grid grid-cols-2 gap-2">
-            {'share' in navigator && (
-              <Button variant="primary" onClick={() => void share()}>
-                {t('common.share')}
-              </Button>
-            )}
-            <Button variant={'share' in navigator ? 'secondary' : 'primary'} onClick={() => void copy()}>
-              {t('settle.copyText')}
-            </Button>
-            <Button onClick={() => download(`${file}.csv`, settlementCsv(session, st), 'text/csv;charset=utf-8')}>{t('settle.csv')}</Button>
-            <Button onClick={() => download(`${file}.json`, JSON.stringify(settlementJson(session, st), null, 2))}>{t('settle.json')}</Button>
-          </div>
-
+          <details className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+            <summary className="font-semibold">{t('settle.moreExports')}</summary>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Button onClick={() => download(`${file}.csv`, settlementCsv(session, st), 'text/csv;charset=utf-8')}>{t('settle.csv')}</Button>
+              <Button onClick={() => download(`${file}.json`, JSON.stringify(settlementJson(session, st), null, 2))}>{t('settle.json')}</Button>
+            </div>
+          </details>
           <details className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
             <summary className="font-semibold">{t('settle.perReceipt')}</summary>
             {session.receipts.map((r, i) => (
@@ -162,6 +167,18 @@ export function SettlePage({ id }: { id: string }) {
             ))}
             <p className="mt-3 text-xs text-slate-500">{t('settle.exact')}</p>
           </details>
+          {/* The one action that matters at the end: share the summary to the group chat. */}
+          <div className="h-20" aria-hidden />
+          <div className="fixed inset-x-0 bottom-0 z-10 mx-auto grid max-w-lg grid-cols-2 gap-2 border-t border-slate-200 bg-white/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
+            {canShare ? (
+              <Button variant="primary" className="min-h-12 text-base" onClick={() => void share()}>
+                {t('common.share')}
+              </Button>
+            ) : null}
+            <Button variant={canShare ? 'secondary' : 'primary'} className={`min-h-12 text-base ${canShare ? '' : 'col-span-2'}`} onClick={() => void copy()}>
+              {t('settle.copyText')}
+            </Button>
+          </div>
         </>
       )}
     </Page>

@@ -1,0 +1,52 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, test } from 'vitest';
+import { memberFromPerson, newLine, newReceipt, newSession } from '../../src/core/factory.ts';
+import { db } from '../../src/storage/db.ts';
+import { getSuggestedPayer, saveSession, savePerson, startQuickSession } from '../../src/storage/repo.ts';
+import { acceptReceipts } from '../../src/app/scanFlow.ts';
+import type { Person } from '../../src/core/types.ts';
+
+const person = (initials: string, extra: Partial<Person> = {}): Person => ({ id: `p-${initials}`, name: initials, initials, color: '#000', archived: false, ...extra });
+
+beforeEach(async () => {
+  await Promise.all([db.people.clear(), db.sessions.clear(), db.settings.clear()]);
+});
+
+describe('quick start', () => {
+  test('no people: nothing to start', async () => {
+    expect(await startQuickSession(db)).toBeNull();
+  });
+
+  test('first time: everyone active, no default, no payer', async () => {
+    for (const i of ['R', 'J', 'X']) await savePerson(db, person(i, i === 'X' ? { archived: true } : {}));
+    const s = (await startQuickSession(db, '2026-12-04'))!;
+    expect(s.members.map((m) => m.initials).sort()).toEqual(['J', 'R']);
+    expect(s).toMatchObject({ name: 'Costco 12/04', date: '2026-12-04', defaultMemberId: null });
+    expect(await getSuggestedPayer(db, s.id)).toBeNull();
+  });
+
+  test('later: same people, default member and payer as last time, with current names', async () => {
+    const [r, j, c] = await Promise.all(['R', 'J', 'C'].map((i) => savePerson(db, person(i))));
+    await saveSession(db, newSession({ members: [r!, j!].map(memberFromPerson), defaultMemberId: r!.id, receipts: [newReceipt({ payment: { kind: 'single', memberId: j!.id } })] }));
+    await savePerson(db, { ...j!, name: 'Jay' });
+    const s = (await startQuickSession(db))!;
+    expect(s.members.map((m) => m.name)).toEqual(['R', 'Jay']);
+    expect(s.members.some((m) => m.personId === c!.id)).toBe(false);
+    expect(s.defaultMemberId).toBe(r!.id);
+    expect(await getSuggestedPayer(db, s.id)).toBe(j!.id);
+  });
+});
+
+describe('accepting scanned receipts', () => {
+  test('pre-fills the suggested payer and marks it as automatic; keeps payers already set', async () => {
+    const [r, j] = await Promise.all(['R', 'J'].map((i) => savePerson(db, person(i))));
+    await saveSession(db, newSession({ members: [r!, j!].map(memberFromPerson), receipts: [newReceipt({ payment: { kind: 'single', memberId: r!.id } })] }));
+    const s = (await startQuickSession(db))!;
+    const scanned = [newReceipt({ lines: [newLine({ amount: 100 })], date: '2026-07-08' }), newReceipt({ payment: { kind: 'single', memberId: j!.id } })];
+    expect(await acceptReceipts(s.id, scanned)).toBe(true);
+    const saved = (await db.sessions.get(s.id))!;
+    expect(saved.receipts[0]).toMatchObject({ payment: { kind: 'single', memberId: r!.id }, paymentAuto: true });
+    expect(saved.receipts[1]!.payment).toEqual({ kind: 'single', memberId: j!.id });
+    expect(saved.receipts[1]!.paymentAuto).toBeUndefined();
+  });
+});
