@@ -1,0 +1,49 @@
+// Versioned JSON backup. No photos, no identifiers beyond what the user typed.
+import { nowIso } from '../core/factory.ts';
+import type { AppDB } from './db.ts';
+import { BACKUP_FORMAT, backupSchema, type Backup } from './schemas.ts';
+
+export async function exportBackup(db: AppDB): Promise<Backup> {
+  return {
+    format: BACKUP_FORMAT,
+    version: 1,
+    exportedAt: nowIso(),
+    people: await db.people.toArray(),
+    presets: await db.presets.toArray(),
+    sessions: await db.sessions.toArray(),
+    skuNames: await db.skuNames.toArray(),
+  };
+}
+
+export type BackupPreview =
+  | { ok: true; backup: Backup; counts: Record<'people' | 'presets' | 'sessions' | 'skuNames', number> }
+  | { ok: false; errors: string[] };
+
+/** Parse and validate without touching the database. Never executes anything from the file. */
+export function previewBackup(text: string): BackupPreview {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { ok: false, errors: ['not valid JSON'] };
+  }
+  const r = backupSchema.safeParse(json);
+  if (!r.success) return { ok: false, errors: r.error.issues.slice(0, 10).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`) };
+  const b = r.data;
+  for (const [name, rows, key] of [['people', b.people, 'id'], ['presets', b.presets, 'id'], ['sessions', b.sessions, 'id'], ['skuNames', b.skuNames, 'sku']] as const) {
+    const keys = (rows as Record<string, string>[]).map((x) => x[key]);
+    if (new Set(keys).size !== keys.length) return { ok: false, errors: [`${name}: duplicate ${key}`] };
+  }
+  return { ok: true, backup: b as Backup, counts: { people: b.people.length, presets: b.presets.length, sessions: b.sessions.length, skuNames: b.skuNames.length } };
+}
+
+/** Apply a validated backup in one transaction. 'merge' overwrites rows with the same id; 'replace' clears first. */
+export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | 'replace'): Promise<void> {
+  await db.transaction('rw', [db.people, db.presets, db.sessions, db.skuNames], async () => {
+    if (mode === 'replace') await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.skuNames.clear()]);
+    await db.people.bulkPut(backup.people);
+    await db.presets.bulkPut(backup.presets);
+    await db.sessions.bulkPut(backup.sessions as never);
+    await db.skuNames.bulkPut(backup.skuNames);
+  });
+}

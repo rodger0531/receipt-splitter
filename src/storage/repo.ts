@@ -1,0 +1,130 @@
+// Data access. Functions take the db so tests can use an isolated instance.
+import { newId, nowIso } from '../core/factory.ts';
+import type { Person, Preset, Session } from '../core/types.ts';
+import type { AppDB, DraftPhoto } from './db.ts';
+import { personSchema, presetSchema, sessionSchema } from './schemas.ts';
+
+export class RepoError extends Error {}
+
+const normInitials = (s: string) => s.trim().toUpperCase();
+
+// ---- people ---------------------------------------------------------------
+
+export async function savePerson(db: AppDB, p: Person): Promise<Person> {
+  const person = personSchema.parse({ ...p, name: p.name.trim(), initials: normInitials(p.initials) }) as Person;
+  const clash = (await db.people.toArray()).find((o) => o.id !== person.id && !o.archived && !person.archived && normInitials(o.initials) === person.initials);
+  if (clash) throw new RepoError(`initials ${person.initials} already used by ${clash.name}`);
+  await db.people.put(person);
+  return person;
+}
+
+/** Sessions keep a member snapshot, so a referenced person is archived rather than deleted. */
+export async function removePerson(db: AppDB, id: string): Promise<'deleted' | 'archived'> {
+  return db.transaction('rw', db.people, db.sessions, db.presets, async () => {
+    const used = (await db.sessions.toArray()).some((s) => s.members.some((m) => m.personId === id));
+    if (used) {
+      await db.people.update(id, { archived: true });
+      return 'archived';
+    }
+    await db.people.delete(id);
+    for (const preset of await db.presets.toArray()) {
+      if (preset.memberIds.includes(id)) {
+        await db.presets.put({
+          ...preset,
+          memberIds: preset.memberIds.filter((m) => m !== id),
+          defaultMemberId: preset.defaultMemberId === id ? null : preset.defaultMemberId,
+          defaultPayerId: preset.defaultPayerId === id ? null : preset.defaultPayerId,
+        });
+      }
+    }
+    return 'deleted';
+  });
+}
+
+// ---- presets --------------------------------------------------------------
+
+export async function savePreset(db: AppDB, p: Preset): Promise<Preset> {
+  const preset = presetSchema.parse({ ...p, name: p.name.trim() }) as Preset;
+  if (preset.defaultMemberId && !preset.memberIds.includes(preset.defaultMemberId)) throw new RepoError('default member must be in the preset');
+  if (preset.defaultPayerId && !preset.memberIds.includes(preset.defaultPayerId)) throw new RepoError('default payer must be in the preset');
+  await db.presets.put(preset);
+  return preset;
+}
+
+// ---- sessions -------------------------------------------------------------
+
+export async function saveSession(db: AppDB, s: Session): Promise<Session> {
+  const session = { ...s, updatedAt: nowIso() };
+  sessionSchema.parse(session);
+  await db.sessions.put(session);
+  return session;
+}
+
+export const listSessions = (db: AppDB) => db.sessions.orderBy('updatedAt').reverse().toArray();
+
+export async function duplicateSession(db: AppDB, id: string): Promise<Session> {
+  const s = await db.sessions.get(id);
+  if (!s) throw new RepoError('session not found');
+  const now = nowIso();
+  // New ids throughout, remapping credit links; photos are not copied.
+  const copy: Session = structuredClone(s);
+  copy.id = newId();
+  copy.name = `${s.name} (copy)`;
+  copy.createdAt = copy.updatedAt = now;
+  for (const r of copy.receipts) {
+    r.id = newId();
+    r.photos = [];
+    const map = new Map(r.lines.map((l) => [l.id, newId()]));
+    for (const l of r.lines) {
+      l.id = map.get(l.id)!;
+      l.appliesTo = l.appliesTo ? (map.get(l.appliesTo) ?? null) : null;
+    }
+    for (const a of r.adjustments) a.id = newId();
+  }
+  await db.sessions.add(copy);
+  return copy;
+}
+
+export async function deleteSession(db: AppDB, id: string): Promise<void> {
+  await db.transaction('rw', db.sessions, db.draftPhotos, async () => {
+    await db.sessions.delete(id);
+    await db.draftPhotos.where('sessionId').equals(id).delete();
+  });
+}
+
+// ---- SKU name memory ------------------------------------------------------
+
+export async function rememberSkuName(db: AppDB, sku: string, name: string): Promise<void> {
+  const n = name.trim();
+  if (!sku || !n) return;
+  await db.skuNames.put({ sku, name: n, updatedAt: nowIso() });
+}
+
+export async function skuNameMap(db: AppDB): Promise<Map<string, string>> {
+  return new Map((await db.skuNames.toArray()).map((s) => [s.sku, s.name]));
+}
+
+// ---- draft photos ---------------------------------------------------------
+
+export async function addDraftPhoto(db: AppDB, sessionId: string, blob: Blob, width: number, height: number): Promise<DraftPhoto> {
+  const photo: DraftPhoto = { id: newId(), sessionId, blob, width, height, createdAt: nowIso() };
+  await db.draftPhotos.add(photo);
+  return photo;
+}
+
+/** Delete draft photos older than `days` (default 7) and those of reviewed sessions. */
+export async function purgeDraftPhotos(db: AppDB, days = 7, now = Date.now()): Promise<number> {
+  const cutoff = new Date(now - days * 86_400_000).toISOString();
+  const reviewed = new Set((await db.sessions.toArray()).filter((s) => s.receipts.length > 0 && s.receipts.every((r) => r.reviewed)).map((s) => s.id));
+  const stale = (await db.draftPhotos.toArray()).filter((p) => p.createdAt < cutoff || reviewed.has(p.sessionId)).map((p) => p.id);
+  await db.draftPhotos.bulkDelete(stale);
+  return stale.length;
+}
+
+// ---- settings -------------------------------------------------------------
+
+export async function getSetting<T>(db: AppDB, key: string, fallback: T): Promise<T> {
+  const row = await db.settings.get(key);
+  return row ? (row.value as T) : fallback;
+}
+export const setSetting = (db: AppDB, key: string, value: unknown) => db.settings.put({ key, value });

@@ -1,0 +1,40 @@
+// IndexedDB via Dexie. Everything stays in this browser on this device.
+import Dexie, { type EntityTable } from 'dexie';
+import type { Person, Preset, Session } from '../core/types.ts';
+import type { SkuName } from './schemas.ts';
+
+export type DraftPhoto = { id: string; sessionId: string; blob: Blob; width: number; height: number; createdAt: string };
+export type Setting = { key: string; value: unknown };
+
+export class AppDB extends Dexie {
+  people!: EntityTable<Person, 'id'>;
+  presets!: EntityTable<Preset, 'id'>;
+  sessions!: EntityTable<Session, 'id'>;
+  skuNames!: EntityTable<SkuName, 'sku'>;
+  draftPhotos!: EntityTable<DraftPhoto, 'id'>;
+  settings!: EntityTable<Setting, 'key'>;
+
+  constructor(name = 'receipt-splitter') {
+    super(name);
+    // Add new versions below; never edit a released one.
+    this.version(1).stores({
+      people: 'id, name',
+      presets: 'id, name',
+      sessions: 'id, updatedAt',
+      skuNames: 'sku',
+      draftPhotos: 'id, sessionId, createdAt',
+      settings: 'key',
+    });
+  }
+}
+
+export const db = new AppDB();
+
+/** Ask the browser not to evict our data (best effort; Safari may still evict). */
+export async function requestPersistence(): Promise<boolean> {
+  try {
+    return (await navigator.storage?.persist?.()) ?? false;
+  } catch {
+    return false;
+  }
+}
