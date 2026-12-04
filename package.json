@@ -49,6 +49,7 @@
     "test:watch": "vitest",
     "e2e": "playwright test",
     "bench": "bun bench/run.ts",
-    "icons": "bun scripts/make-icons.ts"
+    "icons": "bun scripts/make-icons.ts",
+    "check-bundle": "bun scripts/check-bundle.ts"
   }
 }
