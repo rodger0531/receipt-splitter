@@ -57,10 +57,15 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await row.getByRole('button', { name: 'J', exact: true }).first().click();
   await page.getByRole('button', { name: '返回' }).click();
   await page.getByRole('button', { name: '結算' }).click();
-  await expect(page.getByRole('listitem').filter({ hasText: 'J → R' })).toContainText('NT$419');
+  const transfer = page.getByRole('listitem').filter({ hasText: 'J → R' });
+  await expect(transfer).toContainText('NT$419');
+  // The shareable summary lists each person's lines.
+  await expect(page.locator('pre')).toContainText('👤 J｜應付 NT$419');
+  await expect(page.locator('pre')).toContainText('・衛生紙 419');
+  await expect(page.locator('pre')).toContainText('・櫻桃 399');
 
   await page.reload();
-  await expect(page.getByText(/J → R/)).toBeVisible();
+  await expect(transfer).toBeVisible();
   noExternal();
 });
 
