@@ -1,0 +1,220 @@
+import { useState } from 'react';
+import { allocationMembers, validateAllocation } from '../../core/allocation.ts';
+import { describeAllocation, everyone, percentToShares, toggleMember } from '../../core/allocationEdit.ts';
+import { formatMoney } from '../../core/money.ts';
+import { chargeables, type Chargeable } from '../../core/session.ts';
+import type { Allocation, Money, Session } from '../../core/types.ts';
+import { mutateSession, useSession } from '../../app/data.ts';
+import { useT, type T } from '../../app/i18n.ts';
+import { Page } from '../../app/Shell.tsx';
+import { Badge, Button, Card, MemberChip, MoneyInput, Sheet } from '../../components/ui.tsx';
+import { receiptTitle } from '../common.tsx';
+
+type Filter = 'all' | 'unassigned' | string; // or a member id
+
+function setAssignment(s: Session, c: Chargeable, allocation: Allocation | null) {
+  const r = s.receipts.find((x) => x.id === c.receiptId)!;
+  const target = r.lines.find((l) => l.id === c.id) ?? r.adjustments.find((a) => a.id === c.id)!;
+  target.assignment = allocation ? { allocation, origin: 'manual' } : null;
+}
+
+export function AssignPage({ id }: { id: string }) {
+  const t = useT();
+  const session = useSession(id);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkMembers, setBulkMembers] = useState<string[]>([]);
+  const [custom, setCustom] = useState<Chargeable | null>(null);
+  if (!session) return null;
+  const order = session.members.map((m) => m.personId);
+  const assign = (c: Chargeable, a: Allocation | null) => void mutateSession(id, (s) => setAssignment(s, c, a));
+
+  const all = session.receipts.map((r, i) => ({ r, i, cs: chargeables(r, session.defaultMemberId) }));
+  const visible = (c: Chargeable) =>
+    filter === 'all' ? true : filter === 'unassigned' ? c.origin !== 'manual' : !!c.allocation && allocationMembers(c.allocation).includes(filter);
+
+  const applyBulk = () => {
+    const a = bulkMembers.length === 0 ? null : bulkMembers.length === 1 ? ({ kind: 'sole', memberId: bulkMembers[0]! } as const) : ({ kind: 'equal', memberIds: order.filter((m) => bulkMembers.includes(m)) } as const);
+    void mutateSession(id, (s) => {
+      for (const { cs } of all) for (const c of cs) if (selected.has(c.id)) setAssignment(s, c, a);
+    });
+    setSelected(new Set());
+    setBulkMembers([]);
+    setSelecting(false);
+  };
+
+  return (
+    <Page
+      title={t('assign.title')}
+      back={{ name: 'session', id }}
+      actions={
+        <Button variant={selecting ? 'primary' : 'ghost'} onClick={() => (setSelecting(!selecting), setSelected(new Set()))}>
+          {t('assign.selectMode')}
+        </Button>
+      }
+    >
+      <div className="flex gap-2 overflow-x-auto pb-1" role="tablist">
+        {(['all', 'unassigned'] as const).map((f) => (
+          <Button key={f} role="tab" aria-selected={filter === f} variant={filter === f ? 'primary' : 'secondary'} onClick={() => setFilter(f)}>
+            {t(`assign.filter.${f}`)}
+          </Button>
+        ))}
+        {session.members.map((m) => (
+          <MemberChip key={m.personId} member={m} active={filter === m.personId} onClick={() => setFilter(filter === m.personId ? 'all' : m.personId)} />
+        ))}
+      </div>
+
+      {all.map(({ r, i, cs }) => (
+        <section key={r.id} className="flex flex-col gap-2">
+          <h2 className="px-1 pt-1 text-sm font-semibold text-slate-500">{receiptTitle(r, i, t)}</h2>
+          {cs.filter(visible).map((c) => (
+            <ChargeRow
+              key={c.id}
+              c={c}
+              session={session}
+              t={t}
+              selecting={selecting}
+              selected={selected.has(c.id)}
+              onSelect={() => {
+                const next = new Set(selected);
+                if (next.has(c.id)) next.delete(c.id);
+                else next.add(c.id);
+                setSelected(next);
+              }}
+              onToggle={(m) => assign(c, toggleMember(c.origin === 'manual' ? c.allocation : null, m, order))}
+              onAll={() => assign(c, everyone(order))}
+              onCustom={() => setCustom(c)}
+            />
+          ))}
+        </section>
+      ))}
+
+      {selecting && selected.size > 0 && (
+        <div className="sticky bottom-0 flex flex-col gap-2 rounded-2xl bg-white p-3 shadow-lg ring-1 ring-slate-200">
+          <div className="text-sm">
+            {t('assign.selected', { n: selected.size })} · {t('assign.applyTo')}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {session.members.map((m) => (
+              <MemberChip key={m.personId} member={m} active={bulkMembers.includes(m.personId)} onClick={() => setBulkMembers(bulkMembers.includes(m.personId) ? bulkMembers.filter((x) => x !== m.personId) : [...bulkMembers, m.personId])} />
+            ))}
+            <Button variant="primary" onClick={applyBulk}>
+              {t('common.apply')}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {custom && <CustomSheet c={custom} session={session} t={t} onClose={() => setCustom(null)} onSave={(a) => (assign(custom, a), setCustom(null))} />}
+    </Page>
+  );
+}
+
+function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onAll, onCustom }: {
+  c: Chargeable;
+  session: Session;
+  t: T;
+  selecting: boolean;
+  selected: boolean;
+  onSelect: () => void;
+  onToggle: (memberId: string) => void;
+  onAll: () => void;
+  onCustom: () => void;
+}) {
+  const involved = new Set(c.allocation && c.origin === 'manual' ? allocationMembers(c.allocation) : []);
+  const isIn = (id: string) => involved.has(id);
+  const credits = c.lineIds.length - 1;
+  const voided = c.net === 0 && credits > 0;
+  return (
+    <Card className={`flex flex-col gap-2 p-3 ${selected ? 'ring-2 ring-teal-600' : ''}`}>
+      <div className="flex items-center gap-2">
+        {selecting && <input type="checkbox" className="h-6 w-6" checked={selected} onChange={onSelect} aria-label={c.label} />}
+        <div className="min-w-0 flex-1">
+          <div className="truncate">{c.label || '—'}</div>
+          <div className="text-xs text-slate-500">
+            {c.origin === 'default' && <Badge>{t('assign.default')}</Badge>} {c.origin === 'unassigned' && <Badge tone="amber">{t('assign.unassigned')}</Badge>}{' '}
+            {c.allocation && c.origin === 'manual' && (c.allocation.kind === 'fixed' || c.allocation.kind === 'shares') && describeAllocation(c.allocation, session.members)}
+            {voided && <Badge>{t('assign.voided')}</Badge>}
+          </div>
+        </div>
+        <span className="tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
+      </div>
+      {!selecting && !voided && (
+        <div className="flex flex-wrap items-center gap-2">
+          {session.members.map((m) => (
+            <MemberChip key={m.personId} member={m} active={isIn(m.personId)} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
+          ))}
+          <Button variant="ghost" onClick={onAll}>
+            {t('assign.everyone')}
+          </Button>
+          <Button variant="ghost" onClick={onCustom} disabled={c.net === null}>
+            {t('assign.custom')}
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+type Mode = 'shares' | 'percent' | 'fixed';
+
+function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; session: Session; t: T; onClose: () => void; onSave: (a: Allocation) => void }) {
+  const ids = session.members.map((m) => m.personId);
+  const [mode, setMode] = useState<Mode>('shares');
+  const [weights, setWeights] = useState<Record<string, string>>({});
+  const [fixed, setFixed] = useState<Record<string, Money | null>>({});
+  const [restIds, setRestIds] = useState<string[]>([]);
+
+  let allocation: Allocation | null = null;
+  if (mode === 'shares') {
+    const shares = ids.map((m) => ({ memberId: m, weight: Number(weights[m] || 0) })).filter((s) => s.weight > 0);
+    allocation = shares.length ? (shares.length === 1 ? { kind: 'sole', memberId: shares[0]!.memberId } : { kind: 'shares', shares }) : null;
+  } else if (mode === 'percent') {
+    allocation = percentToShares(ids.map((m) => ({ memberId: m, percent: Number(weights[m] || 0) })));
+  } else {
+    const f = ids.filter((m) => (fixed[m] ?? 0) > 0).map((m) => ({ memberId: m, amount: fixed[m]! }));
+    const rest = ids.filter((m) => restIds.includes(m));
+    if (rest.length) allocation = { kind: 'fixed', fixed: f, remainder: rest.length === 1 ? { kind: 'sole', memberId: rest[0]! } : { kind: 'equal', memberIds: rest } };
+  }
+  const errors = allocation && c.net !== null ? validateAllocation(allocation, c.net, ids) : [];
+
+  return (
+    <Sheet open onClose={onClose} title={`${t('assign.custom')} · ${c.label}`}>
+      <div className="mb-3 flex gap-2" role="tablist">
+        {(['shares', 'percent', 'fixed'] as const).map((m) => (
+          <Button key={m} role="tab" aria-selected={mode === m} variant={mode === m ? 'primary' : 'secondary'} onClick={() => setMode(m)}>
+            {t(`assign.${m}`)}
+          </Button>
+        ))}
+      </div>
+      <p className="mb-2 text-xs text-slate-500">{mode === 'shares' ? t('assign.sharesHelp') : mode === 'percent' ? t('assign.percentHelp') : t('assign.fixedHelp')}</p>
+      <div className="flex flex-col gap-2">
+        {session.members.map((m) => (
+          <div key={m.personId} className="grid grid-cols-[auto_1fr] items-center gap-3">
+            <MemberChip member={m} active={mode === 'fixed' ? restIds.includes(m.personId) : Number(weights[m.personId] || 0) > 0} onClick={mode === 'fixed' ? () => setRestIds(restIds.includes(m.personId) ? restIds.filter((x) => x !== m.personId) : [...restIds, m.personId]) : undefined} />
+            {mode === 'fixed' ? (
+              <MoneyInput aria-label={m.name} value={fixed[m.personId] ?? null} onCommit={(v) => setFixed({ ...fixed, [m.personId]: v })} />
+            ) : (
+              <input
+                aria-label={m.name}
+                inputMode="decimal"
+                className="min-h-11 rounded-xl border border-slate-300 px-3 text-right"
+                value={weights[m.personId] ?? ''}
+                onChange={(e) => setWeights({ ...weights, [m.personId]: e.target.value.replace(/[^\d.]/g, '') })}
+                placeholder={mode === 'percent' ? '%' : '0'}
+              />
+            )}
+          </div>
+        ))}
+      </div>
+      {errors.length > 0 && <p className="mt-2 text-sm text-red-700">{t('assign.invalid', { message: errors.join('; ') })}</p>}
+      <div className="mt-4 flex justify-end gap-2">
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
+        <Button variant="primary" disabled={!allocation || errors.length > 0} onClick={() => allocation && onSave(allocation)}>
+          {t('common.save')}
+        </Button>
+      </div>
+    </Sheet>
+  );
+}

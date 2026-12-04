@@ -1,0 +1,158 @@
+import { settlementCsv, settlementJson, settlementText } from '../../core/export.ts';
+import { formatMoney } from '../../core/money.ts';
+import { toNumber } from '../../core/rational.ts';
+import { checkSettlement, settleSession } from '../../core/settle.ts';
+import { useSession } from '../../app/data.ts';
+import { useT } from '../../app/i18n.ts';
+import { navigate } from '../../app/router.ts';
+import { Page } from '../../app/Shell.tsx';
+import { Button, Card, MemberChip, toast } from '../../components/ui.tsx';
+import { download, memberById, receiptTitle } from '../common.tsx';
+
+export function SettlePage({ id }: { id: string }) {
+  const t = useT();
+  const session = useSession(id);
+  if (!session) return null;
+  const st = settleSession(session);
+  const invariantErrors = checkSettlement(st);
+  const name = (pid: string) => memberById(session, pid)?.name ?? pid;
+  const receiptOf = (chargeableId: string) => session.receipts.find((r) => r.lines.some((l) => l.id === chargeableId) || r.adjustments.some((a) => a.id === chargeableId));
+  const labels = { title: '🧾', owes: t('settle.owes'), paid: t('settle.paid'), pays: t('settle.pays'), nothing: t('settle.nothing') };
+  const file = `${session.name || 'session'}-${session.date ?? ''}`.replace(/[^\p{L}\p{N}-]+/gu, '_');
+
+  const copy = async () => {
+    await navigator.clipboard.writeText(settlementText(session, st, labels));
+    toast(t('common.copied'));
+  };
+  const share = async () => {
+    try {
+      await navigator.share({ title: session.name, text: settlementText(session, st, labels) });
+    } catch {
+      /* user dismissed the share sheet */
+    }
+  };
+
+  return (
+    <Page title={t('settle.title')} back={{ name: 'session', id }}>
+      {!st.ok && (
+        <Card className="bg-amber-50 ring-amber-200">
+          <h2 className="mb-2 font-semibold">{t('settle.blocked')}</h2>
+          <ul className="flex flex-col gap-2 text-sm">
+            {st.owedDetail.problems.map((p) => {
+              const r = receiptOf(p.chargeableId);
+              return (
+                <li key={p.chargeableId} className="flex items-center justify-between gap-2">
+                  <span>
+                    {r ? receiptTitle(r, session.receipts.indexOf(r), t) : ''}: {r?.lines.find((l) => l.id === p.chargeableId)?.description ?? ''} — {p.message === 'unassigned' ? t('assign.unassigned') : p.message === 'unknown amount' ? t('line.unknownAmount') : p.message}
+                  </span>
+                  <Button onClick={() => navigate(p.message === 'unknown amount' && r ? { name: 'receipt', id, receiptId: r.id } : { name: 'assign', id })}>{t('settle.goFix')}</Button>
+                </li>
+              );
+            })}
+            {session.receipts
+              .map((r, i) => [r, i] as const)
+              .filter(([r]) => !r.payment)
+              .map(([r, i]) => (
+                <li key={r.id} className="flex items-center justify-between gap-2">
+                  <span>
+                    {receiptTitle(r, i, t)}: {t('session.payerMissing')}
+                  </span>
+                  <Button onClick={() => navigate({ name: 'session', id })}>{t('settle.goFix')}</Button>
+                </li>
+              ))}
+            {st.blockers
+              .filter((b) => !b.startsWith('unassigned') && !b.startsWith('unknown amount') && !b.includes('no payer'))
+              .map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+          </ul>
+        </Card>
+      )}
+
+      {st.ok && (
+        <>
+          <Card>
+            <div className="mb-2 flex items-baseline justify-between">
+              <h2 className="font-semibold">{t('common.total')}</h2>
+              <span className="text-lg font-semibold tabular-nums">{formatMoney(st.total)}</span>
+            </div>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-slate-500">
+                  <th className="py-1 font-normal" />
+                  <th className="py-1 text-right font-normal">{t('settle.owes')}</th>
+                  <th className="py-1 text-right font-normal">{t('settle.paid')}</th>
+                  <th className="py-1 text-right font-normal">{t('settle.balance')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {session.members.map((m) => {
+                  const bal = st.balance.get(m.personId) ?? 0;
+                  return (
+                    <tr key={m.personId} className="border-t border-slate-100">
+                      <td className="py-2">
+                        <span className="flex items-center gap-2">
+                          <MemberChip member={m} size="sm" active /> {m.name}
+                        </span>
+                      </td>
+                      <td className="py-2 text-right tabular-nums">{formatMoney(st.owed.get(m.personId) ?? 0)}</td>
+                      <td className="py-2 text-right tabular-nums">{formatMoney(st.paid.get(m.personId) ?? 0)}</td>
+                      <td className={`py-2 text-right tabular-nums ${bal < 0 ? 'text-red-700' : bal > 0 ? 'text-teal-700' : ''}`}>{formatMoney(bal, { sign: true })}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className="mt-2 text-xs text-slate-500">{st.quantum === 100 ? t('settle.rounding') : t('settle.roundingCents')}</p>
+          </Card>
+
+          <Card>
+            <h2 className="mb-2 font-semibold">{t('settle.transfers')}</h2>
+            {st.transfers.length === 0 && <p className="text-sm text-slate-500">{t('settle.nothing')}</p>}
+            <ul className="flex flex-col gap-2">
+              {st.transfers.map((tr) => (
+                <li key={`${tr.from}-${tr.to}`} className="flex items-center justify-between rounded-xl bg-slate-50 p-3 text-base">
+                  <span>
+                    {name(tr.from)} → {name(tr.to)}
+                  </span>
+                  <span className="font-semibold tabular-nums">{formatMoney(tr.amount)}</span>
+                </li>
+              ))}
+            </ul>
+            {invariantErrors.length > 0 && <p className="mt-2 text-sm text-red-700">{invariantErrors.join('; ')}</p>}
+          </Card>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="primary" onClick={() => void copy()}>
+              {t('settle.copyText')}
+            </Button>
+            {'share' in navigator ? <Button onClick={() => void share()}>{t('common.share')}</Button> : <span />}
+            <Button onClick={() => download(`${file}.csv`, settlementCsv(session, st), 'text/csv;charset=utf-8')}>{t('settle.csv')}</Button>
+            <Button onClick={() => download(`${file}.json`, JSON.stringify(settlementJson(session, st), null, 2))}>{t('settle.json')}</Button>
+          </div>
+
+          <details className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+            <summary className="font-semibold">{t('settle.perReceipt')}</summary>
+            {session.receipts.map((r, i) => (
+              <div key={r.id} className="mt-3">
+                <div className="text-sm font-medium">{receiptTitle(r, i, t)}</div>
+                <ul className="text-sm">
+                  {session.members.map((m) => {
+                    const v = st.owedDetail.perReceipt.get(r.id)?.get(m.personId);
+                    return v && v.n !== 0n ? (
+                      <li key={m.personId} className="flex justify-between text-slate-600">
+                        <span>{m.name}</span>
+                        <span className="tabular-nums">{formatMoney(Math.round(toNumber(v)), { cents: true })}</span>
+                      </li>
+                    ) : null;
+                  })}
+                </ul>
+              </div>
+            ))}
+            <p className="mt-3 text-xs text-slate-500">{t('settle.exact')}</p>
+          </details>
+        </>
+      )}
+    </Page>
+  );
+}

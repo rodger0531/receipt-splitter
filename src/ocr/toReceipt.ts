@@ -8,6 +8,8 @@ const m = (v: number | null) => (v === null ? null : v * MINOR_PER_UNIT);
 
 export function extractionToReceipt(x: ReceiptExtraction, photoIds: string[], skuNames: ReadonlyMap<string, string> = new Map()): Receipt {
   const ids = new Map(x.entries.map((e) => [e.id, newId()]));
+  // receipt.photos lists the photos this receipt appears on; line sources index into it.
+  const photoIndexes = [...new Set(x.entries.map((e) => e.sourceImageIndex))];
   const lines: ReceiptLine[] = x.entries.map((e) => {
     const remembered = e.sku ? skuNames.get(e.sku) : undefined;
     return newLine({
@@ -25,12 +27,12 @@ export function extractionToReceipt(x: ReceiptExtraction, photoIds: string[], sk
         confirmed: false,
         alternatives: e.altAmounts.map((a) => a * MINOR_PER_UNIT),
       },
-      source: { photoIndex: e.sourceImageIndex, bbox: e.bbox },
+      source: { photoIndex: photoIndexes.indexOf(e.sourceImageIndex), bbox: e.bbox },
     });
   });
   const rec = x.reconciliation;
   const evidence = rec.printedTotal === null ? [] : rec.agreeing.map((source) => ({ source: source as TotalSource, value: rec.printedTotal! * MINOR_PER_UNIT }));
-  const photos = [...new Set(x.entries.map((e) => e.sourceImageIndex))].map((i) => ({ photoId: photoIds[i] ?? '', region: null }));
+  const photos = photoIndexes.map((i) => ({ photoId: photoIds[i] ?? '', region: null }));
   return newReceipt({
     section: x.section,
     date: x.date,

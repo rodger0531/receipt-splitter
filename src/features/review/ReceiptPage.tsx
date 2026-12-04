@@ -1,0 +1,325 @@
+import { useState } from 'react';
+import { newId, newLine } from '../../core/factory.ts';
+import { formatMoney } from '../../core/money.ts';
+import { receiptStatus } from '../../core/session.ts';
+import type { LineKind, Receipt, ReceiptLine } from '../../core/types.ts';
+import { db } from '../../storage/db.ts';
+import { rememberSkuName } from '../../storage/repo.ts';
+import { mutateSession, useSession } from '../../app/data.ts';
+import { useT, type T } from '../../app/i18n.ts';
+import { navigate } from '../../app/router.ts';
+import { Page } from '../../app/Shell.tsx';
+import { Badge, Button, Card, CommitInput, confirmDialog, Field, inputClass, MoneyInput, Select } from '../../components/ui.tsx';
+import { receiptTitle, StatusBadge } from '../common.tsx';
+import { LineCrop } from './LineCrop.tsx';
+
+export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }) {
+  const t = useT();
+  const session = useSession(id);
+  const [flaggedFirst, setFlaggedFirst] = useState(true);
+  const [open, setOpen] = useState<string | null>(null);
+  if (!session) return null;
+  const index = session.receipts.findIndex((r) => r.id === receiptId);
+  const receipt = session.receipts[index];
+  if (!receipt) return <Page title="—" back={{ name: 'session', id }}>{null}</Page>;
+  const st = receiptStatus(receipt);
+  const edit = (recipe: (r: Receipt) => void) => mutateSession(id, (s) => recipe(s.receipts.find((r) => r.id === receiptId)!));
+  const editLine = (lineId: string, recipe: (l: ReceiptLine) => void) => edit((r) => recipe(r.lines.find((l) => l.id === lineId)!));
+
+  const lines = flaggedFirst ? [...receipt.lines].sort((a, b) => Number(b.review.flagged && !b.review.confirmed) - Number(a.review.flagged && !a.review.confirmed)) : receipt.lines;
+  const items = receipt.lines.filter((l) => l.kind === 'item');
+
+  const addLine = () => {
+    const l = newLine({ description: '' });
+    void edit((r) => void r.lines.push(l));
+    setOpen(l.id);
+  };
+  const removeReceipt = async () => {
+    if (!(await confirmDialog(t('receipt.deleteConfirm'), true))) return;
+    await mutateSession(id, (s) => void (s.receipts = s.receipts.filter((r) => r.id !== receiptId)));
+    await db.draftPhotos.bulkDelete(receipt.photos.map((p) => p.photoId).filter((pid) => !session.receipts.some((r) => r.id !== receiptId && r.photos.some((p) => p.photoId === pid))));
+    navigate({ name: 'session', id }, { replace: true });
+  };
+
+  return (
+    <Page title={receiptTitle(receipt, index, t)} back={{ name: 'session', id }}>
+      <Card className="flex flex-col gap-3">
+        <div className="grid grid-cols-2 gap-2">
+          <Field label={t('receipt.section')}>
+            {(fid) => <Select id={fid} value={receipt.section} onChange={(v) => void edit((r) => void (r.section = v))} options={(['main', 'food_court', 'pharmacy', 'manual'] as const).map((v) => ({ value: v, label: t(`section.${v}`) }))} />}
+          </Field>
+          <Field label={t('common.date')}>{(fid) => <input id={fid} type="date" className={inputClass} value={receipt.date ?? ''} onChange={(e) => void edit((r) => void (r.date = e.target.value || null))} />}</Field>
+        </div>
+        <Field label={t('receipt.printedTotal')}>
+          {(fid) => (
+            <MoneyInput
+              id={fid}
+              value={receipt.printedTotal}
+              onCommit={(v) =>
+                void edit((r) => {
+                  r.printedTotal = v;
+                  r.totalEvidence = v === null ? [] : [{ source: 'manual', value: v }];
+                })
+              }
+            />
+          )}
+        </Field>
+        <ReconcileBanner receipt={receipt} t={t} />
+      </Card>
+
+      <label className="flex items-center gap-2 px-1 text-sm">
+        <input type="checkbox" className="h-5 w-5" checked={flaggedFirst} onChange={(e) => setFlaggedFirst(e.target.checked)} />
+        {t('receipt.flaggedFirst')}
+      </label>
+
+      <ul className="flex flex-col gap-2">
+        {lines.map((l) => (
+          <li key={l.id}>
+            <LineRow
+              line={l}
+              receipt={receipt}
+              items={items}
+              open={open === l.id}
+              onToggle={() => setOpen(open === l.id ? null : l.id)}
+              editLine={(recipe) => void editLine(l.id, recipe)}
+              onMove={(dir) =>
+                void edit((r) => {
+                  const i = r.lines.findIndex((x) => x.id === l.id);
+                  const j = i + dir;
+                  if (j < 0 || j >= r.lines.length) return;
+                  [r.lines[i], r.lines[j]] = [r.lines[j]!, r.lines[i]!];
+                })
+              }
+              onDelete={async () => {
+                if (!(await confirmDialog(t('line.deleteConfirm'), true))) return;
+                void edit((r) => {
+                  r.lines = r.lines.filter((x) => x.id !== l.id);
+                  for (const x of r.lines) if (x.appliesTo === l.id) x.appliesTo = null;
+                });
+              }}
+              t={t}
+            />
+          </li>
+        ))}
+      </ul>
+      <Button onClick={addLine}>＋ {t('receipt.addLine')}</Button>
+
+      <Card className="flex flex-col gap-2">
+        <h2 className="font-semibold">{t('receipt.adjustments')}</h2>
+        {receipt.adjustments.map((a) => (
+          <div key={a.id} className="grid grid-cols-[1fr_7rem_auto] items-end gap-2">
+            <CommitInput aria-label={t('receipt.adjustmentLabel')} value={a.label} maxLength={60} onCommit={(v) => void edit((r) => void (r.adjustments.find((x) => x.id === a.id)!.label = v.trim() || a.label))} />
+            <MoneyInput aria-label={t('line.amount')} value={a.amount} allowNull={false} onCommit={(v) => void edit((r) => void (r.adjustments.find((x) => x.id === a.id)!.amount = v ?? 0))} />
+            <Button variant="ghost" aria-label={t('common.delete')} onClick={() => void edit((r) => void (r.adjustments = r.adjustments.filter((x) => x.id !== a.id)))}>
+              ✕
+            </Button>
+          </div>
+        ))}
+        <Button variant="ghost" onClick={() => void edit((r) => void r.adjustments.push({ id: newId(), label: t('receipt.adjustments'), amount: 0, assignment: null }))}>
+          ＋ {t('receipt.addAdjustment')}
+        </Button>
+      </Card>
+
+      {receipt.reviewed ? (
+        <Button onClick={() => void edit((r) => void (r.reviewed = false))}>{t('receipt.reopen')}</Button>
+      ) : (
+        <>
+          <Button variant="primary" disabled={!st.canMarkReviewed} onClick={() => void edit((r) => void (r.reviewed = true))}>
+            ✓ {t('receipt.markReviewed')}
+          </Button>
+          {!st.canMarkReviewed && <p className="px-1 text-xs text-slate-500">{t('receipt.reviewBlocked')}</p>}
+        </>
+      )}
+      <Button variant="danger" onClick={() => void removeReceipt()}>
+        {t('common.delete')}
+      </Button>
+    </Page>
+  );
+}
+
+function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
+  const st = receiptStatus(receipt);
+  const tone = st.state === 'matched' ? 'bg-teal-50 ring-teal-200' : st.state === 'unverified' ? 'bg-amber-50 ring-amber-200' : 'bg-red-50 ring-red-200';
+  return (
+    <div className={`flex flex-col gap-1 rounded-xl p-3 text-sm ring-1 ${tone}`} role="status">
+      <div className="flex items-center justify-between">
+        <StatusBadge status={st} reviewed={receipt.reviewed} t={t} />
+        <span className="tabular-nums">
+          {t('receipt.computed')} {st.computedTotal === null ? '?' : formatMoney(st.computedTotal)}
+        </span>
+      </div>
+      {st.difference !== null && st.difference !== 0 && (
+        <div className="text-right font-semibold tabular-nums text-red-800">
+          {t('receipt.difference')} {formatMoney(st.difference, { sign: true })}
+        </div>
+      )}
+      {receipt.totalEvidence.length > 0 && <div className="text-xs text-slate-600">{t('receipt.evidence', { sources: receipt.totalEvidence.map((e) => t(`receipt.evidence.${e.source}`)).join(', ') })}</div>}
+      {receipt.checks.map((c) => (
+        <div key={c.name} className={`text-xs ${c.printed === c.found ? 'text-slate-600' : 'text-red-800'}`}>
+          {c.printed === c.found ? '✓ ' : '✗ '}
+          {t(`receipt.check.${c.name}`, { printed: c.printed, found: c.found })}
+        </div>
+      ))}
+      {receipt.warnings.length > 0 && (
+        <details className="text-xs text-slate-600">
+          <summary>{t('receipt.warnings')}</summary>
+          <ul className="list-disc pl-4">
+            {receipt.warnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function LineRow({ line, receipt, items, open, onToggle, editLine, onMove, onDelete, t }: {
+  line: ReceiptLine;
+  receipt: Receipt;
+  items: ReceiptLine[];
+  open: boolean;
+  onToggle: () => void;
+  editLine: (recipe: (l: ReceiptLine) => void) => void;
+  onMove: (dir: -1 | 1) => void;
+  onDelete: () => void;
+  t: T;
+}) {
+  const needsCheck = line.review.flagged && !line.review.confirmed;
+  const linked = line.appliesTo ? items.find((i) => i.id === line.appliesTo) : null;
+  const photoId = line.source ? receipt.photos[line.source.photoIndex]?.photoId : undefined;
+  return (
+    <Card className={`p-3 ${needsCheck ? 'ring-2 ring-amber-400' : ''} ${line.kind !== 'item' ? 'bg-slate-50' : ''}`}>
+      <button className="flex w-full items-center gap-2 text-left" onClick={onToggle} aria-expanded={open}>
+        <div className="min-w-0 flex-1">
+          <div className="truncate">
+            {line.kind !== 'item' && <span className="mr-1 text-slate-500">↳</span>}
+            {line.description || '—'}
+          </div>
+          <div className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
+            {line.kind !== 'item' && <Badge>{t(`line.kind.${line.kind}`)}</Badge>}
+            {line.sku && <span>#{line.sku}</span>}
+            {line.quantity !== null && line.quantity !== 1 && line.unitPrice !== null && (
+              <span>
+                {line.quantity} × {formatMoney(line.unitPrice)}
+              </span>
+            )}
+            {linked && <span>→ {linked.description}</span>}
+            {needsCheck && <Badge tone="amber">{t('line.flagged')}</Badge>}
+            {line.review.issues.includes('name_from_memory') && <Badge tone="teal">{t('line.fromMemory')}</Badge>}
+          </div>
+        </div>
+        <span className={`tabular-nums ${line.amount === null ? 'text-red-700' : line.amount < 0 ? 'text-teal-700' : ''}`}>{line.amount === null ? t('line.unknownAmount') : formatMoney(line.amount)}</span>
+      </button>
+
+      {open && (
+        <div className="mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3">
+          {photoId && line.source?.bbox && <LineCrop photoId={photoId} bbox={line.source.bbox} />}
+          {needsCheck && line.review.alternatives.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>{t('line.alternatives')}</span>
+              {line.review.alternatives.map((alt) => (
+                <Button
+                  key={alt}
+                  onClick={() =>
+                    editLine((l) => {
+                      l.review.alternatives = [l.amount, ...l.review.alternatives.filter((a) => a !== alt)].filter((a): a is number => a !== null);
+                      l.amount = alt;
+                      l.review.confirmed = true;
+                    })
+                  }
+                >
+                  {formatMoney(alt)}
+                </Button>
+              ))}
+            </div>
+          )}
+          <Field label={t('line.description')}>
+            {(fid) => (
+              <CommitInput
+                id={fid}
+                value={line.description}
+                maxLength={200}
+                onCommit={(v) => {
+                  editLine((l) => {
+                    l.description = v.trim();
+                    l.review.issues = l.review.issues.filter((i) => i !== 'name_from_memory');
+                  });
+                  if (line.sku && line.kind === 'item') void rememberSkuName(db, line.sku, v);
+                }}
+              />
+            )}
+          </Field>
+          <div className="grid grid-cols-3 gap-2">
+            <Field label={t('line.sku')}>{(fid) => <CommitInput id={fid} value={line.sku ?? ''} inputMode="numeric" maxLength={20} onCommit={(v) => editLine((l) => void (l.sku = v.trim() || null))} />}</Field>
+            <Field label={t('line.qty')}>
+              {(fid) => <CommitInput id={fid} value={line.quantity?.toString() ?? ''} inputMode="numeric" onCommit={(v) => editLine((l) => void (l.quantity = /^\d+$/.test(v) ? Number(v) : null))} />}
+            </Field>
+            <Field label={t('line.unit')}>{(fid) => <MoneyInput id={fid} value={line.unitPrice} onCommit={(v) => editLine((l) => void (l.unitPrice = v))} />}</Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label={t('line.kind')}>
+              {(fid) => (
+                <Select
+                  id={fid}
+                  value={line.kind}
+                  onChange={(k: LineKind) =>
+                    editLine((l) => {
+                      l.kind = k;
+                      // Credits are negative, items positive.
+                      if (l.amount !== null) l.amount = k === 'item' ? Math.abs(l.amount) : -Math.abs(l.amount);
+                      if (k === 'item') l.appliesTo = null;
+                    })
+                  }
+                  options={(['item', 'coupon', 'void', 'discount'] as const).map((k) => ({ value: k, label: t(`line.kind.${k}`) }))}
+                />
+              )}
+            </Field>
+            <Field label={t('line.amount')}>
+              {(fid) => (
+                <MoneyInput
+                  id={fid}
+                  value={line.amount}
+                  onCommit={(v) =>
+                    editLine((l) => {
+                      l.amount = v === null ? null : l.kind === 'item' ? v : -Math.abs(v);
+                      if (l.review.flagged) l.review.confirmed = true;
+                    })
+                  }
+                />
+              )}
+            </Field>
+          </div>
+          {line.kind !== 'item' && (
+            <Field label={t('line.appliesTo')}>
+              {(fid) => (
+                <Select
+                  id={fid}
+                  value={line.appliesTo ?? ''}
+                  onChange={(v) => editLine((l) => void (l.appliesTo = v || null))}
+                  options={[{ value: '', label: t('line.unlinked') }, ...items.map((i) => ({ value: i.id, label: `${i.description || '—'} ${i.amount === null ? '' : formatMoney(i.amount)}` }))]}
+                />
+              )}
+            </Field>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {needsCheck && (
+              <Button variant="primary" onClick={() => editLine((l) => void (l.review.confirmed = true))} disabled={line.amount === null}>
+                ✓ {t('line.confirm')}
+              </Button>
+            )}
+            <Button aria-label={t('capture.moveUp')} onClick={() => onMove(-1)}>
+              ↑
+            </Button>
+            <Button aria-label={t('capture.moveDown')} onClick={() => onMove(1)}>
+              ↓
+            </Button>
+            <Button variant="danger" onClick={onDelete}>
+              {t('common.delete')}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}

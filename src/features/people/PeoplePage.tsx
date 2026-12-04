@@ -1,0 +1,189 @@
+import { useState } from 'react';
+import { newId } from '../../core/factory.ts';
+import type { Person, Preset } from '../../core/types.ts';
+import { db } from '../../storage/db.ts';
+import { removePerson, savePerson, savePreset } from '../../storage/repo.ts';
+import { usePeople, usePresets } from '../../app/data.ts';
+import { useT } from '../../app/i18n.ts';
+import { Page } from '../../app/Shell.tsx';
+import { Badge, Button, Card, confirmDialog, Field, inputClass, MemberChip, PALETTE, Select, Sheet, toast } from '../../components/ui.tsx';
+
+export function PeoplePage() {
+  const t = useT();
+  const people = usePeople();
+  const presets = usePresets();
+  const [editing, setEditing] = useState<Person | null>(null);
+  const [editingPreset, setEditingPreset] = useState<Preset | null>(null);
+  const active = people?.filter((p) => !p.archived) ?? [];
+
+  const addSuggested = async () => {
+    const seed: [string, string][] = [['R', 'R'], ['J', 'J'], ['C', 'C'], ['H', t('people.household')]];
+    for (const [i, [initials, name]] of seed.entries()) {
+      if (active.some((p) => p.initials === initials)) continue;
+      await savePerson(db, { id: newId(), name, initials, color: PALETTE[i % PALETTE.length]!, archived: false });
+    }
+  };
+
+  return (
+    <Page title={t('people.title')} back={{ name: 'home' }}>
+      <Card>
+        {active.length === 0 && (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-slate-600">{t('people.empty')}</p>
+            <Button onClick={() => void addSuggested()}>{t('people.addSuggested')}</Button>
+          </div>
+        )}
+        <ul className="divide-y divide-slate-100">
+          {people?.map((p) => (
+            <li key={p.id} className="flex items-center gap-3 py-2">
+              <MemberChip member={p} active />
+              <span className="flex-1">{p.name}</span>
+              {p.archived && <Badge>{t('people.archived')}</Badge>}
+              <Button variant="ghost" onClick={() => setEditing(p)}>
+                {t('common.edit')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+        <Button className="mt-2 w-full" onClick={() => setEditing({ id: newId(), name: '', initials: '', color: PALETTE[(people?.length ?? 0) % PALETTE.length]!, archived: false })}>
+          ＋ {t('people.add')}
+        </Button>
+      </Card>
+
+      <Card>
+        <h2 className="font-semibold">{t('presets.title')}</h2>
+        <p className="mb-2 text-sm text-slate-500">{t('presets.help')}</p>
+        <ul className="divide-y divide-slate-100">
+          {presets?.map((pr) => (
+            <li key={pr.id} className="flex items-center gap-2 py-2">
+              <span className="flex-1">{pr.name}</span>
+              <span className="flex gap-1">
+                {pr.memberIds.map((id) => {
+                  const p = people?.find((x) => x.id === id);
+                  return p ? <MemberChip key={id} member={p} size="sm" active={id === pr.defaultMemberId} /> : null;
+                })}
+              </span>
+              <Button variant="ghost" onClick={() => setEditingPreset(pr)}>
+                {t('common.edit')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+        <Button className="mt-2 w-full" disabled={active.length === 0} onClick={() => setEditingPreset({ id: newId(), name: '', memberIds: [], defaultMemberId: null, defaultPayerId: null })}>
+          ＋ {t('presets.add')}
+        </Button>
+      </Card>
+
+      {editing && <PersonSheet person={editing} onClose={() => setEditing(null)} />}
+      {editingPreset && <PresetSheet preset={editingPreset} people={active} onClose={() => setEditingPreset(null)} />}
+    </Page>
+  );
+}
+
+function PersonSheet({ person, onClose }: { person: Person; onClose: () => void }) {
+  const t = useT();
+  const [p, setP] = useState(person);
+  const [error, setError] = useState<string | null>(null);
+  const isNew = !person.name;
+  const save = async () => {
+    try {
+      await savePerson(db, p);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const remove = async () => {
+    if (!(await confirmDialog(t('people.removeConfirm', { name: person.name }), true))) return;
+    await removePerson(db, person.id);
+    onClose();
+  };
+  return (
+    <Sheet open onClose={onClose} title={isNew ? t('people.add') : person.name}>
+      <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), void save())}>
+        <Field label={t('common.name')}>{(id) => <input id={id} className={inputClass} value={p.name} required maxLength={60} onChange={(e) => setP({ ...p, name: e.target.value })} />}</Field>
+        <Field label={t('people.initials')} hint={t('people.initialsHelp')} error={error}>
+          {(id) => <input id={id} className={inputClass} value={p.initials} required maxLength={4} autoCapitalize="characters" onChange={(e) => setP({ ...p, initials: e.target.value })} />}
+        </Field>
+        <fieldset>
+          <legend className="mb-1 text-sm font-medium text-slate-700">{t('people.color')}</legend>
+          <div className="flex flex-wrap gap-2">
+            {PALETTE.map((c) => (
+              <button key={c} type="button" aria-label={c} aria-pressed={p.color === c} onClick={() => setP({ ...p, color: c })} className="h-11 w-11 rounded-full ring-offset-2" style={{ backgroundColor: c, boxShadow: p.color === c ? `0 0 0 3px white, 0 0 0 5px ${c}` : undefined }} />
+            ))}
+          </div>
+        </fieldset>
+        {person.archived && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="h-5 w-5" checked={p.archived} onChange={(e) => setP({ ...p, archived: e.target.checked })} /> {t('people.archived')}
+          </label>
+        )}
+        <div className="flex justify-between gap-2 pt-2">
+          {!isNew ? (
+            <Button variant="danger" onClick={() => void remove()}>
+              {t('common.delete')}
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button variant="primary" type="submit">
+            {t('common.save')}
+          </Button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function PresetSheet({ preset, people, onClose }: { preset: Preset; people: Person[]; onClose: () => void }) {
+  const t = useT();
+  const [p, setP] = useState(preset);
+  const isNew = !preset.name;
+  const toggle = (id: string) => {
+    const memberIds = p.memberIds.includes(id) ? p.memberIds.filter((m) => m !== id) : [...p.memberIds, id];
+    setP({ ...p, memberIds, defaultMemberId: memberIds.includes(p.defaultMemberId ?? '') ? p.defaultMemberId : null, defaultPayerId: memberIds.includes(p.defaultPayerId ?? '') ? p.defaultPayerId : null });
+  };
+  const options = [{ value: '', label: t('common.none') }, ...p.memberIds.map((id) => ({ value: id, label: people.find((x) => x.id === id)?.name ?? id }))];
+  const save = async () => {
+    try {
+      await savePreset(db, p);
+      onClose();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const remove = async () => {
+    if (!(await confirmDialog(t('presets.removeConfirm', { name: preset.name }), true))) return;
+    await db.presets.delete(preset.id);
+    onClose();
+  };
+  return (
+    <Sheet open onClose={onClose} title={isNew ? t('presets.add') : preset.name}>
+      <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), void save())}>
+        <Field label={t('common.name')}>{(id) => <input id={id} className={inputClass} value={p.name} required maxLength={60} onChange={(e) => setP({ ...p, name: e.target.value })} />}</Field>
+        <fieldset>
+          <legend className="mb-1 text-sm font-medium text-slate-700">{t('session.members')}</legend>
+          <div className="flex flex-wrap gap-2">
+            {people.map((person) => (
+              <MemberChip key={person.id} member={person} active={p.memberIds.includes(person.id)} onClick={() => toggle(person.id)} />
+            ))}
+          </div>
+        </fieldset>
+        <Field label={t('presets.defaultMember')}>{(id) => <Select id={id} value={p.defaultMemberId ?? ''} onChange={(v) => setP({ ...p, defaultMemberId: v || null })} options={options} />}</Field>
+        <Field label={t('presets.defaultPayer')}>{(id) => <Select id={id} value={p.defaultPayerId ?? ''} onChange={(v) => setP({ ...p, defaultPayerId: v || null })} options={options} />}</Field>
+        <div className="flex justify-between gap-2 pt-2">
+          {!isNew ? (
+            <Button variant="danger" onClick={() => void remove()}>
+              {t('common.delete')}
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button variant="primary" type="submit" disabled={p.memberIds.length === 0}>
+            {t('common.save')}
+          </Button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}

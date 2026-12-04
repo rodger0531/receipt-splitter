@@ -1,0 +1,44 @@
+// Photo decoding in the browser. Photos are re-encoded (drops EXIF/GPS) and
+// capped in size before storage; the stored image is also the OCR input.
+import type { Rgba } from '../ocr/image.ts';
+
+export const MAX_SIDE = 3000;
+
+function canvas(w: number, h: number): OffscreenCanvas | HTMLCanvasElement {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
+  return Object.assign(document.createElement('canvas'), { width: w, height: h });
+}
+
+const toBlob = (c: OffscreenCanvas | HTMLCanvasElement, quality: number): Promise<Blob> =>
+  c instanceof HTMLCanvasElement
+    ? new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', quality))
+    : c.convertToBlob({ type: 'image/jpeg', quality });
+
+/** Decode a camera/gallery file (EXIF-rotated), cap its size, re-encode as JPEG. Throws if undecodable (e.g. HEIC outside Safari). */
+export async function normalisePhoto(file: Blob): Promise<{ blob: Blob; width: number; height: number }> {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  try {
+    const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+    const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+    const c = canvas(w, h);
+    const ctx = c.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, 0, 0, w, h);
+    return { blob: await toBlob(c, 0.92), width: w, height: h };
+  } finally {
+    bmp.close();
+  }
+}
+
+export async function blobToRgba(blob: Blob): Promise<Rgba> {
+  const bmp = await createImageBitmap(blob);
+  try {
+    const c = canvas(bmp.width, bmp.height);
+    const ctx = c.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+    ctx.drawImage(bmp, 0, 0);
+    const d = ctx.getImageData(0, 0, bmp.width, bmp.height);
+    return { width: d.width, height: d.height, data: d.data };
+  } finally {
+    bmp.close();
+  }
+}

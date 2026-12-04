@@ -1,0 +1,203 @@
+// Small accessible building blocks (≥44 px touch targets).
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { create } from 'zustand';
+import { parseMoney, toDecimalString } from '../core/money.ts';
+import type { Member } from '../core/types.ts';
+import { useT } from '../app/i18n.ts';
+
+const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
+export function Button({ variant = 'secondary', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+  const styles: Record<Variant, string> = {
+    primary: 'bg-teal-700 text-white hover:bg-teal-800 disabled:bg-slate-300',
+    secondary: 'bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-100 disabled:text-slate-400',
+    danger: 'bg-white text-red-700 ring-1 ring-red-300 hover:bg-red-50',
+    ghost: 'text-teal-800 hover:bg-teal-50',
+  };
+  return <button type="button" className={cx('inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-teal-600 disabled:cursor-not-allowed', styles[variant], className)} {...p} />;
+}
+
+export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium text-slate-700">
+        {label}
+      </label>
+      {children(id)}
+      {hint && <p className="text-xs text-slate-500">{hint}</p>}
+      {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+export const inputClass = 'min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base focus:border-teal-600 focus:outline-none';
+
+/** Text input that commits on blur/Enter, so typing does not write to the database on every key. */
+export function CommitInput({ value, onCommit, className, ...p }: { value: string; onCommit: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+  const [draft, setDraft] = useState(value);
+  const [prev, setPrev] = useState(value);
+  if (value !== prev) {
+    // External change (e.g. another edit saved): show it.
+    setPrev(value);
+    setDraft(value);
+  }
+  return (
+    <input
+      {...p}
+      className={cx(inputClass, className)}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => draft !== value && onCommit(draft)}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
+/** Money in NT$ (decimal text), committed as minor units; empty = null. Invalid input is shown, not saved. */
+export function MoneyInput({ value, onCommit, allowNull = true, ...p }: { value: number | null; onCommit: (v: number | null) => void; allowNull?: boolean } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+  const shown = value === null ? '' : toDecimalString(value);
+  const [draft, setDraft] = useState(shown);
+  const [bad, setBad] = useState(false);
+  const [prev, setPrev] = useState(shown);
+  if (shown !== prev) {
+    setPrev(shown);
+    setDraft(shown);
+    setBad(false);
+  }
+  const commit = () => {
+    if (draft.trim() === '') {
+      if (allowNull) onCommit(null);
+      else setBad(true);
+      return;
+    }
+    const v = parseMoney(draft);
+    if (v === null) return setBad(true);
+    setBad(false);
+    if (v !== value) onCommit(v);
+  };
+  return (
+    <input
+      {...p}
+      inputMode="decimal"
+      aria-invalid={bad}
+      className={cx(inputClass, 'text-right tabular-nums', bad && 'border-red-500 bg-red-50', p.className)}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
+export function Select<V extends string>({ value, onChange, options, ...p }: { value: V; onChange: (v: V) => void; options: { value: V; label: string }[] } & Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'onChange'>) {
+  return (
+    <select {...p} className={cx(inputClass, p.className)} value={value} onChange={(e) => onChange(e.target.value as V)}>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Bottom sheet built on <dialog> (focus trap, Esc to close). */
+export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const t = useT();
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} onClose={onClose} className="mx-auto mb-0 mt-auto w-full max-w-lg rounded-t-2xl bg-white p-0 backdrop:bg-black/40" aria-label={title}>
+      {open && (
+        <div className="flex max-h-[85dvh] flex-col">
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2">
+            <h2 className="text-base font-semibold">{title}</h2>
+            <Button variant="ghost" onClick={onClose} aria-label={t('common.close')}>
+              ✕
+            </Button>
+          </div>
+          <div className="overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+// ---- confirm & toast (global hosts) ----------------------------------------
+
+type ConfirmReq = { message: string; danger?: boolean; resolve: (ok: boolean) => void };
+const useConfirmStore = create<{ req: ConfirmReq | null; set: (r: ConfirmReq | null) => void }>((set) => ({ req: null, set: (req) => set({ req }) }));
+export const confirmDialog = (message: string, danger = false) => new Promise<boolean>((resolve) => useConfirmStore.getState().set({ message, danger, resolve }));
+
+export function ConfirmHost() {
+  const { req, set } = useConfirmStore();
+  const t = useT();
+  const done = (ok: boolean) => {
+    req?.resolve(ok);
+    set(null);
+  };
+  return (
+    <Sheet open={!!req} onClose={() => done(false)} title={t('common.confirm')}>
+      <p className="mb-4 text-sm">{req?.message}</p>
+      <div className="flex justify-end gap-2">
+        <Button onClick={() => done(false)}>{t('common.cancel')}</Button>
+        <Button variant={req?.danger ? 'danger' : 'primary'} onClick={() => done(true)}>
+          {t('common.confirm')}
+        </Button>
+      </div>
+    </Sheet>
+  );
+}
+
+const useToastStore = create<{ msg: string | null; show: (m: string) => void }>((set) => ({
+  msg: null,
+  show: (msg) => {
+    set({ msg });
+    setTimeout(() => set((s) => (s.msg === msg ? { msg: null } : s)), 3500);
+  },
+}));
+export const toast = (m: string) => useToastStore.getState().show(m);
+
+export function ToastHost() {
+  const msg = useToastStore((s) => s.msg);
+  return (
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex justify-center px-4">
+      {msg && <div className="rounded-xl bg-slate-900 px-4 py-3 text-sm text-white shadow-lg">{msg}</div>}
+    </div>
+  );
+}
+
+// ---- display ------------------------------------------------------------------
+
+export function MemberChip({ member, active, dashed, onClick, size = 'md' }: { member: Pick<Member, 'initials' | 'color' | 'name'>; active?: boolean; dashed?: boolean; onClick?: () => void; size?: 'sm' | 'md' }) {
+  const dim = size === 'sm' ? 'h-7 min-w-7 text-xs' : 'h-11 min-w-11 text-sm';
+  const style = active ? { backgroundColor: member.color, borderColor: member.color } : { borderColor: member.color, color: member.color };
+  const cls = cx('inline-flex items-center justify-center rounded-full border-2 px-2 font-semibold', dim, active ? 'text-white' : 'bg-white', dashed && !active && 'border-dashed');
+  return onClick ? (
+    <button type="button" className={cls} style={style} onClick={onClick} aria-pressed={!!active} aria-label={member.name} title={member.name}>
+      {member.initials}
+    </button>
+  ) : (
+    <span className={cls} style={style} title={member.name}>
+      {member.initials}
+    </span>
+  );
+}
+
+export function Badge({ tone = 'slate', children }: { tone?: 'slate' | 'green' | 'amber' | 'red' | 'teal'; children: ReactNode }) {
+  const tones = { slate: 'bg-slate-100 text-slate-700', green: 'bg-emerald-100 text-emerald-800', amber: 'bg-amber-100 text-amber-900', red: 'bg-red-100 text-red-800', teal: 'bg-teal-100 text-teal-900' };
+  return <span className={cx('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', tones[tone])}>{children}</span>;
+}
+
+export function Card({ children, className }: { children: ReactNode; className?: string }) {
+  return <section className={cx('rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200', className)}>{children}</section>;
+}
+
+export const PALETTE = ['#0f766e', '#b45309', '#7c3aed', '#be123c', '#1d4ed8', '#15803d', '#a16207', '#475569'];

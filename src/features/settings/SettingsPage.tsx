@@ -1,0 +1,137 @@
+import { useEffect, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { nowIso } from '../../core/factory.ts';
+import { db } from '../../storage/db.ts';
+import { exportBackup, previewBackup, restoreBackup, type BackupPreview } from '../../storage/backup.ts';
+import { getSetting, rememberSkuName, setSetting } from '../../storage/repo.ts';
+import { useLang, useT, type Lang } from '../../app/i18n.ts';
+import { Page } from '../../app/Shell.tsx';
+import { Button, Card, CommitInput, confirmDialog, Field, Select, toast } from '../../components/ui.tsx';
+import { download } from '../common.tsx';
+
+const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
+
+export function SettingsPage() {
+  const t = useT();
+  const { lang, setLang } = useLang();
+  const [preview, setPreview] = useState<BackupPreview | null>(null);
+  const [storage, setStorage] = useState<{ used: number; quota: number; persisted: boolean } | null>(null);
+  const skuNames = useLiveQuery(() => db.skuNames.orderBy('sku').toArray(), []);
+  const retention = useLiveQuery(() => getSetting(db, 'photoRetentionDays', 7), []);
+
+  useEffect(() => {
+    void (async () => {
+      const est = await navigator.storage?.estimate?.();
+      const persisted = (await navigator.storage?.persisted?.()) ?? false;
+      if (est) setStorage({ used: est.usage ?? 0, quota: est.quota ?? 0, persisted });
+    })();
+  }, []);
+
+  const exportNow = async () => {
+    download(`receipt-splitter-backup-${nowIso().slice(0, 10)}.json`, JSON.stringify(await exportBackup(db), null, 2));
+    await setSetting(db, 'lastBackupAt', nowIso());
+  };
+  const restore = async (mode: 'merge' | 'replace') => {
+    if (!preview?.ok) return;
+    if (mode === 'replace' && !(await confirmDialog(t('settings.replaceConfirm'), true))) return;
+    try {
+      await restoreBackup(db, preview.backup, mode);
+      toast(t('settings.restored'));
+      setPreview(null);
+    } catch (e) {
+      toast(t('common.error', { message: e instanceof Error ? e.message : String(e) }));
+    }
+  };
+
+  return (
+    <Page title={t('settings.title')} back={{ name: 'home' }}>
+      <Card>
+        <Field label={t('settings.language')}>
+          {(id) => <Select<Lang> id={id} value={lang} onChange={setLang} options={[{ value: 'zh-TW', label: '繁體中文' }, { value: 'en', label: 'English' }]} />}
+        </Field>
+      </Card>
+
+      <Card className="flex flex-col gap-2">
+        <h2 className="font-semibold">{t('settings.backup')}</h2>
+        <p className="text-sm text-slate-600">{t('settings.backupHelp')}</p>
+        <Button variant="primary" onClick={() => void exportNow()}>
+          {t('settings.export')}
+        </Button>
+        <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-white text-sm font-medium ring-1 ring-slate-300">
+          {t('settings.restore')}
+          <input type="file" accept="application/json,.json" className="sr-only" onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) setPreview(previewBackup(await f.text()));
+          }} />
+        </label>
+        {preview && !preview.ok && (
+          <div className="rounded-xl bg-red-50 p-3 text-sm text-red-800" role="alert">
+            {t('settings.invalidBackup')}
+            <ul className="list-disc pl-4">
+              {preview.errors.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {preview?.ok && (
+          <div className="flex flex-col gap-2 rounded-xl bg-slate-50 p-3 text-sm">
+            {t('settings.restorePreview', preview.counts)}
+            <div className="flex gap-2">
+              <Button onClick={() => void restore('merge')}>{t('settings.merge')}</Button>
+              <Button variant="danger" onClick={() => void restore('replace')}>
+                {t('settings.replace')}
+              </Button>
+              <Button variant="ghost" onClick={() => setPreview(null)}>
+                {t('common.cancel')}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <Card className="flex flex-col gap-2">
+        <h2 className="font-semibold">{t('settings.skuNames')}</h2>
+        <p className="text-sm text-slate-600">{t('settings.skuNamesHelp')}</p>
+        <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+          {skuNames?.map((s) => (
+            <li key={s.sku} className="grid grid-cols-[5.5rem_1fr_auto] items-center gap-2 text-sm">
+              <span className="tabular-nums text-slate-500">#{s.sku}</span>
+              <CommitInput aria-label={s.sku} value={s.name} maxLength={200} onCommit={(v) => void (v.trim() ? rememberSkuName(db, s.sku, v) : db.skuNames.delete(s.sku))} />
+              <Button variant="ghost" aria-label={t('common.delete')} onClick={() => void db.skuNames.delete(s.sku)}>
+                ✕
+              </Button>
+            </li>
+          ))}
+        </ul>
+        {!!skuNames?.length && (
+          <Button variant="danger" onClick={async () => (await confirmDialog(t('settings.clearSkuConfirm'), true)) && void db.skuNames.clear()}>
+            {t('common.clear')}
+          </Button>
+        )}
+      </Card>
+
+      <Card className="flex flex-col gap-2">
+        <h2 className="font-semibold">{t('settings.storage')}</h2>
+        <Field label={t('settings.photos')}>
+          {(id) => <Select id={id} value={String(retention ?? 7)} onChange={(v) => void setSetting(db, 'photoRetentionDays', Number(v))} options={['1', '3', '7', '14', '30'].map((v) => ({ value: v, label: v }))} />}
+        </Field>
+        {storage && (
+          <p className="text-sm text-slate-600">
+            {t('settings.storageUsage', { used: mb(storage.used), quota: mb(storage.quota) })} {t('settings.persisted', { value: storage.persisted ? t('yes') : t('no') })}
+          </p>
+        )}
+      </Card>
+
+      <Card>
+        <h2 className="font-semibold">{t('settings.install')}</h2>
+        <p className="text-sm text-slate-600">{t('settings.installHelp')}</p>
+      </Card>
+      <Card>
+        <h2 className="font-semibold">{t('settings.privacy')}</h2>
+        <p className="text-sm text-slate-600">{t('settings.privacyText')}</p>
+      </Card>
+    </Page>
+  );
+}
