@@ -1,0 +1,82 @@
+// Domain model. All money is integer minor units (TWD: 100 = NT$1).
+
+export type Money = number;
+export type BBox = { x0: number; y0: number; x1: number; y1: number };
+
+export type Person = {
+  id: string;
+  name: string;
+  initials: string; // unique (case-insensitive) among non-archived people
+  color: string;
+  archived: boolean;
+};
+
+export type Preset = {
+  id: string;
+  name: string;
+  memberIds: string[];
+  defaultMemberId: string | null;
+  defaultPayerId: string | null;
+};
+
+export type Member = { personId: string; name: string; initials: string; color: string };
+
+export type Allocation =
+  | { kind: 'sole'; memberId: string }
+  | { kind: 'equal'; memberIds: string[] }
+  | { kind: 'shares'; shares: { memberId: string; weight: number }[] }
+  | { kind: 'fixed'; fixed: { memberId: string; amount: Money }[]; remainder: RemainderAllocation };
+export type RemainderAllocation = Exclude<Allocation, { kind: 'fixed' }>;
+
+export type Assignment = { allocation: Allocation; origin: 'manual' };
+
+export type LineKind = 'item' | 'coupon' | 'void' | 'discount';
+
+export type ReceiptLine = {
+  id: string;
+  kind: LineKind;
+  description: string;
+  sku: string | null;
+  quantity: number | null;
+  unitPrice: Money | null;
+  amount: Money | null; // signed as printed; credits negative; null = unknown
+  appliesTo: string | null; // credit → item line id
+  assignment: Assignment | null; // null = unassigned (falls back to the session default member)
+  review: { flagged: boolean; issues: string[]; confirmed: boolean; alternatives: Money[] };
+  source: { photoIndex: number; bbox: BBox | null } | null;
+};
+
+export type Adjustment = { id: string; label: string; amount: Money; assignment: Assignment | null };
+
+export type Payment = { kind: 'single'; memberId: string } | { kind: 'split'; parts: { memberId: string; amount: Money }[] };
+
+export type TotalSource = 'printed_total' | 'tender_minus_change' | 'barcode' | 'unlabeled' | 'manual';
+
+export type Receipt = {
+  id: string;
+  section: 'main' | 'food_court' | 'pharmacy' | 'manual';
+  merchant: string;
+  date: string | null; // YYYY-MM-DD
+  lines: ReceiptLine[];
+  adjustments: Adjustment[];
+  payment: Payment | null;
+  printedTotal: Money | null;
+  totalEvidence: { source: TotalSource; value: Money }[];
+  checks: { name: 'coupon_count' | 'item_count'; printed: number; found: number }[];
+  warnings: string[];
+  photos: { photoId: string; region: BBox | null }[];
+  reviewed: boolean;
+};
+
+export type Session = {
+  id: string;
+  schemaVersion: 1;
+  createdAt: string;
+  updatedAt: string;
+  name: string;
+  date: string | null;
+  currency: 'TWD';
+  members: Member[]; // snapshot, order = stable tie-break order
+  defaultMemberId: string | null;
+  receipts: Receipt[];
+};

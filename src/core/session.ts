@@ -1,0 +1,123 @@
+// Deriving what each receipt charges, how it reconciles, and who owes what.
+import { allocate, validateAllocation, type Shares } from './allocation.ts';
+import { add, ZERO, type Frac } from './rational.ts';
+import type { Allocation, Money, Receipt, ReceiptLine, Session } from './types.ts';
+
+/** Something that gets split: an item with its linked credits, an unlinked credit, or an adjustment. */
+export type Chargeable = {
+  receiptId: string;
+  id: string; // item line id or adjustment id
+  label: string;
+  lineIds: string[]; // the item plus credits applied to it
+  net: Money | null; // null when any part is unknown
+  allocation: Allocation | null; // effective (manual, or the session default member)
+  origin: 'manual' | 'default' | 'unassigned';
+};
+
+export const isCredit = (l: ReceiptLine) => l.kind !== 'item';
+
+/** Credits whose appliesTo points at an existing item of the same receipt. */
+function linkedCredits(receipt: Receipt): Map<string, ReceiptLine[]> {
+  const items = new Set(receipt.lines.filter((l) => l.kind === 'item').map((l) => l.id));
+  const map = new Map<string, ReceiptLine[]>();
+  for (const l of receipt.lines) {
+    if (isCredit(l) && l.appliesTo && items.has(l.appliesTo)) map.set(l.appliesTo, [...(map.get(l.appliesTo) ?? []), l]);
+  }
+  return map;
+}
+
+export function effectiveAllocation(assignment: { allocation: Allocation } | null, defaultMemberId: string | null): Pick<Chargeable, 'allocation' | 'origin'> {
+  if (assignment) return { allocation: assignment.allocation, origin: 'manual' };
+  if (defaultMemberId) return { allocation: { kind: 'sole', memberId: defaultMemberId }, origin: 'default' };
+  return { allocation: null, origin: 'unassigned' };
+}
+
+export function chargeables(receipt: Receipt, defaultMemberId: string | null): Chargeable[] {
+  const linked = linkedCredits(receipt);
+  const linkedIds = new Set([...linked.values()].flat().map((l) => l.id));
+  const out: Chargeable[] = [];
+  for (const l of receipt.lines) {
+    if (l.kind !== 'item' && linkedIds.has(l.id)) continue; // folded into its item
+    const parts = [l, ...(linked.get(l.id) ?? [])];
+    const net = parts.some((p) => p.amount === null) ? null : parts.reduce((s, p) => s + p.amount!, 0);
+    out.push({ receiptId: receipt.id, id: l.id, label: l.description, lineIds: parts.map((p) => p.id), net, ...effectiveAllocation(l.assignment, defaultMemberId) });
+  }
+  for (const a of receipt.adjustments) {
+    out.push({ receiptId: receipt.id, id: a.id, label: a.label, lineIds: [], net: a.amount, ...effectiveAllocation(a.assignment, defaultMemberId) });
+  }
+  return out;
+}
+
+export type ReceiptStatus = {
+  computedTotal: Money | null;
+  printedTotal: Money | null;
+  difference: Money | null; // computed - printed
+  state: 'matched' | 'mismatch' | 'unverified' | 'incomplete';
+  unknownLines: string[];
+  unconfirmedLines: string[];
+  canMarkReviewed: boolean;
+};
+
+export function receiptStatus(r: Receipt): ReceiptStatus {
+  const unknownLines = r.lines.filter((l) => l.amount === null).map((l) => l.id);
+  const unconfirmedLines = r.lines.filter((l) => l.review.flagged && !l.review.confirmed).map((l) => l.id);
+  const computedTotal = unknownLines.length ? null : r.lines.reduce((s, l) => s + l.amount!, 0) + r.adjustments.reduce((s, a) => s + a.amount, 0);
+  const difference = computedTotal !== null && r.printedTotal !== null ? computedTotal - r.printedTotal : null;
+  const state = computedTotal === null ? 'incomplete' : r.printedTotal === null ? 'unverified' : difference === 0 ? 'matched' : 'mismatch';
+  return {
+    computedTotal,
+    printedTotal: r.printedTotal,
+    difference,
+    state,
+    unknownLines,
+    unconfirmedLines,
+    canMarkReviewed: state !== 'incomplete' && state !== 'mismatch' && unconfirmedLines.length === 0,
+  };
+}
+
+export type Owed = {
+  total: Map<string, Frac>; // exact, per member, whole session
+  perReceipt: Map<string, Map<string, Frac>>;
+  perChargeable: Map<string, Shares>;
+  problems: { chargeableId: string; receiptId: string; message: string }[];
+};
+
+/** Exact owed amounts. Problems (unknown amount, unassigned, invalid allocation) block settlement. */
+export function computeOwed(session: Session): Owed {
+  const memberIds = session.members.map((m) => m.personId);
+  const total = new Map<string, Frac>(memberIds.map((m) => [m, ZERO]));
+  const perReceipt = new Map<string, Map<string, Frac>>();
+  const perChargeable = new Map<string, Shares>();
+  const problems: Owed['problems'] = [];
+  for (const r of session.receipts) {
+    const rMap = new Map<string, Frac>(memberIds.map((m) => [m, ZERO]));
+    perReceipt.set(r.id, rMap);
+    for (const c of chargeables(r, session.defaultMemberId)) {
+      if (c.net === null) {
+        problems.push({ chargeableId: c.id, receiptId: r.id, message: 'unknown amount' });
+        continue;
+      }
+      if (!c.allocation) {
+        problems.push({ chargeableId: c.id, receiptId: r.id, message: 'unassigned' });
+        continue;
+      }
+      const errors = validateAllocation(c.allocation, c.net, memberIds);
+      if (errors.length) {
+        problems.push({ chargeableId: c.id, receiptId: r.id, message: errors.join('; ') });
+        continue;
+      }
+      const shares = allocate(c.net, c.allocation);
+      perChargeable.set(c.id, shares);
+      for (const [m, v] of shares) {
+        total.set(m, add(total.get(m) ?? ZERO, v));
+        rMap.set(m, add(rMap.get(m) ?? ZERO, v));
+      }
+    }
+  }
+  return { total, perReceipt, perChargeable, problems };
+}
+
+/** Receipt total used for settlement: the sum of its lines (equals the printed total once reviewed). */
+export function receiptTotal(r: Receipt): Money | null {
+  return receiptStatus(r).computedTotal;
+}
