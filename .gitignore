@@ -11,3 +11,4 @@ bench/samples/
 bench/.cache/
 *.local
 .DS_Store
+bench/.tessdata/

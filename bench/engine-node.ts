@@ -1,0 +1,74 @@
+// OcrEngine for Node/Bun (benchmark and CLI): tesseract.js + local tessdata.
+// Results are cached on disk by image content so parser changes re-score fast.
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import { createWorker, OEM, PSM, type Worker } from 'tesseract.js';
+import type { Gray, Rgba } from '../src/ocr/image.ts';
+import type { EngineLine, OcrEngine } from '../src/ocr/pipeline.ts';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const langPath = join(root, 'node_modules/@tesseract.js-data');
+
+export async function loadPhoto(path: string): Promise<Rgba> {
+  const { data, info } = await sharp(path).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return { width: info.width, height: info.height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) };
+}
+
+const png = (img: Gray) => sharp(Buffer.from(img.data.buffer, img.data.byteOffset, img.data.length), { raw: { width: img.width, height: img.height, channels: 1 } }).png().toBuffer();
+
+async function worker(langs: string): Promise<Worker> {
+  // tesseract.js expects <langPath>/<lang>.traineddata.gz; the npm data packages nest them.
+  const w = await createWorker(langs, OEM.LSTM_ONLY, { langPath: join(root, 'bench/.tessdata'), cacheMethod: 'none', gzip: true });
+  return w;
+}
+
+function ensureTessdata() {
+  const dir = join(root, 'bench/.tessdata');
+  mkdirSync(dir, { recursive: true });
+  for (const l of ['chi_tra', 'eng']) {
+    const to = join(dir, `${l}.traineddata.gz`);
+    if (!existsSync(to)) writeFileSync(to, readFileSync(join(langPath, l, '4.0.0_best_int', `${l}.traineddata.gz`)));
+  }
+}
+
+export async function createNodeEngine(opts: { cacheDir?: string | null } = {}): Promise<OcrEngine & { terminate(): Promise<void> }> {
+  ensureTessdata();
+  let text: Worker | null = null;
+  let digits: Worker | null = null;
+  const cached = async <T>(key: string, compute: () => Promise<T>): Promise<T> => {
+    if (!opts.cacheDir) return compute();
+    const file = join(opts.cacheDir, `${key}.json`);
+    if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')) as T;
+    const v = await compute();
+    mkdirSync(opts.cacheDir, { recursive: true });
+    writeFileSync(file, JSON.stringify(v));
+    return v;
+  };
+  const keyOf = (img: Gray, extra: string) => createHash('sha1').update(img.data).update(`${img.width}x${img.height}|${extra}|v1`).digest('hex').slice(0, 20);
+  return {
+    async lines(img, mode) {
+      return cached(keyOf(img, mode), async () => {
+        text ??= await worker('chi_tra+eng');
+        await text.setParameters({ tessedit_pageseg_mode: mode === 'auto' ? PSM.AUTO : PSM.SINGLE_BLOCK, preserve_interword_spaces: '1' });
+        const { data } = await text.recognize(await png(img), {}, { blocks: true });
+        const out: EngineLine[] = [];
+        for (const b of data.blocks ?? []) for (const p of b.paragraphs) for (const l of p.lines) out.push({ text: l.text, confidence: l.confidence, bbox: l.bbox });
+        return out;
+      });
+    },
+    async text(img, whitelist) {
+      return cached(keyOf(img, `text:${whitelist}`), async () => {
+        digits ??= await worker('eng');
+        await digits.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE, tessedit_char_whitelist: whitelist });
+        return (await digits.recognize(await png(img))).data.text;
+      });
+    },
+    async terminate() {
+      await text?.terminate();
+      await digits?.terminate();
+    },
+  };
+}
