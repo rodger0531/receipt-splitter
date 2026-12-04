@@ -3,9 +3,10 @@
 import { createWorker, OEM, PSM, type Worker } from 'tesseract.js';
 import { simd } from 'wasm-feature-detect';
 import type { Gray } from '../ocr/image.ts';
+import { ocrAsset } from './warmup.ts';
 import type { EngineLine, OcrEngine } from '../ocr/pipeline.ts';
 
-const asset = (p: string) => new URL(`${import.meta.env.BASE_URL}ocr/${p}`, location.href).href;
+const asset = ocrAsset;
 
 function grayCanvas(img: Gray): OffscreenCanvas | HTMLCanvasElement {
   const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(img.width, img.height) : Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });

@@ -24,7 +24,13 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
   const receipt = session.receipts[index];
   if (!receipt) return <Page title="—" back={{ name: 'session', id }}>{null}</Page>;
   const st = receiptStatus(receipt);
-  const edit = (recipe: (r: Receipt) => void) => mutateSession(id, (s) => recipe(s.receipts.find((r) => r.id === receiptId)!));
+  const edit = (recipe: (r: Receipt) => void) =>
+    mutateSession(id, (s) => {
+      const r = s.receipts.find((x) => x.id === receiptId)!;
+      recipe(r);
+      // An edit that breaks reconciliation (or adds an unconfirmed flag) reopens the receipt.
+      if (r.reviewed && !receiptStatus(r).canMarkReviewed) r.reviewed = false;
+    });
   const editLine = (lineId: string, recipe: (l: ReceiptLine) => void) => edit((r) => recipe(r.lines.find((l) => l.id === lineId)!));
 
   const lines = flaggedFirst ? [...receipt.lines].sort((a, b) => Number(b.review.flagged && !b.review.confirmed) - Number(a.review.flagged && !a.review.confirmed)) : receipt.lines;
@@ -204,7 +210,8 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
   const photoId = line.source ? receipt.photos[line.source.photoIndex]?.photoId : undefined;
   return (
     <Card className={`p-3 ${needsCheck ? 'ring-2 ring-amber-400' : ''} ${line.kind !== 'item' ? 'bg-slate-50' : ''}`}>
-      <button className="flex w-full items-center gap-2 text-left" onClick={onToggle} aria-expanded={open}>
+      <div className="flex items-center gap-2">
+      <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onToggle} aria-expanded={open}>
         <div className="min-w-0 flex-1">
           <div className="truncate">
             {line.kind !== 'item' && <span className="mr-1 text-slate-500">↳</span>}
@@ -225,6 +232,13 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
         </div>
         <span className={`tabular-nums ${line.amount === null ? 'text-red-700' : line.amount < 0 ? 'text-teal-700' : ''}`}>{line.amount === null ? t('line.unknownAmount') : formatMoney(line.amount)}</span>
       </button>
+      {/* Confirm without expanding when the reading looks right. */}
+      {needsCheck && !open && line.amount !== null && (
+        <Button variant="secondary" className="shrink-0 px-3" aria-label={`${t('line.confirm')}: ${line.description}`} onClick={() => editLine((l) => void (l.review.confirmed = true))}>
+          ✓
+        </Button>
+      )}
+      </div>
 
       {open && (
         <div className="mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3">

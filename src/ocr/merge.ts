@@ -91,20 +91,29 @@ export function linkCredits(entries: Entry[]): Entry[] {
       if (target) voided.add(target.id);
     } else {
       const ref = e.relatedSku;
+      const adjacent = (x: Entry | undefined) => !!x && out[i - 1]?.id === x.id;
       if (ref) {
         target = before.find((x) => x.sku === ref);
         if (!target) {
-          target = before.find(
-            (x) => x.sku && (levenshtein(x.sku, ref) <= 2 || (ref.length >= 4 && x.sku.includes(ref))),
-          );
-          if (target) e.issues.push('link_fuzzy');
+          // Approximate SKU (OCR digit errors). Several plausible items, or one that is not
+          // directly above the coupon, means the discount could go to the wrong person: review.
+          const fuzzy = before.filter((x) => x.sku && (levenshtein(x.sku, ref) <= 2 || (ref.length >= 4 && x.sku.includes(ref))));
+          target = fuzzy[0];
+          if (target) {
+            e.issues.push('link_fuzzy');
+            if (new Set(fuzzy.map((x) => x.sku)).size > 1) {
+              e.issues.push('link_ambiguous');
+              e.needsReview = true;
+            } else if (!adjacent(target)) e.needsReview = true;
+          }
         }
       }
       if (!target && before[0]) {
         // Costco prints a coupon directly under its item; only a non-adjacent guess needs review.
         target = before[0];
         e.issues.push('link_adjacent');
-        if (out[i - 1]?.id !== target.id) e.needsReview = true;
+        // A printed reference that matches nothing contradicts the position guess.
+        if (!adjacent(target) || ref) e.needsReview = true;
       }
     }
     if (target) e.relatedEntryId = target.id;
@@ -343,6 +352,7 @@ export function buildExtraction(images: ParsedImage[]): ReceiptExtraction {
     source: 'ocr:costco-tw',
     merchant: 'Costco',
     section: images.map((im) => im.section).find(Boolean) ?? 'main',
+    photoIndexes: [...new Set(images.map((im) => im.photoIndex))],
     date: images.map((im) => im.footer.date ?? im.footer.barcode?.date).find(Boolean) ?? null,
     currency: 'TWD',
     entries,

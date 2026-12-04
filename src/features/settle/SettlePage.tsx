@@ -1,15 +1,14 @@
-import { settlementCsv, settlementJson, settlementText, type SummaryLabel } from '../../core/export.ts';
+import { displayName, settlementCsv, settlementJson, settlementText, type SummaryLabel } from '../../core/export.ts';
 import { formatMoney } from '../../core/money.ts';
 import { toNumber } from '../../core/rational.ts';
 import { checkSettlement, settleSession } from '../../core/settle.ts';
-import { receiptStatus } from '../../core/session.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { PayerChips } from '../session/PayerChips.tsx';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, MemberChip, toast } from '../../components/ui.tsx';
-import { download, memberById, receiptTitle } from '../common.tsx';
+import { download, receiptTitle } from '../common.tsx';
 
 export function SettlePage({ id }: { id: string }) {
   const t = useT();
@@ -17,7 +16,7 @@ export function SettlePage({ id }: { id: string }) {
   if (!session) return null;
   const st = settleSession(session);
   const invariantErrors = checkSettlement(st);
-  const name = (pid: string) => memberById(session, pid)?.name ?? pid;
+  const name = (pid: string) => displayName(session, pid);
   const receiptOf = (chargeableId: string) => session.receipts.find((r) => r.lines.some((l) => l.id === chargeableId) || r.adjustments.some((a) => a.id === chargeableId));
   const label: SummaryLabel = (key, vars) =>
     key === 'section' ? `${vars?.n} ${t(`section.${vars?.section as 'main'}`)}` : t(`summary.${key}`, vars);
@@ -54,28 +53,48 @@ export function SettlePage({ id }: { id: string }) {
                 </li>
               );
             })}
-            {session.receipts
-              .map((r, i) => [r, i] as const)
-              .filter(([r]) => !r.payment && receiptStatus(r).computedTotal !== 0)
-              .map(([r, i]) => (
-                <li key={r.id} className="flex flex-col gap-1">
-                  <span>{receiptTitle(r, i, t)}</span>
-                  {/* Pick the payer right here instead of going back. */}
-                  <PayerChips
-                    session={session}
-                    receipt={r}
-                    onPick={(memberId) =>
-                      void mutateSession(id, (s) => {
-                        const target = s.receipts.find((x) => x.id === r.id)!;
-                        target.payment = { kind: 'single', memberId };
-                        target.paymentAuto = false;
-                      })
-                    }
-                  />
-                </li>
-              ))}
+            {st.receiptIssues
+              .filter((x) => x.kind !== 'no_payer' && x.kind !== 'payer_unconfirmed' && x.kind !== 'unknown_amounts')
+              .map((x) => {
+                const i = session.receipts.findIndex((r) => r.id === x.receiptId);
+                return (
+                  <li key={`${x.receiptId}-${x.kind}`} className="flex items-center justify-between gap-2">
+                    <span>
+                      {receiptTitle(session.receipts[i]!, i, t)}: {t(`settle.issue.${x.kind as 'total_mismatch'}`, { n: x.count ?? 0 })}
+                    </span>
+                    <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate({ name: 'receipt', id, receiptId: x.receiptId })}>
+                      {t('settle.goFix')}
+                    </Button>
+                  </li>
+                );
+              })}
+            {st.receiptIssues
+              .filter((x) => x.kind === 'no_payer' || x.kind === 'payer_unconfirmed')
+              .map((x) => {
+                const i = session.receipts.findIndex((r) => r.id === x.receiptId);
+                const r = session.receipts[i]!;
+                return (
+                  <li key={`${r.id}-payer`} className="flex flex-col gap-1">
+                    <span>
+                      {receiptTitle(r, i, t)}: {x.kind === 'payer_unconfirmed' ? t('settle.issue.payer_unconfirmed') : t('session.payerMissing')}
+                    </span>
+                    {/* Pick or confirm the payer right here; tapping the pre-filled chip confirms it. */}
+                    <PayerChips
+                      session={session}
+                      receipt={r}
+                      onPick={(memberId) =>
+                        void mutateSession(id, (s) => {
+                          const target = s.receipts.find((y) => y.id === r.id)!;
+                          target.payment = { kind: 'single', memberId };
+                          target.paymentAuto = false;
+                        })
+                      }
+                    />
+                  </li>
+                );
+              })}
             {st.blockers
-              .filter((b) => !b.startsWith('unassigned') && !b.startsWith('unknown amount') && !b.includes('no payer'))
+              .filter((b) => b.includes('not a member') || b.includes('does not add up'))
               .map((b) => (
                 <li key={b}>{b}</li>
               ))}

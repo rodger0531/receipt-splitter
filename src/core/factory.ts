@@ -3,6 +3,10 @@ import type { Member, Person, Receipt, ReceiptLine, Session } from './types.ts';
 
 export const newId = (): string => crypto.randomUUID();
 export const nowIso = (): string => new Date().toISOString();
+/** Today's date in the device's time zone (toISOString is UTC: wrong before 08:00 in Taiwan). */
+export function localDate(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export function newLine(p: Partial<ReceiptLine> = {}): ReceiptLine {
   return {
@@ -50,7 +54,7 @@ export function newSession(p: Partial<Session> = {}): Session {
     createdAt: now,
     updatedAt: now,
     name: '',
-    date: now.slice(0, 10),
+    date: localDate(),
     currency: 'TWD',
     members: [],
     defaultMemberId: null,

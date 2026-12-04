@@ -22,6 +22,7 @@ export type Issue =
   | 'sign_inferred' // credit sign taken from COUPON / 取消 marker, not from a printed '-'
   | 'description_missing'
   | 'link_fuzzy' // coupon/void target matched by approximate SKU
+  | 'link_ambiguous' // several items match the coupon's printed SKU approximately
   | 'link_adjacent' // coupon/void target guessed from position only
   | 'link_missing'
   | 'low_confidence'
@@ -69,6 +70,7 @@ export type Section = 'main' | 'food_court' | 'pharmacy';
 
 export type ParsedImage = {
   imageIndex: number; // segment index (a photo may hold several receipts)
+  photoIndex: number; // photo this segment was read from
   section: Section | null;
   hasHeader: boolean;
   hasFooter: boolean;
@@ -91,6 +93,7 @@ export type ReceiptExtraction = {
   source: 'ocr:costco-tw';
   merchant: 'Costco';
   section: Section;
+  photoIndexes: number[]; // every photo that contributed, including footer-only ones
   date: string | null;
   currency: 'TWD';
   entries: Entry[];

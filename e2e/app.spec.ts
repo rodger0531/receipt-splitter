@@ -87,6 +87,15 @@ test('quick start: photo from the home screen → scanned, added, assign → sha
   await page.getByRole('button', { name: '結算 →' }).click();
   // First session ever: no payer to reuse, so it is asked for right here.
   await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
+  // Unconfirmed OCR readings block sharing: confirm the flagged line, then come back.
+  // (Whether the scan flags a line depends on the OCR reading; confirm any that are.)
+  const toCheck = page.getByText(/還有 \d+ 個品項待確認/);
+  if (await toCheck.isVisible().catch(() => false)) {
+    await page.getByRole('button', { name: '前往' }).click();
+    for (const b of await page.getByRole('button', { name: /^正確:/ }).all()) await b.click();
+    await page.getByRole('button', { name: '返回' }).click();
+    await page.getByRole('button', { name: /結算/ }).click();
+  }
   await expect(page.locator('pre')).toContainText('👤 J｜應付 NT$2,296');
   await expect(page.locator('pre')).toContainText('・台灣松阪豬肉 1,211');
   await expect(page.getByRole('button', { name: '複製摘要' })).toBeVisible();
@@ -102,6 +111,27 @@ test('session page: scan photos from the main button, payer chips', async ({ pag
   await expect(page.getByText('與總額相符')).toBeVisible();
   await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'J', exact: true }).click();
   await expect(page.getByRole('radiogroup', { name: '付款人' }).getByRole('radio', { checked: true })).toContainText('J');
+  // Tapping the payment mode that is already selected keeps the saved payer and amounts.
+  await page.getByText(/1\. 賣場/).click();
+  await page.getByRole('tab', { name: '一人付款' }).click();
+  await expect(page.getByRole('radiogroup', { name: '付款人' }).getByRole('radio', { checked: true })).toContainText('J');
+  await page.getByRole('tab', { name: '分開付款' }).click();
+  await expect(page.getByRole('textbox', { name: 'J', exact: true })).toHaveValue('2296');
+  await page.getByRole('tab', { name: '分開付款' }).click();
+  await expect(page.getByRole('textbox', { name: 'J', exact: true })).toHaveValue('2296');
+});
+
+test('leaving Capture during a scan stops it: no receipt added, no redirect', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPeopleAndSession(page);
+  await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(receiptImage);
+  await expect(page.getByRole('heading', { name: '拍照辨識' })).toBeVisible();
+  await expect(page.getByRole('status')).toBeVisible(); // scanning
+  await page.getByRole('button', { name: '返回' }).click();
+  await expect(page.getByRole('heading', { name: 'E2E trip' })).toBeVisible();
+  await page.waitForTimeout(10_000); // longer than a scan takes
+  await expect(page.getByRole('heading', { name: 'E2E trip' })).toBeVisible();
+  await expect(page.getByText('還沒有收據。')).toBeVisible();
 });
 
 test('works offline after the first load', async ({ page, context }) => {

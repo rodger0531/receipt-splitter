@@ -5,7 +5,13 @@ import { chargeables } from './session.ts';
 import type { Settlement } from './settle.ts';
 import type { Money, Receipt, Session } from './types.ts';
 
-const nameOf = (s: Session, id: string) => s.members.find((m) => m.personId === id)?.name ?? id;
+/** Member name, with initials added when another member has the same name. */
+export function displayName(s: Session, id: string): string {
+  const m = s.members.find((x) => x.personId === id);
+  if (!m) return id;
+  return s.members.some((x) => x.personId !== id && x.name === m.name) ? `${m.name} (${m.initials})` : m.name;
+}
+const nameOf = displayName;
 
 export type BreakdownItem = {
   receiptIndex: number;
@@ -68,7 +74,7 @@ export function settlementText(s: Session, st: Settlement, label: SummaryLabel):
     const owed = st.owed.get(m.personId) ?? 0;
     const paid = st.paid.get(m.personId) ?? 0;
     if (!items.length && !paid) continue;
-    out.push('', `👤 ${m.name}｜${label('owes')} ${formatMoney(owed)}${paid ? `｜${label('paid')} ${formatMoney(paid)}` : ''}`);
+    out.push('', `👤 ${nameOf(s, m.personId)}｜${label('owes')} ${formatMoney(owed)}${paid ? `｜${label('paid')} ${formatMoney(paid)}` : ''}`);
     for (const it of items) {
       const share = Math.round(toNumber(it.share));
       const base = it.credits ? `${plain(it.gross)}${plain(it.credits)}` : plain(it.net);
@@ -92,7 +98,7 @@ export function csvCell(v: string | number): string {
 
 /** One row per chargeable line with each member's exact share (2 decimals) and the rounded totals. */
 export function settlementCsv(s: Session, st: Settlement): string {
-  const head = ['receipt', 'line', 'net', ...s.members.map((m) => m.name)];
+  const head = ['receipt', 'line', 'net', ...s.members.map((m) => nameOf(s, m.personId))];
   const rows: (string | number)[][] = [];
   s.receipts.forEach((r, i) => {
     for (const c of chargeables(r, s.defaultMemberId)) {
@@ -107,15 +113,20 @@ export function settlementCsv(s: Session, st: Settlement): string {
 }
 
 export function settlementJson(s: Session, st: Settlement) {
-  const obj = (m: Map<string, number>) => Object.fromEntries(s.members.map((x) => [x.name, (m.get(x.personId) ?? 0) / 100]));
+  // Members are a list keyed by id: names are not unique.
   return {
     session: s.name,
     date: s.date,
     currency: s.currency,
     total: st.total / 100,
-    owed: obj(st.owed),
-    paid: obj(st.paid),
-    balance: obj(st.balance),
-    transfers: st.transfers.map((t) => ({ from: nameOf(s, t.from), to: nameOf(s, t.to), amount: t.amount / 100 })),
+    members: s.members.map((m) => ({
+      id: m.personId,
+      name: m.name,
+      initials: m.initials,
+      owed: (st.owed.get(m.personId) ?? 0) / 100,
+      paid: (st.paid.get(m.personId) ?? 0) / 100,
+      balance: (st.balance.get(m.personId) ?? 0) / 100,
+    })),
+    transfers: st.transfers.map((t) => ({ fromId: t.from, from: nameOf(s, t.from), toId: t.to, to: nameOf(s, t.to), amount: t.amount / 100 })),
   };
 }

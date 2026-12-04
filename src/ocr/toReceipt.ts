@@ -9,7 +9,7 @@ const m = (v: number | null) => (v === null ? null : v * MINOR_PER_UNIT);
 export function extractionToReceipt(x: ReceiptExtraction, photoIds: string[], skuNames: ReadonlyMap<string, string> = new Map()): Receipt {
   const ids = new Map(x.entries.map((e) => [e.id, newId()]));
   // receipt.photos lists the photos this receipt appears on; line sources index into it.
-  const photoIndexes = [...new Set(x.entries.map((e) => e.sourceImageIndex))];
+  const photoIndexes = [...new Set([...x.photoIndexes, ...x.entries.map((e) => e.sourceImageIndex)])];
   const lines: ReceiptLine[] = x.entries.map((e) => {
     const remembered = e.sku ? skuNames.get(e.sku) : undefined;
     return newLine({

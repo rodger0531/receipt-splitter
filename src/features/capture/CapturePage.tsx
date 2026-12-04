@@ -44,6 +44,16 @@ export function CapturePage({ id }: { id: string }) {
   const run = useRef<{ ctrl: AbortController; engine: BrowserEngine | null } | null>(null);
   const helpSeen = useLiveQuery(() => getSetting(db, 'captureHelpSeen', false), []);
   const autoScan = useAutoScan();
+  // Leaving Capture stops a running scan, so it cannot save receipts or navigate afterwards.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      run.current?.ctrl.abort();
+      void run.current?.engine?.terminate();
+    };
+  }, []);
 
   const scan = async (list: DraftPhoto[]) => {
     if (!list.length || run.current) return;
@@ -57,17 +67,19 @@ export function CapturePage({ id }: { id: string }) {
       for (const p of list) rgba.push(await blobToRgba(p.blob));
       const res = await scanPhotos(engine, rgba, { signal: ctrl.signal, onProgress: (p) => setProgress(p) });
       await engine.terminate();
+      if (ctrl.signal.aborted) return; // left the page or cancelled: never save or redirect
       const names = await skuNameMap(db);
       const receipts = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
       void setSetting(db, 'captureHelpSeen', true);
       // Clean scans (every receipt matches its printed total) go straight to assigning.
       if (receipts.length && receipts.every((r) => receiptStatus(r).state === 'matched') && (await acceptReceipts(id, receipts))) {
-        navigate({ name: 'assign', id }, { replace: true });
+        if (!left.current) navigate({ name: 'assign', id }, { replace: true });
         return;
       }
       setResults(receipts);
     } catch (e) {
       await run.current?.engine?.terminate();
+      if (left.current) return;
       if (ctrl.signal.aborted) toast(t('capture.cancelled'));
       else toast(t('capture.failed', { message: e instanceof Error ? e.message : String(e) }));
     } finally {

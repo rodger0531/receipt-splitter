@@ -443,5 +443,5 @@ export function parseImage(lines: OcrLine[], imageIndex: number): ParsedImage {
   if (pendingCoupon || pendingVoid) {
     warnings.push(`Photo ${imageIndex + 1} ends with a ${pendingVoid ? '取消' : 'COUPON'} marker; the next photo should overlap it.`);
   }
-  return { imageIndex, section, hasHeader, hasFooter, entries, footer, warnings };
+  return { imageIndex, photoIndex: lines[0]?.imageIndex ?? imageIndex, section, hasHeader, hasFooter, entries, footer, warnings };
 }

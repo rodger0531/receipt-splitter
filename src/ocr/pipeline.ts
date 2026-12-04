@@ -150,6 +150,7 @@ export async function scanPhotos(engine: OcrEngine, photos: Rgba[], opts: ScanOp
       progress('read');
       const lines = offsetLines(await guarded.lines(crop(img, region), 'block'), photo, region.x0, region.y0);
       const parsed = parseImage(lines, segments.length);
+      parsed.photoIndex = photo; // also for regions where nothing was read
       parsed.section ??= sectionFromHeader(region.headerText);
       progress('verify');
       if (parsed.footer.totalLine) {

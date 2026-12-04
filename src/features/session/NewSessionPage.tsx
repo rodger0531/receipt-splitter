@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { memberFromPerson, newSession } from '../../core/factory.ts';
+import { localDate, memberFromPerson, newSession } from '../../core/factory.ts';
 import { db } from '../../storage/db.ts';
 import { saveSession, setSuggestedPayer } from '../../storage/repo.ts';
 import { usePeople, usePresets } from '../../app/data.ts';
@@ -12,7 +12,7 @@ export function NewSessionPage() {
   const t = useT();
   const people = usePeople()?.filter((p) => !p.archived);
   const presets = usePresets();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
   const [name, setName] = useState('');
   const [date, setDate] = useState(today);
   const [memberIds, setMemberIds] = useState<string[]>([]);
@@ -23,8 +23,9 @@ export function NewSessionPage() {
     setPresetId(id);
     const p = presets?.find((x) => x.id === id);
     if (!p) return;
-    setMemberIds(p.memberIds.filter((m) => people?.some((x) => x.id === m)));
-    setDefault(p.defaultMemberId ?? '');
+    const active = p.memberIds.filter((m) => people?.some((x) => x.id === m)); // archived people drop out
+    setMemberIds(active);
+    setDefault(p.defaultMemberId && active.includes(p.defaultMemberId) ? p.defaultMemberId : '');
     if (!name) setName(p.name);
   };
   const toggle = (id: string) => {

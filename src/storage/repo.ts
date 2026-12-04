@@ -1,6 +1,7 @@
 // Data access. Functions take the db so tests can use an isolated instance.
-import { memberFromPerson, newId, newSession, nowIso } from '../core/factory.ts';
+import { localDate, memberFromPerson, newId, newSession, nowIso } from '../core/factory.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
+import { receiptStatus } from '../core/session.ts';
 import type { AppDB, DraftPhoto } from './db.ts';
 import { personSchema, presetSchema, sessionSchema } from './schemas.ts';
 
@@ -69,7 +70,7 @@ export async function duplicateSession(db: AppDB, id: string): Promise<Session> 
   // New ids throughout, remapping credit links; photos are not copied.
   const copy: Session = structuredClone(s);
   copy.id = newId();
-  copy.name = `${s.name} (copy)`;
+  copy.name = `${s.name.slice(0, 80 - ' (copy)'.length)} (copy)`; // stay within the 80-character limit
   copy.createdAt = copy.updatedAt = now;
   for (const r of copy.receipts) {
     r.id = newId();
@@ -81,6 +82,7 @@ export async function duplicateSession(db: AppDB, id: string): Promise<Session> 
     }
     for (const a of r.adjustments) a.id = newId();
   }
+  sessionSchema.parse(copy);
   await db.sessions.add(copy);
   return copy;
 }
@@ -116,7 +118,9 @@ export async function addDraftPhoto(db: AppDB, sessionId: string, blob: Blob, wi
 /** Delete draft photos older than `days` (default 7) and those of reviewed sessions. */
 export async function purgeDraftPhotos(db: AppDB, days = 7, now = Date.now()): Promise<number> {
   const cutoff = new Date(now - days * 86_400_000).toISOString();
-  const reviewed = new Set((await db.sessions.toArray()).filter((s) => s.receipts.length > 0 && s.receipts.every((r) => r.reviewed)).map((s) => s.id));
+  // Trust "reviewed" only while the receipt still reconciles; its photo may be needed to fix it.
+  const done = (r: Session['receipts'][number]) => r.reviewed && receiptStatus(r).canMarkReviewed;
+  const reviewed = new Set((await db.sessions.toArray()).filter((s) => s.receipts.length > 0 && s.receipts.every(done)).map((s) => s.id));
   const stale = (await db.draftPhotos.toArray()).filter((p) => p.createdAt < cutoff || reviewed.has(p.sessionId)).map((p) => p.id);
   await db.draftPhotos.bulkDelete(stale);
   return stale.length;
@@ -134,7 +138,7 @@ export const setSuggestedPayer = (db: AppDB, sessionId: string, personId: string
  * session (current names/colours, archived people dropped); everyone active
  * when there is no earlier session. Null when no people exist yet.
  */
-export async function startQuickSession(db: AppDB, today = nowIso().slice(0, 10)): Promise<Session | null> {
+export async function startQuickSession(db: AppDB, today = localDate()): Promise<Session | null> {
   const people = (await db.people.toArray()).filter((p) => !p.archived);
   if (!people.length) return null;
   const last = (await listSessions(db))[0];

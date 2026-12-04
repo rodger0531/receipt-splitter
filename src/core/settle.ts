@@ -1,7 +1,7 @@
 // Rounding once at the end, balances and transfers for a whole session.
 import { SETTLEMENT_QUANTUM } from './money.ts';
 import { cmp, div, floor, frac, sub, sumFrac, type Frac } from './rational.ts';
-import { computeOwed, receiptTotal, type Owed } from './session.ts';
+import { computeOwed, receiptStatus, type Owed } from './session.ts';
 import type { Money, Session } from './types.ts';
 
 /**
@@ -63,7 +63,11 @@ export type Settlement = {
   balance: Map<string, Money>;
   transfers: Transfer[];
   owedDetail: Owed;
+  /** Per-receipt reasons settlement is blocked, for the UI to offer the right fix. */
+  receiptIssues: ReceiptIssue[];
 };
+
+export type ReceiptIssue = { receiptId: string; kind: 'unknown_amounts' | 'total_mismatch' | 'unconfirmed_lines' | 'no_payer' | 'payer_unconfirmed' | 'split_mismatch'; count?: number };
 
 export function settleSession(session: Session): Settlement {
   const order = session.members.map((m) => m.personId);
@@ -72,23 +76,35 @@ export function settleSession(session: Session): Settlement {
   const paid = new Map<string, Money>(order.map((id) => [id, 0]));
   let total = 0;
   let wholeUnitsOnly = true;
+  const receiptIssues: ReceiptIssue[] = [];
+  const issue = (receiptId: string, kind: ReceiptIssue['kind'], count?: number) => {
+    receiptIssues.push({ receiptId, kind, count });
+    blockers.push(`receipt ${receiptId}: ${kind}${count ? ` (${count})` : ''}`);
+  };
   for (const r of session.receipts) {
-    const t = receiptTotal(r);
+    const status = receiptStatus(r);
+    const t = status.computedTotal;
     if (t === null) {
-      blockers.push(`receipt ${r.id} has unknown amounts`);
+      issue(r.id, 'unknown_amounts', status.unknownLines.length);
       continue;
     }
+    // Never share transfers built on a receipt that disagrees with its printed total,
+    // or on OCR readings nobody has confirmed (they can move money between people).
+    if (status.state === 'mismatch') issue(r.id, 'total_mismatch');
+    if (status.unconfirmedLines.length) issue(r.id, 'unconfirmed_lines', status.unconfirmedLines.length);
     total += t;
     if (t % SETTLEMENT_QUANTUM) wholeUnitsOnly = false;
     if (t === 0 && !r.payment) continue; // nothing was paid (e.g. an empty receipt)
     if (!r.payment) {
-      blockers.push(`receipt ${r.id} has no payer`);
+      issue(r.id, 'no_payer');
+    } else if (r.paymentAuto) {
+      issue(r.id, 'payer_unconfirmed'); // pre-filled from last time: someone must confirm who paid this trip
     } else if (r.payment.kind === 'single') {
       if (!paid.has(r.payment.memberId)) blockers.push(`payer of receipt ${r.id} is not a member`);
       else paid.set(r.payment.memberId, paid.get(r.payment.memberId)! + t);
     } else {
       const sum = r.payment.parts.reduce((s, p) => s + p.amount, 0);
-      if (sum !== t) blockers.push(`payments for receipt ${r.id} do not add up to its total`);
+      if (sum !== t) issue(r.id, 'split_mismatch');
       for (const p of r.payment.parts) {
         if (!paid.has(p.memberId)) blockers.push(`payer of receipt ${r.id} is not a member`);
         else paid.set(p.memberId, paid.get(p.memberId)! + p.amount);
@@ -98,14 +114,14 @@ export function settleSession(session: Session): Settlement {
   }
   // Settle in whole NT$ when every total and payment allows it; otherwise in cents, consistently.
   const quantum = wholeUnitsOnly ? SETTLEMENT_QUANTUM : 1;
-  const empty = { ok: false, blockers, total, quantum, owedExact: owedDetail.total, owed: new Map(), paid, balance: new Map(), transfers: [], owedDetail };
+  const empty = { ok: false, blockers, total, quantum, owedExact: owedDetail.total, owed: new Map(), paid, balance: new Map(), transfers: [], owedDetail, receiptIssues };
   if (blockers.length) return empty;
   if (cmp(sumFrac([...owedDetail.total.values()]), frac(total)) !== 0) return { ...empty, blockers: ['owed does not add up to the receipts total'] };
 
   const owed = roundShares(owedDetail.total, total, quantum, order);
   const balance = new Map(order.map((id) => [id, (paid.get(id) ?? 0) - (owed.get(id) ?? 0)]));
   const tx = transfers(balance, order);
-  return { ok: true, blockers: [], total, quantum, owedExact: owedDetail.total, owed, paid, balance, transfers: tx, owedDetail };
+  return { ok: true, blockers: [], total, quantum, owedExact: owedDetail.total, owed, paid, balance, transfers: tx, owedDetail, receiptIssues };
 }
 
 /** Invariants every settlement must satisfy (used by tests and as a runtime guard). */

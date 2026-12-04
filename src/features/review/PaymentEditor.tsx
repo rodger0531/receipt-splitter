@@ -10,8 +10,10 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
   const t = useT();
   const total = receiptStatus(receipt).computedTotal ?? 0;
   const p = receipt.payment;
-  const toSplit = () => onChange({ kind: 'split', parts: session.members.map((m) => ({ memberId: m.personId, amount: p?.kind === 'single' && p.memberId === m.personId ? total : 0 })) });
+  // Tapping the mode that is already selected must not reset saved amounts or the payer.
+  const toSplit = () => p?.kind !== 'split' && onChange({ kind: 'split', parts: session.members.map((m) => ({ memberId: m.personId, amount: p?.kind === 'single' && p.memberId === m.personId ? total : 0 })) });
   const toSingle = () => {
+    if (p?.kind !== 'split') return;
     const top = p?.kind === 'split' ? [...p.parts].sort((a, b) => b.amount - a.amount)[0]?.memberId : undefined;
     onChange(top ? { kind: 'single', memberId: top } : null);
   };

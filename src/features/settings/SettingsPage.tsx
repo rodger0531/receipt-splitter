@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { nowIso } from '../../core/factory.ts';
+import { localDate, nowIso } from '../../core/factory.ts';
 import { db } from '../../storage/db.ts';
 import { exportBackup, previewBackup, restoreBackup, type BackupPreview } from '../../storage/backup.ts';
 import { getSetting, rememberSkuName, setSetting } from '../../storage/repo.ts';
@@ -28,7 +28,7 @@ export function SettingsPage() {
   }, []);
 
   const exportNow = async () => {
-    download(`receipt-splitter-backup-${nowIso().slice(0, 10)}.json`, JSON.stringify(await exportBackup(db), null, 2));
+    download(`receipt-splitter-backup-${localDate()}.json`, JSON.stringify(await exportBackup(db), null, 2));
     await setSetting(db, 'lastBackupAt', nowIso());
   };
   const restore = async (mode: 'merge' | 'replace') => {
