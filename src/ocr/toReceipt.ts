@@ -15,8 +15,8 @@ export function extractionToReceipt(x: ReceiptExtraction, photoIds: string[], sk
     return newLine({
       id: ids.get(e.id)!,
       kind: e.kind,
-      description: remembered ?? e.description,
-      sku: e.sku,
+      description: (remembered ?? e.description).slice(0, 200), // schema limits; OCR noise can be long
+      sku: e.sku?.slice(0, 20) ?? null,
       quantity: e.quantity,
       unitPrice: m(e.unitPrice),
       amount: m(e.amount),

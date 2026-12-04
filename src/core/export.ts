@@ -18,10 +18,10 @@ export function settlementText(s: Session, st: Settlement, labels: { title: stri
   return lines.join('\n');
 }
 
-/** Cells starting with = + - @ tab or CR are prefixed with ' so spreadsheets do not run them. */
+/** Text cells starting with = + - @ tab or CR are prefixed with ' so spreadsheets do not run them; numbers stay numbers. */
 export function csvCell(v: string | number): string {
   let s = String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -32,7 +32,7 @@ export function settlementCsv(s: Session, st: Settlement): string {
   s.receipts.forEach((r, i) => {
     for (const c of chargeables(r, s.defaultMemberId)) {
       const shares = st.owedDetail.perChargeable.get(c.id);
-      rows.push([`${i + 1} ${r.section}`, c.label, (c.net ?? 0) / 100, ...s.members.map((m) => (shares?.get(m.personId) ? (toNumber(shares.get(m.personId)!) / 100).toFixed(2) : ''))]);
+      rows.push([`${i + 1} ${r.section}`, c.label, (c.net ?? 0) / 100, ...s.members.map((m) => (shares?.get(m.personId) ? Number((toNumber(shares.get(m.personId)!) / 100).toFixed(2)) : ''))]);
     }
   });
   rows.push(['', 'TOTAL owed', st.total / 100, ...s.members.map((m) => (st.owed.get(m.personId) ?? 0) / 100)]);

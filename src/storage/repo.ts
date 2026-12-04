@@ -86,9 +86,10 @@ export async function duplicateSession(db: AppDB, id: string): Promise<Session> 
 }
 
 export async function deleteSession(db: AppDB, id: string): Promise<void> {
-  await db.transaction('rw', db.sessions, db.draftPhotos, async () => {
+  await db.transaction('rw', db.sessions, db.draftPhotos, db.settings, async () => {
     await db.sessions.delete(id);
     await db.draftPhotos.where('sessionId').equals(id).delete();
+    await db.settings.delete(`presetForSession:${id}`);
   });
 }
 

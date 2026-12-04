@@ -37,10 +37,14 @@ export function previewBackup(text: string): BackupPreview {
   return { ok: true, backup: b as Backup, counts: { people: b.people.length, presets: b.presets.length, sessions: b.sessions.length, skuNames: b.skuNames.length } };
 }
 
-/** Apply a validated backup in one transaction. 'merge' overwrites rows with the same id; 'replace' clears first. */
+/** Apply a validated backup in one transaction. 'merge' overwrites rows with the same id; 'replace' clears first (app settings such as retention are kept). */
 export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | 'replace'): Promise<void> {
-  await db.transaction('rw', [db.people, db.presets, db.sessions, db.skuNames], async () => {
-    if (mode === 'replace') await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.skuNames.clear()]);
+  await db.transaction('rw', [db.people, db.presets, db.sessions, db.skuNames, db.draftPhotos, db.settings], async () => {
+    if (mode === 'replace') {
+      // Draft photos and session-scoped settings belong to the sessions being replaced.
+      await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.skuNames.clear(), db.draftPhotos.clear()]);
+      await db.settings.where('key').startsWith('presetForSession:').delete();
+    }
     await db.people.bulkPut(backup.people);
     await db.presets.bulkPut(backup.presets);
     await db.sessions.bulkPut(backup.sessions as never);

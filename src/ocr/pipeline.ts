@@ -110,11 +110,26 @@ const offsetLines = (lines: EngineLine[], photo: number, dx: number, dy: number,
     imageIndex: photo,
   }));
 
+/** Rejects as soon as `signal` aborts, even if the engine call never settles (a terminated worker drops its jobs). */
+function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Scan cancelled', 'AbortError'));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 export async function scanPhotos(engine: OcrEngine, photos: Rgba[], opts: ScanOptions = {}): Promise<ScanResult> {
   const { signal, onProgress } = opts;
   const segments: Segment[] = [];
   const check = () => {
     if (signal?.aborted) throw new DOMException('Scan cancelled', 'AbortError');
+  };
+  const guarded: OcrEngine = {
+    lines: (img, mode) => abortable(engine.lines(img, mode), signal),
+    text: (img, whitelist) => abortable(engine.text(img, whitelist), signal),
   };
   for (const [photo, rgba] of photos.entries()) {
     const progress = (stage: ScanStage) => onProgress?.({ photo, photos: photos.length, stage });
@@ -127,23 +142,23 @@ export async function scanPhotos(engine: OcrEngine, photos: Rgba[], opts: ScanOp
       check();
       progress('layout');
       const k = img.width / LAYOUT_WIDTH;
-      const layout = await engine.lines(resize(img, LAYOUT_WIDTH), 'auto');
+      const layout = await guarded.lines(resize(img, LAYOUT_WIDTH), 'auto');
       regions = regionsFromLayout(offsetLines(layout, photo, 0, 0, k) as EngineLine[], img.width, img.height);
     }
     for (const region of regions) {
       check();
       progress('read');
-      const lines = offsetLines(await engine.lines(crop(img, region), 'block'), photo, region.x0, region.y0);
+      const lines = offsetLines(await guarded.lines(crop(img, region), 'block'), photo, region.x0, region.y0);
       const parsed = parseImage(lines, segments.length);
       parsed.section ??= sectionFromHeader(region.headerText);
       progress('verify');
       if (parsed.footer.totalLine) {
-        const t = await rereadInverted(engine, img, parsed.footer.totalLine, 'right', '0123456789,', (s) => /\d/.test(s));
+        const t = await rereadInverted(guarded, img, parsed.footer.totalLine, 'right', '0123456789,', (s) => /\d/.test(s));
         const nums = t ? moneyTokens(t) : [];
         parsed.footer.rereadTotal = nums.length ? nums[nums.length - 1]!.value : null;
       }
       if (parsed.footer.dateLine && !parsed.footer.date) {
-        const t = await rereadInverted(engine, img, parsed.footer.dateLine, 'left', '0123456789/', (s) => parseDate(s) !== null);
+        const t = await rereadInverted(guarded, img, parsed.footer.dateLine, 'left', '0123456789/', (s) => parseDate(s) !== null);
         if (t) parsed.footer.date = parseDate(t);
       }
       segments.push({ photo, region, parsed });

@@ -80,6 +80,7 @@ export function settleSession(session: Session): Settlement {
     }
     total += t;
     if (t % SETTLEMENT_QUANTUM) wholeUnitsOnly = false;
+    if (t === 0 && !r.payment) continue; // nothing was paid (e.g. an empty receipt)
     if (!r.payment) {
       blockers.push(`receipt ${r.id} has no payer`);
     } else if (r.payment.kind === 'single') {

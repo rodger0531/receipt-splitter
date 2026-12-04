@@ -81,6 +81,10 @@ export const en = {
   'session.memberInUse': '{name} is used in this session. Reassign their lines and payments first.',
   'session.payer': 'Paid by',
   'session.payerMissing': 'Choose who paid',
+  'payment.single': 'One payer',
+  'payment.split': 'Split payment',
+  'payment.remaining': 'Still to allocate: {amount}',
+  'payment.matches': 'Adds up to the receipt total',
 
   'section.main': 'Main',
   'section.food_court': 'Food court',

@@ -12,9 +12,12 @@ import { receiptTitle } from '../common.tsx';
 
 type Filter = 'all' | 'unassigned' | string; // or a member id
 
-function setAssignment(s: Session, c: Chargeable, allocation: Allocation | null) {
-  const r = s.receipts.find((x) => x.id === c.receiptId)!;
-  const target = r.lines.find((l) => l.id === c.id) ?? r.adjustments.find((a) => a.id === c.id)!;
+/** Set an assignment from the latest saved state (`next` receives the current manual allocation). */
+function setAssignment(s: Session, c: Chargeable, next: Allocation | null | ((current: Allocation | null) => Allocation | null)) {
+  const r = s.receipts.find((x) => x.id === c.receiptId);
+  const target = r?.lines.find((l) => l.id === c.id) ?? r?.adjustments.find((a) => a.id === c.id);
+  if (!target) return;
+  const allocation = typeof next === 'function' ? next(target.assignment?.allocation ?? null) : next;
   target.assignment = allocation ? { allocation, origin: 'manual' } : null;
 }
 
@@ -28,11 +31,11 @@ export function AssignPage({ id }: { id: string }) {
   const [custom, setCustom] = useState<Chargeable | null>(null);
   if (!session) return null;
   const order = session.members.map((m) => m.personId);
-  const assign = (c: Chargeable, a: Allocation | null) => void mutateSession(id, (s) => setAssignment(s, c, a));
+  const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => void mutateSession(id, (s) => setAssignment(s, c, a));
 
   const all = session.receipts.map((r, i) => ({ r, i, cs: chargeables(r, session.defaultMemberId) }));
   const visible = (c: Chargeable) =>
-    filter === 'all' ? true : filter === 'unassigned' ? c.origin !== 'manual' : !!c.allocation && allocationMembers(c.allocation).includes(filter);
+    filter === 'all' ? true : filter === 'unassigned' ? c.origin !== 'manual' && c.net !== 0 : !!c.allocation && allocationMembers(c.allocation).includes(filter);
 
   const applyBulk = () => {
     const a = bulkMembers.length === 0 ? null : bulkMembers.length === 1 ? ({ kind: 'sole', memberId: bulkMembers[0]! } as const) : ({ kind: 'equal', memberIds: order.filter((m) => bulkMembers.includes(m)) } as const);
@@ -82,7 +85,7 @@ export function AssignPage({ id }: { id: string }) {
                 else next.add(c.id);
                 setSelected(next);
               }}
-              onToggle={(m) => assign(c, toggleMember(c.origin === 'manual' ? c.allocation : null, m, order))}
+              onToggle={(m) => assign(c, (current) => toggleMember(current, m, order))}
               onAll={() => assign(c, everyone(order))}
               onCustom={() => setCustom(c)}
             />
@@ -133,7 +136,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
         <div className="min-w-0 flex-1">
           <div className="truncate">{c.label || '—'}</div>
           <div className="text-xs text-slate-500">
-            {c.origin === 'default' && <Badge>{t('assign.default')}</Badge>} {c.origin === 'unassigned' && <Badge tone="amber">{t('assign.unassigned')}</Badge>}{' '}
+            {c.origin === 'default' && <Badge>{t('assign.default')}</Badge>} {c.origin === 'unassigned' && !voided && <Badge tone="amber">{t('assign.unassigned')}</Badge>}{' '}
             {c.allocation && c.origin === 'manual' && (c.allocation.kind === 'fixed' || c.allocation.kind === 'shares') && describeAllocation(c.allocation, session.members)}
             {voided && <Badge>{t('assign.voided')}</Badge>}
           </div>

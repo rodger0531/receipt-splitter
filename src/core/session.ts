@@ -97,6 +97,7 @@ export function computeOwed(session: Session): Owed {
         problems.push({ chargeableId: c.id, receiptId: r.id, message: 'unknown amount' });
         continue;
       }
+      if (c.net === 0) continue; // e.g. an item and its void: nothing to split
       if (!c.allocation) {
         problems.push({ chargeableId: c.id, receiptId: r.id, message: 'unassigned' });
         continue;

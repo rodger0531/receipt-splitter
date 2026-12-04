@@ -2,6 +2,7 @@ import { settlementCsv, settlementJson, settlementText } from '../../core/export
 import { formatMoney } from '../../core/money.ts';
 import { toNumber } from '../../core/rational.ts';
 import { checkSettlement, settleSession } from '../../core/settle.ts';
+import { receiptStatus } from '../../core/session.ts';
 import { useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
@@ -51,7 +52,7 @@ export function SettlePage({ id }: { id: string }) {
             })}
             {session.receipts
               .map((r, i) => [r, i] as const)
-              .filter(([r]) => !r.payment)
+              .filter(([r]) => !r.payment && receiptStatus(r).computedTotal !== 0)
               .map(([r, i]) => (
                 <li key={r.id} className="flex items-center justify-between gap-2">
                   <span>

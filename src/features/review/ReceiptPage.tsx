@@ -12,6 +12,7 @@ import { Page } from '../../app/Shell.tsx';
 import { Badge, Button, Card, CommitInput, confirmDialog, Field, inputClass, MoneyInput, Select } from '../../components/ui.tsx';
 import { receiptTitle, StatusBadge } from '../common.tsx';
 import { LineCrop } from './LineCrop.tsx';
+import { PaymentEditor } from './PaymentEditor.tsx';
 
 export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }) {
   const t = useT();
@@ -82,6 +83,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
               open={open === l.id}
               onToggle={() => setOpen(open === l.id ? null : l.id)}
               editLine={(recipe) => void editLine(l.id, recipe)}
+              canMove={!flaggedFirst}
               onMove={(dir) =>
                 void edit((r) => {
                   const i = r.lines.findIndex((x) => x.id === l.id);
@@ -119,6 +121,8 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
           ＋ {t('receipt.addAdjustment')}
         </Button>
       </Card>
+
+      <PaymentEditor session={session} receipt={receipt} onChange={(p) => void edit((r) => void (r.payment = p))} />
 
       {receipt.reviewed ? (
         <Button onClick={() => void edit((r) => void (r.reviewed = false))}>{t('receipt.reopen')}</Button>
@@ -174,13 +178,14 @@ function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
   );
 }
 
-function LineRow({ line, receipt, items, open, onToggle, editLine, onMove, onDelete, t }: {
+function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMove, onDelete, t }: {
   line: ReceiptLine;
   receipt: Receipt;
   items: ReceiptLine[];
   open: boolean;
   onToggle: () => void;
   editLine: (recipe: (l: ReceiptLine) => void) => void;
+  canMove: boolean; // reordering only makes sense in receipt order, not the flagged-first view
   onMove: (dir: -1 | 1) => void;
   onDelete: () => void;
   t: T;
@@ -308,12 +313,16 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, onMove, onDel
                 ✓ {t('line.confirm')}
               </Button>
             )}
-            <Button aria-label={t('capture.moveUp')} onClick={() => onMove(-1)}>
-              ↑
-            </Button>
-            <Button aria-label={t('capture.moveDown')} onClick={() => onMove(1)}>
-              ↓
-            </Button>
+            {canMove && (
+              <>
+                <Button aria-label={t('capture.moveUp')} onClick={() => onMove(-1)}>
+                  ↑
+                </Button>
+                <Button aria-label={t('capture.moveDown')} onClick={() => onMove(1)}>
+                  ↓
+                </Button>
+              </>
+            )}
             <Button variant="danger" onClick={onDelete}>
               {t('common.delete')}
             </Button>

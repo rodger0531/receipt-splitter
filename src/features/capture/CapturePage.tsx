@@ -95,11 +95,12 @@ export function CapturePage({ id }: { id: string }) {
   };
   const accept = async () => {
     if (!results) return;
-    await mutateSession(id, (s) => {
+    const saved = await mutateSession(id, (s) => {
       s.receipts.push(...results);
       if (!s.date) s.date = results.find((r) => r.date)?.date ?? s.date;
     });
-    navigate({ name: 'session', id }, { replace: true });
+    // Keep the results on screen if saving failed, so nothing is lost.
+    if (saved) navigate({ name: 'session', id }, { replace: true });
   };
 
   if (!session) return null;

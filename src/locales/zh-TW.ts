@@ -82,6 +82,10 @@ export const zhTW: Record<MessageKey, string> = {
   'session.memberInUse': '{name} 已有分配或付款，請先改給其他人。',
   'session.payer': '付款人',
   'session.payerMissing': '請選擇付款人',
+  'payment.single': '一人付款',
+  'payment.split': '分開付款',
+  'payment.remaining': '尚未分配：{amount}',
+  'payment.matches': '與收據總額相符',
 
   'section.main': '賣場',
   'section.food_court': '美食區',

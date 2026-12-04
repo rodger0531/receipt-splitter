@@ -105,6 +105,11 @@ export function SessionPage({ id }: { id: string }) {
                 <StatusBadge status={st} reviewed={r.reviewed} t={t} />
               </div>
             </button>
+            {r.payment?.kind === 'split' && (
+              <div className="text-sm text-slate-600">
+                {t('session.payer')}: {r.payment.parts.filter((p) => p.amount !== 0).map((p) => `${session.members.find((m) => m.personId === p.memberId)?.initials ?? '?'} ${formatMoney(p.amount)}`).join(' + ')}
+              </div>
+            )}
             {r.payment?.kind !== 'split' && (
               <div className="flex items-center gap-2">
                 <label className="text-sm text-slate-600" htmlFor={`payer-${r.id}`}>
