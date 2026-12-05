@@ -3,7 +3,7 @@ import { formatMoney } from '../../core/money.ts';
 import { receiptStatus } from '../../core/session.ts';
 import type { Payment, Receipt, Session } from '../../core/types.ts';
 import { useT } from '../../app/i18n.ts';
-import { Button, Card, MemberChip, MoneyInput } from '../../components/ui.tsx';
+import { Badge, Button, Card, MemberChip, MoneyInput } from '../../components/ui.tsx';
 import { PayerChips } from '../session/PayerChips.tsx';
 
 /**
@@ -42,6 +42,11 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
       </div>
       {p?.kind === 'split' ? (
         <>
+          {receipt.paymentAuto && (
+            <p className="flex items-center gap-2 text-sm text-amber-900">
+              <Badge tone="amber">{t('payment.suggested')}</Badge> {t('payment.suggestedSplit')}
+            </p>
+          )}
           {session.members.map((m) => (
             <div key={m.personId} className="grid grid-cols-[auto_1fr] items-center gap-3">
               <MemberChip member={m} active={(parts.find((x) => x.memberId === m.personId)?.amount ?? 0) > 0} />
