@@ -198,6 +198,13 @@ describe('dates and totals: edge cases', () => {
     expect(r.printedTotal).toBe(400);
     expect(r.agreeing.sort()).toEqual(['barcode', 'tender_minus_change']);
   });
+  test('an unlabeled footer amount cannot tie payment and barcode (with a misread total box)', () => {
+    const r = printedTotalOf(footer({ printedTotal: 100, tenders: [{ label: '聯名卡', amount: 400 }], barcode: { date: '2026-01-01', total: 400 }, unlabeledAmounts: [100] }), 100);
+    expect(r.printedTotal).toBe(400);
+  });
+  test('unlabeled amounts are still used when nothing else was read', () => {
+    expect(printedTotalOf(footer({ unlabeledAmounts: [3798] }), 3798).printedTotal).toBe(3798);
+  });
   test('a small real total survives the single-digit filter when nothing longer was read', () => {
     expect(printedTotalOf(footer({ printedTotal: 5, tenders: [{ label: '現金', amount: 5 }], change: 0 }), 5).printedTotal).toBe(5);
   });

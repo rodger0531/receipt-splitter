@@ -168,7 +168,9 @@ export function printedTotalOf(footer: Footer | undefined, computed: number | nu
   if (footer.printedTotal !== null && footer.printedTotal !== footer.rereadTotal) {
     readings.push({ source: 'printed_total', value: footer.printedTotal, rank: 4 });
   }
-  for (const v of footer.unlabeledAmounts) readings.push({ source: 'unlabeled', value: v, rank: 5 });
+  // An unlabeled footer number (subtotal, tax, points, a misread line) is no evidence of the total: it is
+  // used only when nothing else was read, never to tie or outvote payment, barcode or the total box.
+  if (!readings.length) for (const v of footer.unlabeledAmounts) readings.push({ source: 'unlabeled', value: v, rank: 5 });
   // The left edge of the black total box is often read as a leading "1" ("14941" for 4,941).
   const known = new Set([computed, ...readings.filter((r) => r.source !== 'printed_total').map((r) => r.value)].filter((v): v is number => v !== null));
   for (const r of readings) {
