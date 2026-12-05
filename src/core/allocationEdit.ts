@@ -35,11 +35,26 @@ export function percentToShares(pcts: { memberId: string; percent: number }[]): 
 }
 
 /** Editor values for a saved allocation, so a custom split reopens as it was saved (percent splits are stored as shares). */
-export function customEditorValues(a: Allocation | null): { mode: 'shares' | 'fixed'; weights: Record<string, string>; fixed: Record<string, number | null>; restIds: string[] } {
+export function customEditorValues(a: Allocation | null): { mode: 'shares' | 'percent' | 'fixed'; weights: Record<string, string>; fixed: Record<string, number | null>; restIds: string[] } {
   const num = (w: number) => String(Number(w.toFixed(4)));
   const weightsOf = (r: RemainderAllocation): Record<string, string> =>
     r.kind === 'sole' ? { [r.memberId]: '1' } : r.kind === 'equal' ? Object.fromEntries(r.memberIds.map((m) => [m, '1'])) : Object.fromEntries(r.shares.map((s) => [s.memberId, num(s.weight)]));
   if (!a) return { mode: 'shares', weights: {}, fixed: {}, restIds: [] };
   if (a.kind === 'fixed') return { mode: 'fixed', weights: {}, fixed: Object.fromEntries(a.fixed.map((f) => [f.memberId, f.amount])), restIds: allocationMembers(a.remainder) };
+  // Percent splits are saved as shares in tenths of a percent (summing to 1000): reopen them as percent.
+  if (a.kind === 'shares' && a.shares.reduce((s, x) => s + x.weight, 0) === 1000) {
+    return { mode: 'percent', weights: Object.fromEntries(a.shares.map((s) => [s.memberId, num(s.weight / 10)])), fixed: {}, restIds: [] };
+  }
   return { mode: 'shares', weights: weightsOf(a), fixed: {}, restIds: [] };
+}
+
+/** Share weights as percentages to one decimal, adding up to exactly 100 (the largest share takes the rounding). */
+export function sharesToPercent(weights: Record<string, string>): Record<string, string> {
+  const entries = Object.entries(weights).map(([m, w]) => [m, Number(w) || 0] as const).filter(([, w]) => w > 0);
+  const total = entries.reduce((s, [, w]) => s + w, 0);
+  if (!total) return {};
+  const tenths = entries.map(([m, w]) => [m, Math.round((w / total) * 1000)] as [string, number]);
+  const largest = tenths.reduce((a, b) => (b[1] > a[1] ? b : a));
+  largest[1] += 1000 - tenths.reduce((s, [, x]) => s + x, 0);
+  return Object.fromEntries(tenths.map(([m, x]) => [m, String(x / 10)]));
 }

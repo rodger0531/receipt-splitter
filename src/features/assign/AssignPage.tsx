@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { allocationMembers, validateAllocation } from '../../core/allocation.ts';
-import { customEditorValues, describeAllocation, everyone, percentToShares, toggleMember } from '../../core/allocationEdit.ts';
+import { allocate, allocationMembers, validateAllocation } from '../../core/allocation.ts';
+import { customEditorValues, describeAllocation, everyone, percentToShares, sharesToPercent, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
 import { chargeables, computeOwed, type Chargeable } from '../../core/session.ts';
 import { toNumber } from '../../core/rational.ts';
@@ -247,12 +247,25 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
     if (rest.length) allocation = { kind: 'fixed', fixed: f, remainder: rest.length === 1 ? { kind: 'sole', memberId: rest[0]! } : { kind: 'equal', memberIds: rest } };
   }
   const errors = allocation && c.net !== null ? validateAllocation(allocation, c.net, ids) : [];
+  // Live preview: each person's share in NT$ as typed, and what is still open.
+  const preview = allocation && c.net !== null && errors.length === 0 ? allocate(c.net, allocation) : null;
+  const shareOf = (m: string) => {
+    const v = preview?.get(m);
+    return v ? Math.round(toNumber(v)) : 0;
+  };
+  // Shares → percent keeps the split: 1 : 2 becomes 33.3 % / 66.7 %.
+  const switchMode = (next: Mode) => {
+    if (mode === 'shares' && next === 'percent') setWeights(sharesToPercent(weights));
+    setMode(next);
+  };
+  const percentLeft = mode === 'percent' ? 100 - ids.reduce((s, m) => s + Number(weights[m] || 0), 0) : 0;
+  const fixedLeft = mode === 'fixed' && c.net !== null ? c.net - ids.reduce((s, m) => s + (fixed[m] ?? 0), 0) : 0;
 
   return (
     <Sheet open onClose={onClose} title={`${t('assign.custom')} · ${c.label}`}>
       <div className="mb-3 flex gap-2" role="tablist">
         {(['shares', 'percent', 'fixed'] as const).map((m) => (
-          <Button key={m} role="tab" aria-selected={mode === m} variant={mode === m ? 'primary' : 'secondary'} onClick={() => setMode(m)}>
+          <Button key={m} role="tab" aria-selected={mode === m} variant={mode === m ? 'primary' : 'secondary'} onClick={() => switchMode(m)}>
             {t(`assign.${m}`)}
           </Button>
         ))}
@@ -260,7 +273,7 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
       <p className="mb-2 text-xs text-slate-500">{mode === 'shares' ? t('assign.sharesHelp') : mode === 'percent' ? t('assign.percentHelp') : t('assign.fixedHelp')}</p>
       <div className="flex flex-col gap-2">
         {session.members.map((m) => (
-          <div key={m.personId} className="grid grid-cols-[auto_1fr] items-center gap-3">
+          <div key={m.personId} className="grid grid-cols-[auto_1fr_5.5rem] items-center gap-3">
             <MemberChip member={m} active={mode === 'fixed' ? restIds.includes(m.personId) : Number(weights[m.personId] || 0) > 0} onClick={mode === 'fixed' ? () => setRestIds(restIds.includes(m.personId) ? restIds.filter((x) => x !== m.personId) : [...restIds, m.personId]) : undefined} />
             {mode === 'fixed' ? (
               <MoneyInput aria-label={m.name} value={fixed[m.personId] ?? null} onCommit={(v) => setFixed({ ...fixed, [m.personId]: v })} />
@@ -270,14 +283,25 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
                 inputMode="decimal"
                 className="min-h-11 rounded-xl border border-slate-300 px-3 text-right"
                 value={weights[m.personId] ?? ''}
-                onChange={(e) => setWeights({ ...weights, [m.personId]: e.target.value.replace(/[^\d.]/g, '') })}
+                onChange={(e) => setWeights({ ...weights, [m.personId]: e.target.value.normalize('NFKC').replace(mode === 'percent' ? /[^\d.]/g : /\D/g, '') })}
                 placeholder={mode === 'percent' ? '%' : '0'}
               />
             )}
+            <span className={`text-right text-sm tabular-nums ${shareOf(m.personId) ? 'text-slate-700' : 'text-slate-300'}`} aria-label={t('assign.shareOf', { name: m.name })}>
+              {preview ? formatMoney(shareOf(m.personId), { cents: shareOf(m.personId) % 100 !== 0 }) : '—'}
+            </span>
           </div>
         ))}
       </div>
-      {errors.length > 0 && <p className="mt-2 text-sm text-red-700">{t('assign.invalid', { message: errors.join('; ') })}</p>}
+      {mode === 'percent' && percentLeft !== 0 && (
+        <p className="mt-2 text-sm tabular-nums text-amber-800" role="status">{t('assign.percentLeft', { n: Number(percentLeft.toFixed(1)) })}</p>
+      )}
+      {mode === 'fixed' && c.net !== null && (
+        <p className={`mt-2 text-sm tabular-nums ${fixedLeft < 0 ? 'text-red-700' : 'text-slate-600'}`} role="status">
+          {fixedLeft < 0 ? t('assign.fixedOver', { amount: formatMoney(-fixedLeft) }) : restIds.length ? t('assign.fixedRest', { amount: formatMoney(fixedLeft), n: restIds.length }) : t('assign.fixedRestNone', { amount: formatMoney(fixedLeft) })}
+        </p>
+      )}
+      {errors.length > 0 && !(mode === 'fixed' && fixedLeft < 0) && <p className="mt-2 text-sm text-red-700">{t('assign.invalid', { message: errors.join('; ') })}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button variant="primary" disabled={!allocation || errors.length > 0} onClick={() => allocation && onSave(allocation)}>

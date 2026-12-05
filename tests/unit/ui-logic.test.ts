@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt } from '../../src/core/factory.ts';
 import { nextReviewAction } from '../../src/core/session.ts';
 import type { ReceiptLine } from '../../src/core/types.ts';
-import { customEditorValues, describeAllocation, everyone, percentToShares, toggleMember } from '../../src/core/allocationEdit.ts';
+import { customEditorValues, describeAllocation, everyone, percentToShares, sharesToPercent, toggleMember } from '../../src/core/allocationEdit.ts';
 import { parseRoute, routePath, type Route } from '../../src/app/router.ts';
 import { translate } from '../../src/app/i18n.ts';
 import { en } from '../../src/locales/en.ts';
@@ -65,6 +65,8 @@ describe('custom split editor reopens as saved', () => {
     expect(customEditorValues({ kind: 'equal', memberIds: ['a', 'b'] }).weights).toEqual({ a: '1', b: '1' });
     expect(customEditorValues({ kind: 'shares', shares: [{ memberId: 'a', weight: 33.333333 }, { memberId: 'b', weight: 66.666667 }] }).weights).toEqual({ a: '33.3333', b: '66.6667' });
     expect(customEditorValues(null)).toEqual({ mode: 'shares', weights: {}, fixed: {}, restIds: [] });
+    // Entered as 30% / 70%: saved in tenths of a percent, reopened as percent.
+    expect(customEditorValues(percentToShares([{ memberId: 'a', percent: 30 }, { memberId: 'b', percent: 70 }]))).toMatchObject({ mode: 'percent', weights: { a: '30', b: '70' } });
   });
 });
 
@@ -86,5 +88,13 @@ describe('receipt review: one next action', () => {
   test('the first line in the order shown', () => {
     const a = line(100, { review: flagged() }), b = line(200, { review: flagged() });
     expect(nextReviewAction(newReceipt({ lines: [a, b] }), [b.id, a.id])).toMatchObject({ lineId: b.id, count: 2 });
+  });
+});
+
+describe('shares → percent', () => {
+  test('keeps the split and adds up to 100', () => {
+    expect(sharesToPercent({ a: '1', b: '2' })).toEqual({ a: '33.3', b: '66.7' });
+    expect(sharesToPercent({ a: '1', b: '1', c: '1' })).toEqual({ a: '33.4', b: '33.3', c: '33.3' });
+    expect(sharesToPercent({ a: '', b: '0' })).toEqual({});
   });
 });
