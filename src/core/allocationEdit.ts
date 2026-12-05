@@ -33,3 +33,13 @@ export function percentToShares(pcts: { memberId: string; percent: number }[]): 
   if (tenths.reduce((s, p) => s + p.weight, 0) !== 1000 || tenths.some((p) => Math.abs(p.weight / 10 - pcts.find((x) => x.memberId === p.memberId)!.percent) > 1e-9)) return null;
   return tenths.length === 1 ? { kind: 'sole', memberId: tenths[0]!.memberId } : { kind: 'shares', shares: tenths };
 }
+
+/** Editor values for a saved allocation, so a custom split reopens as it was saved (percent splits are stored as shares). */
+export function customEditorValues(a: Allocation | null): { mode: 'shares' | 'fixed'; weights: Record<string, string>; fixed: Record<string, number | null>; restIds: string[] } {
+  const num = (w: number) => String(Number(w.toFixed(4)));
+  const weightsOf = (r: RemainderAllocation): Record<string, string> =>
+    r.kind === 'sole' ? { [r.memberId]: '1' } : r.kind === 'equal' ? Object.fromEntries(r.memberIds.map((m) => [m, '1'])) : Object.fromEntries(r.shares.map((s) => [s.memberId, num(s.weight)]));
+  if (!a) return { mode: 'shares', weights: {}, fixed: {}, restIds: [] };
+  if (a.kind === 'fixed') return { mode: 'fixed', weights: {}, fixed: Object.fromEntries(a.fixed.map((f) => [f.memberId, f.amount])), restIds: allocationMembers(a.remainder) };
+  return { mode: 'shares', weights: weightsOf(a), fixed: {}, restIds: [] };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { describeAllocation, everyone, percentToShares, toggleMember } from '../../src/core/allocationEdit.ts';
+import { customEditorValues, describeAllocation, everyone, percentToShares, toggleMember } from '../../src/core/allocationEdit.ts';
 import { parseRoute, routePath, type Route } from '../../src/app/router.ts';
 import { translate } from '../../src/app/i18n.ts';
 import { en } from '../../src/locales/en.ts';
@@ -52,5 +52,15 @@ describe('i18n', () => {
       expect(vars(zhTW[key]), key).toEqual(vars(en[key]));
     }
     expect(translate('en', 'home.receipts', { n: 3 })).toBe('3 receipts');
+  });
+});
+
+describe('custom split editor reopens as saved', () => {
+  test('shares, fixed + remainder, and plain splits', () => {
+    expect(customEditorValues({ kind: 'shares', shares: [{ memberId: 'a', weight: 1 }, { memberId: 'b', weight: 2 }] })).toEqual({ mode: 'shares', weights: { a: '1', b: '2' }, fixed: {}, restIds: [] });
+    expect(customEditorValues({ kind: 'fixed', fixed: [{ memberId: 'a', amount: 5000 }], remainder: { kind: 'equal', memberIds: ['b', 'c'] } })).toEqual({ mode: 'fixed', weights: {}, fixed: { a: 5000 }, restIds: ['b', 'c'] });
+    expect(customEditorValues({ kind: 'equal', memberIds: ['a', 'b'] }).weights).toEqual({ a: '1', b: '1' });
+    expect(customEditorValues({ kind: 'shares', shares: [{ memberId: 'a', weight: 33.333333 }, { memberId: 'b', weight: 66.666667 }] }).weights).toEqual({ a: '33.3333', b: '66.6667' });
+    expect(customEditorValues(null)).toEqual({ mode: 'shares', weights: {}, fixed: {}, restIds: [] });
   });
 });

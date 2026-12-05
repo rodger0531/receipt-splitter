@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { allocationMembers, validateAllocation } from '../../core/allocation.ts';
-import { describeAllocation, everyone, percentToShares, toggleMember } from '../../core/allocationEdit.ts';
+import { customEditorValues, describeAllocation, everyone, percentToShares, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
 import { chargeables, computeOwed, type Chargeable } from '../../core/session.ts';
 import { toNumber } from '../../core/rational.ts';
@@ -228,10 +228,12 @@ type Mode = 'shares' | 'percent' | 'fixed';
 
 function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; session: Session; t: T; onClose: () => void; onSave: (a: Allocation) => void }) {
   const ids = session.members.map((m) => m.personId);
-  const [mode, setMode] = useState<Mode>('shares');
-  const [weights, setWeights] = useState<Record<string, string>>({});
-  const [fixed, setFixed] = useState<Record<string, Money | null>>({});
-  const [restIds, setRestIds] = useState<string[]>([]);
+  // Reopening a custom split shows it as saved, ready to adjust.
+  const [initial] = useState(() => customEditorValues(c.origin === 'manual' ? c.allocation : null));
+  const [mode, setMode] = useState<Mode>(initial.mode);
+  const [weights, setWeights] = useState<Record<string, string>>(initial.weights);
+  const [fixed, setFixed] = useState<Record<string, Money | null>>(initial.fixed);
+  const [restIds, setRestIds] = useState<string[]>(initial.restIds);
 
   let allocation: Allocation | null = null;
   if (mode === 'shares') {
