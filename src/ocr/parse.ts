@@ -16,7 +16,11 @@ import type { BBox, Entry, EntryKind, Footer, Issue, OcrLine, ParsedImage } from
 const HEADER_RE = /COSTCO|WHOLESALE|會員|店\s*#|^\s*SALE\s*$|[市縣]\s*\S{1,4}[區鄉鎮市]\s*\d{3}|[路街].{0,12}號|F[O0]{2,3}D[\W_]*C[O0]U?RT|PHARMAC/i;
 const FOOD_COURT_RE = /F[O0]{2,3}D[\W_]*C[O0]U?R/i; // "FOOD _COURT", "F00D COUR"
 const PHARMACY_RE = /PHARMAC|藥局/i;
-const FOOTER_START_RE = /含稅|總金|金額|總額|\(T=|\(T\s*\S?\s*[含合食]|TOTAL/i;
+const FOOTER_START_RE = /含稅|總金|金額|總額|\(T=|\(T\s*\S?\s*[含合食]/;
+// "TOTAL" starts the footer only on a footer-shaped line ("TOTAL 3,798", "SUB TOTAL"), not inside a
+// product name ("COLGATE TOTAL TOOTHPASTE").
+const FOOTER_TOTAL_RE = /^[^A-Za-z\p{Script=Han}]*(?:SUB\s*)?TOTAL\b[^A-Za-z\p{Script=Han}]*$/iu;
+const isFooterStart = (text: string) => FOOTER_START_RE.test(text) || FOOTER_TOTAL_RE.test(text);
 const TOTAL_RE = /總金|金額|總額|TOTAL/i;
 const CHANGE_RE = /找零|找|零|CHANGE/i;
 const TENDER_RE = /卡|聯名|現金|CASH|禮券|信用|簽帳|支付|PAY/i;
@@ -350,7 +354,7 @@ export function parseImage(lines: OcrLine[], imageIndex: number): ParsedImage {
       parseFooterLine(text, line, footer, footerState);
       continue;
     }
-    if (FOOTER_START_RE.test(text) && !parseNumericLine(text)) {
+    if (isFooterStart(text) && !parseNumericLine(text)) {
       inFooter = hasFooter = true;
       footerState.zone = 'tender';
       parseFooterLine(text, line, footer, footerState);

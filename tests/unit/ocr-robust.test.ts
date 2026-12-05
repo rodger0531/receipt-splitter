@@ -136,6 +136,14 @@ describe('parser details', () => {
   });
 });
 
+describe('footer start', () => {
+  test('a product name containing TOTAL is an item; a TOTAL line starts the footer', () => {
+    const r = parseImage(toLines(['COLGATE TOTAL TOOTHPASTE', '12345 1x 299 299', '舒潔衛生紙', '67890 1x 459 459', 'TOTAL 758', '聯名卡 758'].join('\n')), 0);
+    expect(r.entries.map((e) => [e.description, e.amount])).toEqual([['COLGATE TOTAL TOOTHPASTE', 299], ['舒潔衛生紙', 459]]);
+    expect(r.hasFooter).toBe(true);
+  });
+});
+
 describe('handwriting glued to prices', () => {
   test.each([
     ['41033 1x 279R+C279', 279, 279, false],
