@@ -14,7 +14,7 @@ import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { acceptReceipts, addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Button, Card, toast } from '../../components/ui.tsx';
+import { Button, Card, IconButton, toast } from '../../components/ui.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { receiptTitle, StatusBadge } from '../common.tsx';
 
@@ -156,15 +156,9 @@ export function CapturePage({ id }: { id: string }) {
                 <span className="w-5 text-center text-sm text-slate-500">{i + 1}</span>
                 <Thumb blob={p.blob} label={`${i + 1}`} />
                 <div className="ml-auto flex gap-1">
-                  <Button aria-label={t('capture.moveUp')} disabled={busy} onClick={() => move(i, -1)}>
-                    ↑
-                  </Button>
-                  <Button aria-label={t('capture.moveDown')} disabled={busy} onClick={() => move(i, 1)}>
-                    ↓
-                  </Button>
-                  <Button variant="danger" aria-label={t('capture.remove')} disabled={busy} onClick={() => void remove(p.id)}>
-                    ✕
-                  </Button>
+                  <IconButton icon="up" variant="secondary" label={t('capture.moveUp')} disabled={busy} onClick={() => move(i, -1)} />
+                  <IconButton icon="down" variant="secondary" label={t('capture.moveDown')} disabled={busy} onClick={() => move(i, 1)} />
+                  <IconButton icon="close" variant="danger" label={t('capture.remove')} disabled={busy} onClick={() => void remove(p.id)} />
                 </div>
               </li>
             ))}

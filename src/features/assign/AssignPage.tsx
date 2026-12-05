@@ -9,7 +9,7 @@ import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, MemberChip, MoneyInput, Sheet, toast } from '../../components/ui.tsx';
+import { Badge, Button, Card, Icon, MemberChip, MoneyInput, Sheet, toast } from '../../components/ui.tsx';
 import { receiptTitle } from '../common.tsx';
 
 type Filter = 'all' | 'unassigned' | string; // or a member id
@@ -209,7 +209,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
             {t('assign.everyoneShort')}
           </button>
           <button type="button" onClick={onCustom} disabled={c.net === null} aria-label={t('assign.custom')} title={t('assign.custom')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${custom ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-300 bg-white text-slate-600'} disabled:opacity-40`}>
-            ⋯
+            <Icon name="more" size={22} />
           </button>
         </div>
       )}

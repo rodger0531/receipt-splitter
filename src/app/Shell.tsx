@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { registerSW } from 'virtual:pwa-register';
-import { Button } from '../components/ui.tsx';
+import { IconButton } from '../components/ui.tsx';
 import { useT } from './i18n.ts';
 import { navigate, type Route } from './router.ts';
 
@@ -10,9 +10,7 @@ export function Page({ title, back, actions, children }: { title: string; back?:
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col">
       <header className="sticky top-0 z-10 flex items-center gap-1 border-b border-slate-200 bg-slate-50/95 px-2 pb-1 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur">
         {back && (
-          <Button variant="ghost" onClick={() => navigate(back)} aria-label={t('common.back')} className="px-3">
-            ‹
-          </Button>
+          <IconButton icon="back" label={t('common.back')} onClick={() => navigate(back)} />
         )}
         <h1 className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">{title}</h1>
         {actions}

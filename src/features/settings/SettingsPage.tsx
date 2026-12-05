@@ -6,7 +6,7 @@ import { exportBackup, previewBackup, restoreBackup, type BackupPreview } from '
 import { getSetting, rememberSkuName, setSetting } from '../../storage/repo.ts';
 import { useLang, useT, type Lang } from '../../app/i18n.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Button, Card, CommitInput, confirmDialog, Field, Select, toast } from '../../components/ui.tsx';
+import { Button, Card, CommitInput, confirmDialog, Field, IconButton, Select, toast } from '../../components/ui.tsx';
 import { download } from '../common.tsx';
 
 const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
@@ -99,9 +99,7 @@ export function SettingsPage() {
             <li key={s.sku} className="grid grid-cols-[5.5rem_1fr_auto] items-center gap-2 text-sm">
               <span className="tabular-nums text-slate-500">#{s.sku}</span>
               <CommitInput aria-label={s.sku} value={s.name} maxLength={200} onCommit={(v) => void (v.trim() ? rememberSkuName(db, s.sku, v) : db.skuNames.delete(s.sku))} />
-              <Button variant="ghost" aria-label={t('common.delete')} onClick={() => void db.skuNames.delete(s.sku)}>
-                ✕
-              </Button>
+              <IconButton icon="close" label={t('common.delete')} onClick={() => void db.skuNames.delete(s.sku)} />
             </li>
           ))}
         </ul>

@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, toast } from '../../components/ui.tsx';
+import { Badge, Button, Card, IconButton, toast } from '../../components/ui.tsx';
 import { sessionTotal } from '../common.tsx';
 
 export function HomePage() {
@@ -43,9 +43,7 @@ export function HomePage() {
           <Button variant="ghost" onClick={() => navigate({ name: 'people' })}>
             {t('home.people')}
           </Button>
-          <Button variant="ghost" onClick={() => navigate({ name: 'settings' })} aria-label={t('home.settings')}>
-            ⚙︎
-          </Button>
+          <IconButton icon="settings" label={t('home.settings')} onClick={() => navigate({ name: 'settings' })} />
         </>
       }
     >

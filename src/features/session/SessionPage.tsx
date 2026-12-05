@@ -11,7 +11,7 @@ import { navigate } from '../../app/router.ts';
 import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
-import { Button, Card, CommitInput, confirmDialog, Field, inputClass, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
+import { Button, Card, CommitInput, confirmDialog, Field, Icon, IconButton, inputClass, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
 import { memberInUse, receiptTitle, sessionTotal, StatusBadge } from '../common.tsx';
 import { PayerChips } from './PayerChips.tsx';
 
@@ -43,9 +43,7 @@ export function SessionPage({ id }: { id: string }) {
       title={session.name || t('session.new')}
       back={{ name: 'home' }}
       actions={
-        <Button variant="ghost" onClick={() => setMenu(true)} aria-label={t('common.more')}>
-          ⋯
-        </Button>
+        <IconButton icon="more" label={t('common.more')} onClick={() => setMenu(true)} />
       }
     >
       <button className="flex w-full items-center gap-2 rounded-2xl bg-white p-3 text-left ring-1 ring-slate-200" onClick={() => setDetails(true)} aria-label={t('session.details')}>
@@ -178,8 +176,8 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
             {session.members.map((m) => (
               <span key={m.personId} className="inline-flex items-center">
                 <MemberChip member={m} active />
-                <button className="-ml-2 h-6 w-6 rounded-full bg-slate-200 text-xs" aria-label={`${t('common.delete')} ${m.name}`} onClick={() => removeMember(m.personId, m.name)}>
-                  ✕
+                <button className="-ml-1 inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-200 text-slate-700" aria-label={`${t('common.delete')} ${m.name}`} onClick={() => removeMember(m.personId, m.name)}>
+                  <Icon name="close" size={18} />
                 </button>
               </span>
             ))}

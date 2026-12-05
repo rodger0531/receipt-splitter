@@ -8,14 +8,58 @@ import { useT } from '../app/i18n.ts';
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
+const variantStyles: Record<Variant, string> = {
+  primary: 'bg-teal-700 text-white hover:bg-teal-800 disabled:bg-slate-300',
+  secondary: 'bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-100 disabled:text-slate-400',
+  danger: 'bg-white text-red-700 ring-1 ring-red-300 hover:bg-red-50 disabled:text-red-300',
+  ghost: 'text-teal-800 hover:bg-teal-50 disabled:text-slate-300',
+};
+const buttonBase = 'inline-flex items-center justify-center transition focus-visible:outline-2 focus-visible:outline-teal-600 disabled:cursor-not-allowed';
+
 export function Button({ variant = 'secondary', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
-  const styles: Record<Variant, string> = {
-    primary: 'bg-teal-700 text-white hover:bg-teal-800 disabled:bg-slate-300',
-    secondary: 'bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-100 disabled:text-slate-400',
-    danger: 'bg-white text-red-700 ring-1 ring-red-300 hover:bg-red-50',
-    ghost: 'text-teal-800 hover:bg-teal-50',
-  };
-  return <button type="button" className={cx('inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-teal-600 disabled:cursor-not-allowed', styles[variant], className)} {...p} />;
+  return <button type="button" className={cx(buttonBase, 'min-h-11 gap-2 rounded-xl px-4 text-sm font-medium', variantStyles[variant], className)} {...p} />;
+}
+
+// Line icons drawn on a 24 × 24 grid (stroke = currentColor), so they scale crisply and follow the text colour.
+const ICONS = {
+  back: <path d="M15 5l-7 7 7 7" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  up: <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />,
+  down: <path d="M12 5v14M18.5 12.5L12 19l-6.5-6.5" />,
+  more: (
+    <g fill="currentColor" stroke="none">
+      <circle cx="5" cy="12" r="2" />
+      <circle cx="12" cy="12" r="2" />
+      <circle cx="19" cy="12" r="2" />
+    </g>
+  ),
+  settings: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <circle cx="12" cy="12" r="6.5" />
+      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+        <path key={a} d="M12 2.5v3" strokeWidth={3} transform={`rotate(${a} 12 12)`} />
+      ))}
+    </>
+  ),
+} as const;
+export type IconName = keyof typeof ICONS;
+
+export function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {ICONS[name]}
+    </svg>
+  );
+}
+
+/** A square icon-only button: 48 px (44 px when `small`), named for screen readers by `label`. */
+export function IconButton({ icon, label, variant = 'ghost', small, className, ...p }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { icon: IconName; label: string; variant?: Variant; small?: boolean }) {
+  return (
+    <button type="button" aria-label={label} title={label} className={cx(buttonBase, 'shrink-0 rounded-xl', small ? 'h-11 w-11' : 'h-12 w-12', variantStyles[variant], className)} {...p}>
+      <Icon name={icon} size={small ? 24 : 28} />
+    </button>
+  );
 }
 
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: (id: string) => ReactNode }) {
@@ -119,9 +163,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
         <div className="flex max-h-[85dvh] flex-col">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2">
             <h2 className="text-base font-semibold">{title}</h2>
-            <Button variant="ghost" onClick={onClose} aria-label={t('common.close')}>
-              ✕
-            </Button>
+            <IconButton icon="close" label={t('common.close')} onClick={onClose} className="-mr-2" />
           </div>
           <div className="overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
         </div>

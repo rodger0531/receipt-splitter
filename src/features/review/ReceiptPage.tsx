@@ -9,7 +9,7 @@ import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, CommitInput, confirmDialog, Field, inputClass, MoneyInput, Select } from '../../components/ui.tsx';
+import { Badge, Button, Card, CommitInput, confirmDialog, Field, IconButton, inputClass, MoneyInput, Select } from '../../components/ui.tsx';
 import { receiptTitle, StatusBadge } from '../common.tsx';
 import { LineCrop } from './LineCrop.tsx';
 import { PaymentEditor } from './PaymentEditor.tsx';
@@ -118,9 +118,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
           <div key={a.id} className="grid grid-cols-[1fr_7rem_auto] items-end gap-2">
             <CommitInput aria-label={t('receipt.adjustmentLabel')} value={a.label} maxLength={60} onCommit={(v) => void edit((r) => void (r.adjustments.find((x) => x.id === a.id)!.label = v.trim() || a.label))} />
             <MoneyInput aria-label={t('line.amount')} value={a.amount} allowNull={false} onCommit={(v) => void edit((r) => void (r.adjustments.find((x) => x.id === a.id)!.amount = v ?? 0))} />
-            <Button variant="ghost" aria-label={t('common.delete')} onClick={() => void edit((r) => void (r.adjustments = r.adjustments.filter((x) => x.id !== a.id)))}>
-              ✕
-            </Button>
+            <IconButton icon="close" label={t('common.delete')} onClick={() => void edit((r) => void (r.adjustments = r.adjustments.filter((x) => x.id !== a.id)))} />
           </div>
         ))}
         <Button variant="ghost" onClick={() => void edit((r) => void r.adjustments.push({ id: newId(), label: t('receipt.adjustments'), amount: 0, assignment: null }))}>
@@ -338,12 +336,8 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
             )}
             {canMove && (
               <>
-                <Button aria-label={t('capture.moveUp')} onClick={() => onMove(-1)}>
-                  ↑
-                </Button>
-                <Button aria-label={t('capture.moveDown')} onClick={() => onMove(1)}>
-                  ↓
-                </Button>
+                <IconButton icon="up" variant="secondary" label={t('capture.moveUp')} onClick={() => onMove(-1)} />
+                <IconButton icon="down" variant="secondary" label={t('capture.moveDown')} onClick={() => onMove(1)} />
               </>
             )}
             <Button variant="danger" onClick={onDelete}>
