@@ -173,7 +173,8 @@ export function printedTotalOf(footer: Footer | undefined, computed: number | nu
   const known = new Set([computed, ...readings.filter((r) => r.source !== 'printed_total').map((r) => r.value)].filter((v): v is number => v !== null));
   for (const r of readings) {
     const rest = String(r.value).slice(1);
-    if (r.source === 'printed_total' && String(r.value).startsWith('1') && rest && known.has(Number(rest)) && !known.has(r.value)) r.value = Number(rest);
+    // "1" + a whole amount: "10" is not the edge plus "0", and "1049" is not "049".
+    if (r.source === 'printed_total' && /^1[1-9]\d/.test(String(r.value)) && known.has(Number(rest)) && !known.has(r.value)) r.value = Number(rest);
   }
   // Single digits are fragments (a cut box, a stray mark) once any longer reading exists.
   if (readings.some((r) => r.value >= 10)) readings.splice(0, readings.length, ...readings.filter((r) => r.value >= 10));
@@ -181,11 +182,12 @@ export function printedTotalOf(footer: Footer | undefined, computed: number | nu
 
   const votes = new Map<number, typeof readings>();
   for (const r of readings) votes.set(r.value, [...(votes.get(r.value) ?? []), r]);
-  // A reading equal to the sum of the lines first (two independent sources agree); then most votes; then rank.
+  // Most votes; then the reading equal to the sum of the lines; then rank. (A single reading that equals the
+  // sum must not outvote readings that agree with each other: a missed line can make the sum match a stray amount.)
   const best = [...votes.entries()].sort(
     (a, b) =>
-      Number(b[0] === computed) - Number(a[0] === computed) ||
       b[1].length - a[1].length ||
+      Number(b[0] === computed) - Number(a[0] === computed) ||
       Math.min(...a[1].map((r) => r.rank)) - Math.min(...b[1].map((r) => r.rank)),
   )[0]!;
   const [value, group] = best;

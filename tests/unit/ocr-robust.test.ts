@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import { findBarcodeDigits, findPrintColumns, flatten, removeMarks, type Gray } from '../../src/ocr/image.ts';
 import { mergeReadings, printedTotalOf } from '../../src/ocr/merge.ts';
-import { parseImage, parseNumericLine, sectionFromHeader } from '../../src/ocr/parse.ts';
+import { parseBarcodeDigits, parseDate, parseImage, parseNumericLine, sectionFromHeader, splitGluedHandwriting } from '../../src/ocr/parse.ts';
 import { paddleLines, type PaddleBox } from '../../src/ocr/paddle.ts';
 import { scanPhotos, type OcrEngine } from '../../src/ocr/pipeline.ts';
 import type { Footer, OcrLine } from '../../src/ocr/types.ts';
@@ -142,8 +142,51 @@ describe('handwriting glued to prices', () => {
     ['133616 1x 50R+C50T', 50, 50, true],
     ['151185 1x 435R+C+ 435 T', 435, 435, true],
     ['333010 1x 79R+J+', null, 79, false],
-  ])('%s', (line, unit, amount, taxable) => {
+    ['333010 1x 79R+J+(  79', 79, 79, false], // punctuation around the token
+    ['133616 2x 50 R+T100', 50, 100, false], // "+" marks initials even when a letter looks like a digit
+    ['12345 2x 99 198T+', 99, 198, true], // the tax flag stays with the price before the handwriting
+    ['162845 1x 479 R479', 479, 479, false], // a lone initial: the price is printed on the line too
+    ['83175 1x 419R 419', 419, 419, false],
+  ])('split: %s', (line, unit, amount, taxable) => {
     expect(parseNumericLine(line)).toMatchObject({ unitPrice: unit, amount, taxable });
+  });
+  test.each([
+    ['383333 1x 290 Ca90', 290], // misread price, not handwriting: "a90" is no price of its own
+    ['1990040 1x 59 5S99 T', 59], // S read for 5
+    ['163415 1x 13,899 13,8gg9', 13899],
+    ['133816 1x 50 L451', 50],
+    ['138420 1x 3905 BRS6BIT', 3905],
+  ])('misreads stay ignored: %s', (line, amount) => {
+    expect(parseNumericLine(line)).toMatchObject({ amount });
+  });
+  test('")T" read as "IT" keeps the tax flag', () => {
+    expect(parseNumericLine('83175 1x 419 419IT')).toMatchObject({ amount: 419, taxable: true });
+    expect(splitGluedHandwriting('419IT')).toBe('419IT');
+  });
+});
+
+describe('dates and totals: edge cases', () => {
+  test('impossible days are no date', () => {
+    expect(parseDate('2026/02/30')).toBeNull();
+    expect(parseBarcodeDigits('202602301234560000001000010010')).toBeNull();
+    expect(parseDate('2028/02/29')).toBe('2028-02-29');
+    expect(parseDate('04/31/2026')).toBeNull();
+  });
+  const footer = (over: Partial<Footer>): Footer => ({
+    printedTotal: null, totalSource: null, rereadTotal: null, tenders: [], change: null, date: null, totalLine: null,
+    dateLine: null, couponCount: null, itemCount: null, barcode: null, unlabeledAmounts: [], ...over,
+  });
+  test('a stray amount equal to the line sum does not outvote readings that agree', () => {
+    const r = printedTotalOf(footer({ tenders: [{ label: '聯名卡', amount: 4941 }], barcode: { date: '2026-01-01', total: 4941 }, unlabeledAmounts: [4900] }), 4900);
+    expect(r.printedTotal).toBe(4941);
+  });
+  test('"10" is not the box edge plus 0; "1049" is not "049"', () => {
+    expect(printedTotalOf(footer({ printedTotal: 10, unlabeledAmounts: [0] }), 0).printedTotal).toBe(10);
+    // Not rewritten to 49: it stays a disagreeing reading (the payment line wins the tie on its own).
+    expect(printedTotalOf(footer({ rereadTotal: 1049, tenders: [{ label: '現金', amount: 49 }], change: 0 }), 49).warning).toMatch(/printed_total=1049/);
+  });
+  test('a small real total survives the single-digit filter when nothing longer was read', () => {
+    expect(printedTotalOf(footer({ printedTotal: 5, tenders: [{ label: '現金', amount: 5 }], change: 0 }), 5).printedTotal).toBe(5);
   });
 });
 

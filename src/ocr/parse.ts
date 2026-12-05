@@ -59,7 +59,7 @@ export function parseDate(text: string): string | null {
   if (ymd) [, y, m, d] = ymd as unknown as [string, string, string, string];
   else if (mdy) [, m, d, y] = mdy as unknown as [string, string, string, string];
   else return null;
-  if (+m < 1 || +m > 12 || +d < 1 || +d > 31) return null;
+  if (+m < 1 || +m > 12 || +d < 1 || +d > new Date(Date.UTC(+y, +m, 0)).getUTCDate()) return null; // no 30 February
   return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
 }
 
@@ -114,6 +114,34 @@ export type NumericLine = {
 };
 
 /** Parse "<SKU> <qty>x <unit> <amount>[-][T]", tolerating OCR noise. */
+// Letters OCR also reads for digits (S/5, O/0, l/1, B/8, g/9...): a token holding them is a misread number, not handwriting.
+const DIGIT_LIKE_RE = /[SOQDIlLBZGgqoT|]/;
+
+/**
+ * Handwritten initials glued to a price ("279R+C279", "50R+C50T", "435R+C+", "R479"): split the
+ * price out of the token. Only when the token is digits and letters alone, the letters do not look
+ * like digits, and either they contain "+" (initials joined) or the price is printed elsewhere on the
+ * line too; otherwise the token stays a misread and is ignored as before ("Ca90", "5S99").
+ * A "T" right after the last price is the tax flag and stays attached.
+ */
+export function splitGluedHandwriting(rest: string): string {
+  const printed = new Set(moneyTokens(rest).map((m) => m.value));
+  return rest.replace(/[!-~]+/g, (raw) => {
+    const tok = raw.replace(/^[^0-9A-Za-z+]+|[^0-9A-Za-z+]+$/g, ''); // "79R+J+(" → "79R+J+"
+    if (/^-?\d+-?T?$/.test(tok) || !/\d/.test(tok) || !/[A-Za-z]/.test(tok)) return raw;
+    const [, body = '', tax = '', tail = ''] = tok.match(/^(.*\d)(T?)(\D*)$/) ?? [];
+    const parts = [...body.split(/(\d+)/), tail].filter(Boolean);
+    const letters = parts.filter((p) => !/^\d/.test(p));
+    const numbers = parts.filter((p) => /^\d/.test(p));
+    // Initials joined by "+" are handwriting whatever the letters; a lone letter must not look like a digit.
+    if (letters.some((l) => !/^[A-Za-z+]+$/.test(l) || (!l.includes('+') && DIGIT_LIKE_RE.test(l)))) return raw;
+    if (numbers.some((n) => n.length < 2)) return raw;
+    const joined = letters.some((l) => l.includes('+'));
+    if (!joined && !numbers.every((n) => printed.has(Number(n)) || numbers.filter((o) => o === n).length > 1)) return raw;
+    return numbers.join(' ') + tax;
+  });
+}
+
 export function parseNumericLine(text: string): NumericLine | null {
   const s = joinThousands(normalizeText(text));
   const tokens = s.split(/\s+/).filter(Boolean);
@@ -149,9 +177,7 @@ export function parseNumericLine(text: string): NumericLine | null {
     rest = rest.slice(qm[0].length);
   }
 
-  // Handwriting glued to a price ("279R+C279", "50R+C50T", "435R+C+"): split letters from digits.
-  // A "T" right after the amount is the tax flag and stays attached.
-  rest = rest.replace(/(\d)(?=[A-SU-Za-z+]|T[A-Za-z0-9+])/g, '$1 ').replace(/([A-Za-z+])(?=\d)/g, '$1 ');
+  rest = splitGluedHandwriting(rest);
   let nums = moneyTokens(rest);
   if (nums.length === 0) return null;
   if (sku.length === 3 && !quantityPrinted) return null; // 3-digit SKUs (coupons) only with an explicit "1x"

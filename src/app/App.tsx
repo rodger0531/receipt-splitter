@@ -22,10 +22,9 @@ export function App() {
   useEffect(() => {
     void requestPersistence();
     void getSetting(db, 'photoRetentionDays', 7).then((days) => purgeDraftPhotos(db, days));
-    // Best effort; retried on next start.
-    void cacheFallbackCoreIfNeeded()
-      .then(cachePaddleAssets)
-      .catch(() => undefined);
+    // Best effort, each on its own; retried on next start.
+    void cacheFallbackCoreIfNeeded().catch(() => undefined);
+    void cachePaddleAssets().catch(() => undefined);
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);

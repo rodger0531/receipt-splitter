@@ -6,7 +6,7 @@ import { createWorker, OEM, PSM, type Worker } from 'tesseract.js';
 import { simd } from 'wasm-feature-detect';
 import type { Gray } from '../ocr/image.ts';
 import { paddleLines } from '../ocr/paddle.ts';
-import { ocrAsset } from './warmup.ts';
+import { ocrAsset, saveData } from './warmup.ts';
 import { startPaddle, type PaddleClient } from './paddle.ts';
 import type { EngineLine, OcrEngine } from '../ocr/pipeline.ts';
 
@@ -25,7 +25,7 @@ function grayCanvas(img: Gray): OffscreenCanvas | HTMLCanvasElement {
   return c;
 }
 
-export type BrowserEngine = OcrEngine & { terminate(): Promise<void>; /** Which engine read the receipt text. */ readonly textEngine: 'paddle' | 'tesseract' };
+export type BrowserEngine = OcrEngine & { terminate(): Promise<void> };
 
 export async function createBrowserEngine(onLoading?: () => void): Promise<BrowserEngine> {
   onLoading?.();
@@ -33,11 +33,15 @@ export async function createBrowserEngine(onLoading?: () => void): Promise<Brows
   const opts = { workerPath: asset('worker.min.js'), corePath, langPath: asset('tessdata'), gzip: true, cacheMethod: 'none', workerBlobURL: false };
   let text: Worker | null = null;
   let digits: Worker | null = null;
-  // Load PaddleOCR alongside the Tesseract layout pass; null = read with Tesseract.
-  let paddle: Promise<PaddleClient | null> = startPaddle().catch((e: unknown) => {
-    console.warn('PaddleOCR unavailable, reading with Tesseract', e);
-    return null;
-  });
+  // Load PaddleOCR alongside the Tesseract layout pass; if it cannot load, read with Tesseract.
+  const paddle: PaddleClient = startPaddle({ download: !saveData() });
+  const paddleLoaded = paddle.ready.then(
+    () => true,
+    (e: unknown) => {
+      console.warn('PaddleOCR unavailable, reading with Tesseract', e);
+      return false;
+    },
+  );
   let paddleOk = true;
   const tesseractLines = async (img: Gray, mode: 'auto' | 'block') => {
     text ??= await createWorker('chi_tra+eng', OEM.LSTM_ONLY, opts);
@@ -51,19 +55,15 @@ export async function createBrowserEngine(onLoading?: () => void): Promise<Brows
     get readsThroughMarks() {
       return paddleOk;
     },
-    get textEngine() {
-      return paddleOk ? 'paddle' : 'tesseract';
-    },
     async lines(img, mode) {
       if (mode === 'block' && paddleOk) {
-        const p = await paddle;
-        if (p) {
+        if (await paddleLoaded) {
           try {
-            return paddleLines(await p.boxes(img));
+            return paddleLines(await paddle.boxes(img));
           } catch (e) {
             if (!paddleOk) throw e; // stopped (terminate) while reading
             console.warn('PaddleOCR failed, reading with Tesseract', e);
-            p.terminate();
+            paddle.terminate();
           }
         }
         paddleOk = false;
@@ -76,10 +76,8 @@ export async function createBrowserEngine(onLoading?: () => void): Promise<Brows
       return (await digits.recognize(grayCanvas(img) as OffscreenCanvas)).data.text;
     },
     async terminate() {
-      const p = paddle;
-      paddle = Promise.resolve(null);
       paddleOk = false;
-      (await p)?.terminate();
+      paddle.terminate();
       await Promise.all([text?.terminate(), digits?.terminate()]);
       text = digits = null;
     },

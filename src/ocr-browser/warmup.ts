@@ -19,28 +19,45 @@ export async function cacheFallbackCoreIfNeeded(): Promise<void> {
   if (!(await cache.match(url))) await cache.add(url);
 }
 
-/** Fetch the PaddleOCR files not cached yet and drop those of older versions. Skipped with Data Saver on. */
-export async function cachePaddleAssets(): Promise<void> {
-  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-  if (!('caches' in window) || !navigator.onLine || saveData) return;
-  const res = await fetch(ocrAsset('paddle.json'), { cache: 'no-cache' });
-  if (!res.ok) return;
-  const manifest = (await res.clone().json()) as PaddleManifest;
-  const cache = await caches.open(PADDLE_CACHE);
-  const keep = new Set(['paddle.json', ...manifest.files].map(ocrAsset));
-  for (const req of await cache.keys()) if (!keep.has(req.url)) await cache.delete(req);
-  await cache.put(ocrAsset('paddle.json'), res);
-  for (const f of manifest.files) if (!(await cache.match(ocrAsset(f)))) await cache.add(ocrAsset(f));
+/** Data Saver (or a metered-connection hint): no large downloads unasked. Works in workers too. */
+export const saveData = () => Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+
+/**
+ * The page (warming the cache) and the PaddleOCR worker (loading the models) take turns
+ * through this lock, so a scan started during the download waits for it instead of
+ * downloading the same 44 MB a second time.
+ */
+export function withPaddleLock<T>(f: () => Promise<T>): Promise<T> {
+  return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request('ocr-paddle-download', f) : f();
 }
 
-/** A PaddleOCR file from the cache, else from the network (and cached). The manifest prefers the network. */
-export async function cachedAsset(p: string): Promise<Response> {
+/** Fetch the PaddleOCR files not cached yet and drop those of older versions. Skipped with Data Saver on. */
+export async function cachePaddleAssets(): Promise<void> {
+  if (!('caches' in window) || !navigator.onLine || saveData()) return;
+  await withPaddleLock(async () => {
+    const res = await fetch(ocrAsset('paddle.json'), { cache: 'no-cache' });
+    if (!res.ok) return;
+    const manifest = (await res.clone().json()) as PaddleManifest;
+    const cache = await caches.open(PADDLE_CACHE);
+    const keep = new Set(['paddle.json', ...manifest.files].map(ocrAsset));
+    for (const req of await cache.keys()) if (!keep.has(req.url)) await cache.delete(req);
+    await cache.put(ocrAsset('paddle.json'), res);
+    for (const f of manifest.files) if (!(await cache.match(ocrAsset(f)))) await cache.add(ocrAsset(f));
+  });
+}
+
+/**
+ * A PaddleOCR file from the cache, else from the network (and cached), unless `download` is
+ * false. The manifest prefers the network (a new version), falling back to the cache offline.
+ */
+export async function cachedAsset(p: string, opts: { download?: boolean } = {}): Promise<Response> {
   const url = ocrAsset(p);
   const cache = typeof caches === 'undefined' ? null : await caches.open(PADDLE_CACHE);
   const fresh = p === 'paddle.json';
   if (!fresh) {
     const hit = await cache?.match(url);
     if (hit) return hit;
+    if (opts.download === false && cache) throw new Error(`${p}: not cached, and Data Saver is on`);
   }
   try {
     const res = await fetch(url);

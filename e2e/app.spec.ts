@@ -138,6 +138,22 @@ test('leaving Capture during a scan stops it: no receipt added, no redirect', as
   await expect(page.getByText('還沒有收據。')).toBeVisible();
 });
 
+test('Data Saver: PaddleOCR is not downloaded; the scan reads with Tesseract', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
+  const models: string[] = [];
+  page.context().on('request', (r) => {
+    if (/\.onnx$/.test(r.url())) models.push(r.url());
+  });
+  const logs: string[] = [];
+  page.on('console', (m) => logs.push(m.text()));
+  await seedPeopleAndSession(page);
+  await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(receiptImage);
+  await expect(page.getByRole('heading', { name: '分配' }).or(page.getByRole('button', { name: /加入/ }))).toBeVisible({ timeout: 200_000 });
+  expect(models).toEqual([]);
+  expect(logs.some((l) => l.startsWith('PaddleOCR unavailable') && l.includes('Data Saver'))).toBe(true);
+});
+
 test('works offline after the first load', async ({ page, context }) => {
   await page.goto('./');
   await page.evaluate(async () => {

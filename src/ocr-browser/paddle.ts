@@ -3,16 +3,23 @@ import type { Gray } from '../ocr/image.ts';
 import type { PaddleBox } from '../ocr/paddle.ts';
 import type { PaddleRequest, PaddleResponse } from './paddle.worker.ts';
 
-export type PaddleClient = { boxes(img: Gray): Promise<PaddleBox[]>; terminate(): void };
+export type PaddleClient = {
+  /** Resolves with the thread count once the models are loaded; rejects if they cannot be (not cached while offline or with Data Saver, no WASM, memory, stopped). */
+  ready: Promise<number>;
+  boxes(img: Gray): Promise<PaddleBox[]>;
+  /** Stops the worker at once, also while it is still loading. */
+  terminate(): void;
+};
 
 type Body<T> = T extends unknown ? Omit<T, 'id'> : never;
 type Pending = { resolve: (r: PaddleResponse & { ok: true }) => void; reject: (e: Error) => void };
 
-/** Resolves once the models are loaded; rejects if they cannot be (offline before caching, no WASM, memory). */
-export async function startPaddle(): Promise<PaddleClient> {
+/** `download`: may fetch model files that are not cached yet (false with Data Saver on). */
+export function startPaddle(opts: { download: boolean }): PaddleClient {
   const worker = new Worker(new URL('./paddle.worker.ts', import.meta.url), { type: 'module', name: 'paddleocr' });
   const pending = new Map<number, Pending>();
   let next = 0;
+  let stopped: Error | null = null;
   const fail = (error: Error) => {
     for (const p of pending.values()) p.reject(error);
     pending.clear();
@@ -23,29 +30,34 @@ export async function startPaddle(): Promise<PaddleClient> {
     if (data.ok) p?.resolve(data);
     else p?.reject(new Error(data.error));
   };
-  worker.onerror = (e) => fail(new Error(e.message || 'PaddleOCR worker failed'));
+  // A crashed worker (out of memory) answers nothing more.
+  worker.onerror = (e) => {
+    stopped = new Error(e.message || 'PaddleOCR worker failed');
+    worker.terminate();
+    fail(stopped);
+  };
   const call = (req: Body<PaddleRequest>, transfer: Transferable[] = []) =>
     new Promise<PaddleResponse & { ok: true }>((resolve, reject) => {
+      if (stopped) return reject(stopped);
       const id = next++;
       pending.set(id, { resolve, reject });
       worker.postMessage({ ...req, id }, transfer);
     });
-  const terminate = () => {
-    worker.terminate();
-    fail(new Error('PaddleOCR stopped'));
-  };
-  try {
-    const { threads } = await call({ type: 'init' });
+  const ready = call({ type: 'init', download: opts.download }).then(({ threads }) => {
     console.info(`PaddleOCR ready (${threads ?? 1} threads)`);
-  } catch (e) {
-    terminate();
-    throw e;
-  }
+    return threads ?? 1;
+  });
+  ready.catch(() => undefined); // the caller decides; never an unhandled rejection
   return {
+    ready,
     async boxes(img) {
       const data = img.data.slice(); // the pipeline keeps using its copy
       return (await call({ type: 'recognize', width: img.width, height: img.height, data }, [data.buffer])).boxes ?? [];
     },
-    terminate,
+    terminate() {
+      stopped ??= new Error('PaddleOCR stopped');
+      worker.terminate();
+      fail(stopped);
+    },
   };
 }
