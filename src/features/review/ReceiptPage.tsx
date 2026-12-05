@@ -143,10 +143,12 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
       <PaymentEditor
         session={session}
         receipt={receipt}
-        onChange={(p) =>
+        onChange={(p, confirmed) =>
           void edit((r) => {
+            // A payment the user did not choose (a mode switch over a suggested or derived payer) stays to be confirmed.
+            const wasConfirmed = !!r.payment && !r.paymentAuto;
             r.payment = p;
-            r.paymentAuto = false;
+            r.paymentAuto = p !== null && !confirmed && !(wasConfirmed && p.kind === 'split');
           })
         }
       />

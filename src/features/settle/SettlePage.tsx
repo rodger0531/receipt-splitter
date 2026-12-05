@@ -97,20 +97,26 @@ export function SettlePage({ id }: { id: string }) {
                     {/* The chips say "choose the payer" themselves; only an unconfirmed pre-filled payer needs words. */}
                     <span>
                       {receiptTitle(r, i, t)}
-                      {x.kind === 'payer_unconfirmed' ? `: ${t('settle.issue.payer_unconfirmed')}` : ''}
+                      {x.kind === 'payer_unconfirmed' ? `: ${r.payment?.kind === 'split' ? t('settle.issue.split_unconfirmed') : t('settle.issue.payer_unconfirmed')}` : ''}
                     </span>
-                    {/* Pick or confirm the payer right here; tapping the pre-filled chip confirms it. */}
-                    <PayerChips
-                      session={session}
-                      receipt={r}
-                      onPick={(memberId) =>
-                        void mutateSession(id, (s) => {
-                          const target = s.receipts.find((y) => y.id === r.id)!;
-                          target.payment = { kind: 'single', memberId };
-                          target.paymentAuto = false;
-                        })
-                      }
-                    />
+                    {/* Pick or confirm the payer right here; tapping the pre-filled chip confirms it. A split is confirmed on its receipt. */}
+                    {r.payment?.kind === 'split' ? (
+                      <Button className="self-start" onClick={() => navigate({ name: 'receipt', id, receiptId: r.id })}>
+                        {t('settle.goFix')}
+                      </Button>
+                    ) : (
+                      <PayerChips
+                        session={session}
+                        receipt={r}
+                        onPick={(memberId) =>
+                          void mutateSession(id, (s) => {
+                            const target = s.receipts.find((y) => y.id === r.id)!;
+                            target.payment = { kind: 'single', memberId };
+                            target.paymentAuto = false;
+                          })
+                        }
+                      />
+                    )}
                   </li>
                 );
               })}

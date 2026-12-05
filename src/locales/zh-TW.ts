@@ -86,6 +86,7 @@ export const zhTW: Record<MessageKey, string> = {
   'payment.split': '分開付款',
   'payment.remaining': '尚未分配：{amount}',
   'payment.matches': '與收據總額相符',
+  'payment.confirmSplit': '確認付款',
 
   'section.main': '賣場',
   'section.food_court': '美食區',
@@ -211,6 +212,7 @@ export const zhTW: Record<MessageKey, string> = {
   'settle.issue.unconfirmed_lines': '還有 {n} 個品項待確認',
   'settle.issue.split_mismatch': '付款金額加總與總額不符',
   'settle.issue.payer_unconfirmed': '請確認這次的付款人（點選即可）',
+  'settle.issue.split_unconfirmed': '請確認分開付款的金額',
   'capture.title': '拍照辨識',
   'capture.help': '收據攤平、光線均勻。一張照片可包含多張收據。長收據請由上到下分段拍攝，每段稍微重疊。',
   'capture.camera': '拍照',

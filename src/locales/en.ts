@@ -84,6 +84,7 @@ export const en = {
   'payment.single': 'One payer',
   'payment.split': 'Split payment',
   'payment.remaining': 'Still to allocate: {amount}',
+  'payment.confirmSplit': 'Confirm payment',
   'payment.matches': 'Adds up to the receipt total',
 
   'section.main': 'Main',
@@ -210,6 +211,7 @@ export const en = {
   'settle.issue.unconfirmed_lines': '{n} lines still to check',
   'settle.issue.split_mismatch': 'payments do not add up to the total',
   'settle.issue.payer_unconfirmed': 'confirm who paid this time (tap a person)',
+  'settle.issue.split_unconfirmed': 'Confirm the split payment amounts',
   'capture.title': 'Scan receipts',
   'capture.help': 'Lay receipts flat in even light. Several receipts in one photo are fine. For a long receipt, take overlapping photos from top to bottom.',
   'capture.camera': 'Take photo',

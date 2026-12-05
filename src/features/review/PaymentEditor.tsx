@@ -6,16 +6,23 @@ import { useT } from '../../app/i18n.ts';
 import { Button, Card, MemberChip, MoneyInput } from '../../components/ui.tsx';
 import { PayerChips } from '../session/PayerChips.tsx';
 
-export function PaymentEditor({ session, receipt, onChange }: { session: Session; receipt: Receipt; onChange: (p: Payment | null) => void }) {
+/**
+ * `confirmed`: the user chose this payment (picked a payer, typed an amount, tapped confirm). Switching
+ * between one payer and a split only rearranges what is there: a suggested payer stays a suggestion.
+ */
+export function PaymentEditor({ session, receipt, onChange }: { session: Session; receipt: Receipt; onChange: (p: Payment | null, confirmed: boolean) => void }) {
   const t = useT();
   const total = receiptStatus(receipt).computedTotal ?? 0;
   const p = receipt.payment;
   // Tapping the mode that is already selected must not reset saved amounts or the payer.
-  const toSplit = () => p?.kind !== 'split' && onChange({ kind: 'split', parts: session.members.map((m) => ({ memberId: m.personId, amount: p?.kind === 'single' && p.memberId === m.personId ? total : 0 })) });
+  const toSplit = () =>
+    p?.kind !== 'split' && onChange({ kind: 'split', parts: session.members.map((m) => ({ memberId: m.personId, amount: p?.kind === 'single' && p.memberId === m.personId ? total : 0 })) }, false);
   const toSingle = () => {
     if (p?.kind !== 'split') return;
-    const top = p?.kind === 'split' ? [...p.parts].sort((a, b) => b.amount - a.amount)[0]?.memberId : undefined;
-    onChange(top ? { kind: 'single', memberId: top } : null);
+    const paying = p.parts.filter((x) => x.amount > 0);
+    const top = [...paying].sort((a, b) => b.amount - a.amount)[0];
+    // One person paying everything in a confirmed split is the same fact as one payer; otherwise it is a guess.
+    onChange(top ? { kind: 'single', memberId: top.memberId } : null, paying.length === 1 && !receipt.paymentAuto);
   };
   const parts = p?.kind === 'split' ? p.parts : [];
   const remaining = total - parts.reduce((s, x) => s + x.amount, 0);
@@ -42,16 +49,22 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
                 aria-label={m.name}
                 allowNull={false}
                 value={parts.find((x) => x.memberId === m.personId)?.amount ?? 0}
-                onCommit={(v) => onChange({ kind: 'split', parts: session.members.map((x) => ({ memberId: x.personId, amount: x.personId === m.personId ? (v ?? 0) : (parts.find((y) => y.memberId === x.personId)?.amount ?? 0) })) })}
+                onCommit={(v) => onChange({ kind: 'split', parts: session.members.map((x) => ({ memberId: x.personId, amount: x.personId === m.personId ? (v ?? 0) : (parts.find((y) => y.memberId === x.personId)?.amount ?? 0) })) }, true)}
               />
             </div>
           ))}
           <p className={`text-sm ${remaining === 0 ? 'text-teal-700' : 'text-red-700'}`} role="status">
             {remaining === 0 ? `✓ ${t('payment.matches')}` : t('payment.remaining', { amount: formatMoney(remaining, { sign: true }) })}
           </p>
+          {/* A split pre-filled from the suggested payer is only a suggestion until confirmed or edited. */}
+          {receipt.paymentAuto && (
+            <Button variant="primary" disabled={remaining !== 0} onClick={() => onChange(p, true)}>
+              {t('payment.confirmSplit')}
+            </Button>
+          )}
         </>
       ) : (
-        <PayerChips session={session} receipt={receipt} onPick={(memberId) => onChange({ kind: 'single', memberId })} />
+        <PayerChips session={session} receipt={receipt} onPick={(memberId) => onChange({ kind: 'single', memberId }, true)} />
       )}
     </Card>
   );
