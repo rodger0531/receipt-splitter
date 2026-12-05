@@ -23,6 +23,15 @@ describe('money', () => {
     expect(parseMoney('abc')).toBeNull();
     expect(parseMoney('')).toBeNull();
   });
+  test('full-width input from Chinese keyboards and partial decimals', () => {
+    expect(parseMoney('１２３')).toBe(12300);
+    expect(parseMoney('－５０')).toBe(-5000);
+    expect(parseMoney('NT＄1，349')).toBe(134900);
+    expect(parseMoney('12.')).toBe(1200);
+    expect(parseMoney('.5')).toBe(50);
+    expect(parseMoney('-')).toBeNull();
+    expect(parseMoney('.')).toBeNull();
+  });
   test('formats', () => {
     expect(formatMoney(134900)).toBe('NT$1,349');
     expect(formatMoney(-8000)).toBe('-NT$80');

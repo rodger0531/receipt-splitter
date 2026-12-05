@@ -6,16 +6,27 @@ import { useRoute } from './router.ts';
 import { cacheFallbackCoreIfNeeded, cachePaddleAssets } from '../ocr-browser/warmup.ts';
 import { StatusBar } from './Shell.tsx';
 import { HomePage } from '../features/home/HomePage.tsx';
-import { PeoplePage } from '../features/people/PeoplePage.tsx';
-import { NewSessionPage } from '../features/session/NewSessionPage.tsx';
-import { SessionPage } from '../features/session/SessionPage.tsx';
-import { ReceiptPage } from '../features/review/ReceiptPage.tsx';
-import { AssignPage } from '../features/assign/AssignPage.tsx';
-import { SettlePage } from '../features/settle/SettlePage.tsx';
-import { SettingsPage } from '../features/settings/SettingsPage.tsx';
 
-// The capture page pulls in the OCR pipeline; load it only when needed.
-const CapturePage = lazy(() => import('../features/capture/CapturePage.tsx').then((m) => ({ default: m.CapturePage })));
+// Home is in the main bundle; every other page is its own chunk (the capture page also pulls in the
+// OCR pipeline). All are fetched right after start, so navigating never waits; offline they are precached.
+const pages = {
+  people: () => import('../features/people/PeoplePage.tsx').then((m) => ({ default: m.PeoplePage })),
+  settings: () => import('../features/settings/SettingsPage.tsx').then((m) => ({ default: m.SettingsPage })),
+  newSession: () => import('../features/session/NewSessionPage.tsx').then((m) => ({ default: m.NewSessionPage })),
+  session: () => import('../features/session/SessionPage.tsx').then((m) => ({ default: m.SessionPage })),
+  capture: () => import('../features/capture/CapturePage.tsx').then((m) => ({ default: m.CapturePage })),
+  receipt: () => import('../features/review/ReceiptPage.tsx').then((m) => ({ default: m.ReceiptPage })),
+  assign: () => import('../features/assign/AssignPage.tsx').then((m) => ({ default: m.AssignPage })),
+  settle: () => import('../features/settle/SettlePage.tsx').then((m) => ({ default: m.SettlePage })),
+};
+const PeoplePage = lazy(pages.people);
+const SettingsPage = lazy(pages.settings);
+const NewSessionPage = lazy(pages.newSession);
+const SessionPage = lazy(pages.session);
+const CapturePage = lazy(pages.capture);
+const ReceiptPage = lazy(pages.receipt);
+const AssignPage = lazy(pages.assign);
+const SettlePage = lazy(pages.settle);
 
 export function App() {
   const route = useRoute();
@@ -25,6 +36,10 @@ export function App() {
     // Best effort, each on its own; retried on next start.
     void cacheFallbackCoreIfNeeded().catch(() => undefined);
     void cachePaddleAssets().catch(() => undefined);
+    // Load the other pages once the first screen is up.
+    const prefetch = () => Object.values(pages).forEach((load) => void load().catch(() => undefined));
+    if ('requestIdleCallback' in window) requestIdleCallback(prefetch, { timeout: 2000 });
+    else setTimeout(prefetch, 500);
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);

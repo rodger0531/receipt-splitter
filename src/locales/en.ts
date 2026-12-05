@@ -174,7 +174,7 @@ export const en = {
   'settle.goFix': 'Fix',
   'settle.unassignedCount': '{n} unassigned',
   'settle.unknownCount': '{n} lines with unknown amounts',
-  'settle.duplicateMember': 'Member “{name}” is listed twice (perhaps from an old backup). Remove them in the session details and add them again.',
+  'settle.duplicateMember': 'Member “{name}” is listed twice (perhaps from an old backup). In the session details, tap ✕ next to them to remove the extra copy.',
   'settle.checkFailed': 'The settlement failed its balance check, so it cannot be shared or exported. Check the members and receipts (for example a duplicate member from a restored backup).',
 
   'summary.total': 'Total',

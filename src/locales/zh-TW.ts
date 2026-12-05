@@ -175,7 +175,7 @@ export const zhTW: Record<MessageKey, string> = {
   'settle.goFix': '前往',
   'settle.unassignedCount': '{n} 個品項未分配',
   'settle.unknownCount': '{n} 個品項金額未知',
-  'settle.duplicateMember': '成員「{name}」重複出現（可能來自舊的備份）。請在分帳資訊中移除後再加入一次。',
+  'settle.duplicateMember': '成員「{name}」重複出現（可能來自舊的備份）。請在分帳資訊中點該成員旁的 ✕，移除重複的一位。',
   'settle.checkFailed': '結算檢查未通過，無法分享或匯出。請檢查成員與收據（例如從備份還原的重複成員）。',
 
   'summary.total': '總計',

@@ -155,6 +155,10 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
   const id = session.id;
   const others = usePeople()?.filter((p) => !p.archived && !session.members.some((m) => m.personId === p.id));
   const removeMember = (personId: string, name: string) => {
+    // Listed twice (an old backup): drop the extra copy only, even when the member is in use.
+    if (session.members.filter((m) => m.personId === personId).length > 1) {
+      return void mutateSession(id, (s) => void (s.members = s.members.filter((m, i) => m.personId !== personId || s.members.findIndex((x) => x.personId === personId) === i)));
+    }
     if (memberInUse(session, personId)) return toast(t('session.memberInUse', { name }));
     void mutateSession(id, (s) => {
       s.members = s.members.filter((m) => m.personId !== personId);

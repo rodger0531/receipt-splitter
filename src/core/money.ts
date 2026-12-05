@@ -10,12 +10,17 @@ export function assertMoney(v: Money): Money {
   return v;
 }
 
-/** "1,349" / "-2800" / "12.5" (dollars) -> minor units. Null for anything else. */
+/** "1,349" / "-2800" / "12.5" / "12." / ".5" (dollars) -> minor units. Full-width digits from Chinese keyboards too. Null for anything else. */
 export function parseMoney(input: string): Money | null {
-  const s = input.trim().replace(/[,\s]/g, '').replace(/^NT\$|^\$|元$/g, '');
-  const m = s.match(/^(-)?(\d+)(?:\.(\d{1,2}))?$/);
-  if (!m) return null;
-  const value = Number(m[2]) * MINOR_PER_UNIT + Number((m[3] ?? '').padEnd(2, '0') || 0);
+  const s = input
+    .normalize('NFKC') // "１２３" → "123", "－" → "-"
+    .replace(/[\u2212\u2012-\u2015]/g, '-')
+    .trim()
+    .replace(/[,\s]/g, '')
+    .replace(/^NT\$|^\$|元$/g, '');
+  const m = s.match(/^(-)?(\d*)(?:\.(\d{0,2}))?$/);
+  if (!m || !/\d/.test(s)) return null;
+  const value = Number(m[2] || 0) * MINOR_PER_UNIT + Number((m[3] ?? '').padEnd(2, '0') || 0);
   if (!Number.isSafeInteger(value) || value > MAX_MONEY) return null;
   return m[1] ? -value : value;
 }
