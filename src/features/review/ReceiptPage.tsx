@@ -55,7 +55,21 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
           <Field label={t('receipt.section')}>
             {(fid) => <Select id={fid} value={receipt.section} onChange={(v) => void edit((r) => void (r.section = v))} options={(['main', 'food_court', 'pharmacy', 'manual'] as const).map((v) => ({ value: v, label: t(`section.${v}`) }))} />}
           </Field>
-          <Field label={t('common.date')}>{(fid) => <input id={fid} type="date" className={inputClass} value={receipt.date ?? ''} onChange={(e) => void edit((r) => void (r.date = e.target.value || null))} />}</Field>
+          <Field label={t('common.date')}>
+            {(fid) => (
+              <input
+                id={fid}
+                type="date"
+                className={inputClass}
+                value={receipt.date ?? ''}
+                onChange={(e) => {
+                  // Read now: by the time the save runs, React has put the old value back into the input.
+                  const date = e.target.value || null;
+                  void edit((r) => void (r.date = date));
+                }}
+              />
+            )}
+          </Field>
         </div>
         <Field label={t('receipt.printedTotal')}>
           {(fid) => (

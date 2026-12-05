@@ -167,7 +167,19 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
         <div className="grid grid-cols-[1fr_auto] gap-2">
           <Field label={t('session.name')}>{(fid) => <CommitInput id={fid} value={session.name} maxLength={80} onCommit={(v) => void mutateSession(id, (s) => void (s.name = v.trim()))} />}</Field>
           <Field label={t('common.date')}>
-            {(fid) => <input id={fid} type="date" className={inputClass} value={session.date ?? ''} onChange={(e) => void mutateSession(id, (s) => void (s.date = e.target.value || null))} />}
+            {(fid) => (
+              <input
+                id={fid}
+                type="date"
+                className={inputClass}
+                value={session.date ?? ''}
+                onChange={(e) => {
+                  // Read now: by the time the save runs, React has put the old value back into the input.
+                  const date = e.target.value || null;
+                  void mutateSession(id, (s) => void (s.date = date));
+                }}
+              />
+            )}
           </Field>
         </div>
         <div>
