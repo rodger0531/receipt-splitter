@@ -124,6 +124,17 @@ export function SettlePage({ id }: { id: string }) {
               .map((m, i) => (
                 <li key={`dup-${m.personId}-${i}`}>{t('settle.duplicateMember', { name: m.name })}</li>
               ))}
+            {session.receipts
+              .filter((r, i) => session.receipts.findIndex((x) => x.id === r.id) !== i)
+              .filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i)
+              .map((r) => (
+                <li key={`dup-receipt-${r.id}`} className="flex items-center justify-between gap-2">
+                  <span>{t('settle.duplicateReceipt', { title: receiptTitle(r, session.receipts.findIndex((x) => x.id === r.id), t) })}</span>
+                  <Button className="shrink-0 whitespace-nowrap" onClick={() => void mutateSession(id, (s) => void (s.receipts = s.receipts.filter((x, i) => s.receipts.findIndex((y) => y.id === x.id) === i)))}>
+                    {t('settle.keepOneCopy')}
+                  </Button>
+                </li>
+              ))}
           </ul>
         </Card>
       )}

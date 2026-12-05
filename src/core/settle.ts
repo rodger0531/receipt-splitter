@@ -76,6 +76,11 @@ export function settleSession(session: Session): Settlement {
   // A member listed twice (an old or hand-edited backup) would be charged twice and shown twice.
   const duplicate = order.find((pid, i) => order.indexOf(pid) !== i);
   if (duplicate) blockers.push(`member ${session.members.find((m) => m.personId === duplicate)?.name ?? duplicate} is listed twice`);
+  // A receipt saved twice (an older version allowed a double tap) would be charged and paid twice: the balance
+  // check cannot see it, since both sides double.
+  const receiptIds = session.receipts.map((r) => r.id);
+  const twice = receiptIds.find((rid, i) => receiptIds.indexOf(rid) !== i);
+  if (twice) blockers.push(`receipt ${twice} is listed twice`);
   const paid = new Map<string, Money>(order.map((id) => [id, 0]));
   let total = 0;
   let wholeUnitsOnly = true;

@@ -112,6 +112,15 @@ describe('backup: duplicates inside a session', () => {
     expect(previewBackup(JSON.stringify(twiceReceipt)).ok).toBe(false);
     expect((await db.sessions.toArray()).map((s) => s.members.length)).toEqual([2]);
   });
+  test('a session already holding the same receipt twice cannot be settled', () => {
+    const r = memberFromPerson(person('R')), j = memberFromPerson(person('J'));
+    const rec = newReceipt({ lines: [newLine({ amount: 10000, assignment: { allocation: { kind: 'sole', memberId: j.personId }, origin: 'manual' } })], printedTotal: 10000, payment: { kind: 'single', memberId: r.personId } });
+    const once = settleSession(newSession({ members: [r, j], receipts: [rec] }));
+    expect(once.ok).toBe(true);
+    const twice = settleSession(newSession({ members: [r, j], receipts: [rec, structuredClone(rec)] }));
+    expect(twice.ok).toBe(false);
+    expect(twice.blockers.join()).toMatch(/listed twice/);
+  });
   test('a session already holding a duplicate member cannot be settled (nothing to share or export)', () => {
     const r = memberFromPerson(person('R')), j = memberFromPerson(person('J'));
     const line = newLine({ amount: 10000, assignment: { allocation: { kind: 'equal', memberIds: [r.personId, j.personId] }, origin: 'manual' } });

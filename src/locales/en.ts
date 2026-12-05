@@ -172,6 +172,8 @@ export const en = {
   'settle.rounding': 'Rounded once to whole NT$ across the session.',
   'settle.roundingCents': 'Settled in cents because a total or payment is not a whole dollar.',
   'settle.goFix': 'Fix',
+  'settle.duplicateReceipt': 'Receipt “{title}” was saved twice, so it would be counted twice.',
+  'settle.keepOneCopy': 'Keep one copy',
   'settle.unassignedCount': '{n} unassigned',
   'settle.unknownCount': '{n} lines with unknown amounts',
   'settle.duplicateMember': 'Member “{name}” is listed twice (perhaps from an old backup). In the session details, tap ✕ next to them to remove the extra copy.',
