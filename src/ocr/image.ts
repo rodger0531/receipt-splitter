@@ -163,13 +163,24 @@ export function flatten(img: Gray): Gray {
   return { width: W, height: H, data: out };
 }
 
-/** EXIF-rotated photo → preprocessed grayscale at TARGET_WIDTH (never wider than 4× the source). */
+/** EXIF-rotated photo → preprocessed grayscale at TARGET_WIDTH (never wider than 4× the source). Filters `rgba` in place. */
 export function prepare(rgba: Rgba, ink: InkFilter = 'sat', opts: { flatten?: boolean } = {}): Gray {
+  return prepareBoth(rgba, ink, { flatten: opts.flatten, plain: false }).img;
+}
+
+/**
+ * One ink filter and greyscale pass for both images the scan uses: `img` (lighting evened out, for
+ * reading) and, when asked, `plain` (for the layout pass). Saves a full-size copy of the photo.
+ */
+export function prepareBoth(rgba: Rgba, ink: InkFilter = 'sat', opts: { flatten?: boolean; plain?: boolean } = {}): { img: Gray; plain: Gray | null } {
   inkFilter(rgba, ink);
   const gray = toGray(rgba);
   const width = Math.round(Math.min(TARGET_WIDTH, rgba.width * 4));
   const scaled = width === gray.width ? gray : resize(gray, width);
-  return sharpen(normalise((opts.flatten ?? true) ? flatten(scaled) : scaled));
+  const finish = (g: Gray) => sharpen(normalise(g));
+  const flat = opts.flatten ?? true;
+  const img = finish(flat ? flatten(scaled) : scaled);
+  return { img, plain: opts.plain ? (flat ? finish(scaled) : img) : null };
 }
 
 /**

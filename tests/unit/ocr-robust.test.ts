@@ -6,7 +6,7 @@ import { findBarcodeDigits, findPrintColumns, flatten, removeMarks, type Gray } 
 import { mergeReadings, printedTotalOf } from '../../src/ocr/merge.ts';
 import { parseBarcodeDigits, parseDate, parseImage, parseNumericLine, sectionFromHeader, splitGluedHandwriting } from '../../src/ocr/parse.ts';
 import { paddleLines, type PaddleBox } from '../../src/ocr/paddle.ts';
-import { scanPhotos, type OcrEngine } from '../../src/ocr/pipeline.ts';
+import { memoEngine, scanPhotos, type OcrEngine, type OcrMemo } from '../../src/ocr/pipeline.ts';
 import type { Footer, OcrLine } from '../../src/ocr/types.ts';
 
 const page = (w: number, h: number, fill = 255): Gray => ({ width: w, height: h, data: new Uint8ClampedArray(w * h).fill(fill) });
@@ -240,5 +240,54 @@ describe('engines that read through pen marks', () => {
       await scanPhotos(engine(through), [rgba], { localize: false, flatten: false });
     }
     expect(reads).toEqual([2, 1]);
+  });
+});
+
+describe('remembered reads across scans', () => {
+  const rgbaOf = (gray: Gray) => {
+    const data = new Uint8ClampedArray(gray.data.length * 4).fill(255);
+    for (let i = 0; i < gray.data.length; i++) data.fill(gray.data[i]!, i * 4, i * 4 + 3);
+    return { width: gray.width, height: gray.height, data };
+  };
+  const photo = () => {
+    const g = page(400, 300);
+    printRows(g, 10, 390, 10, 6);
+    return rgbaOf(g);
+  };
+  test('a second scan of the same photo reads nothing again; photos are decoded when reached', async () => {
+    let reads = 0;
+    const engine: OcrEngine = { readsThroughMarks: true, lines: async () => (reads++, []), text: async () => (reads++, '') };
+    const memo: OcrMemo = new Map();
+    const decoded: number[] = [];
+    const load = (i: number) => async () => (decoded.push(i), photo());
+    await scanPhotos(memoEngine(engine, memo), [load(0)]);
+    const first = reads;
+    expect(first).toBeGreaterThan(0);
+    await scanPhotos(memoEngine(engine, memo), [load(0), load(1)]);
+    expect(reads).toBe(first); // photo 1 is the same picture: nothing new to read
+    expect(decoded).toEqual([0, 0, 1]);
+  });
+  test('failed reads, and reads during which the engine fell back, are not remembered', async () => {
+    let n = 0, through = true;
+    const engine: OcrEngine = {
+      get readsThroughMarks() { return through; },
+      lines: async () => {
+        n++;
+        if (n === 1) throw new Error('worker crashed');
+        through = n === 2 ? false : through; // the second read falls back mid-way
+        return [];
+      },
+      text: async () => '',
+    };
+    const memo: OcrMemo = new Map();
+    const m = memoEngine(engine, memo);
+    const img = page(10, 10);
+    await expect(m.lines(img, 'block')).rejects.toThrow('crashed');
+    await m.lines(img, 'block');
+    await new Promise((r) => setTimeout(r));
+    await m.lines(img, 'block');
+    expect(n).toBe(3);
+    await m.lines(img, 'block');
+    expect(n).toBe(3);
   });
 });

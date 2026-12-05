@@ -7,7 +7,7 @@
 //         ─► read each region (Tesseract only: again with pen marks removed if there were any, merged) ─► parse
 //         ─► second reads (total box, barcode digits, date)
 //         ─► group regions into receipts ─► merge photos ─► reconcile
-import { binarise, crop, findBarcodeDigits, findDarkBox, findPrintColumns, LAYOUT_WIDTH, removeMarks, mean, normalise, prepare, resize, type Gray, type InkFilter, type Rgba } from './image.ts';
+import { binarise, crop, findBarcodeDigits, findDarkBox, findPrintColumns, LAYOUT_WIDTH, removeMarks, mean, normalise, prepareBoth, resize, type Gray, type InkFilter, type Rgba } from './image.ts';
 import { buildExtraction, groupSegments, mergeReadings } from './merge.ts';
 import { moneyTokens, parseBarcodeDigits, parseDate, parseImage, sectionFromHeader } from './parse.ts';
 import type { BBox, OcrLine, ParsedImage, ReceiptExtraction } from './types.ts';
@@ -21,6 +21,42 @@ export interface OcrEngine {
   text(img: Gray, whitelist: string): Promise<string>;
   /** True when 'block' reads see past handwriting by themselves: no second read with pen marks removed. */
   readonly readsThroughMarks?: boolean;
+}
+
+/** Results remembered across scans: adding a photo re-scans the others without reading them again. */
+export type OcrMemo = Map<string, Promise<unknown>>;
+
+/** FNV-1a over the pixels and size: the same crop of the same photo gives the same key. */
+function imageKey(img: Gray): string {
+  let h = 0x811c9dc5;
+  const d = img.data;
+  for (let i = 0; i < d.length; i++) h = Math.imul(h ^ d[i]!, 0x01000193);
+  return `${img.width}x${img.height}:${(h >>> 0).toString(36)}:${d.length}`;
+}
+
+/** `engine` with its reads remembered in `memo` (failed reads are forgotten, so they are retried). */
+export function memoEngine(engine: OcrEngine, memo: OcrMemo): OcrEngine {
+  const remember = <T>(key: string, read: () => Promise<T>): Promise<T> => {
+    const hit = memo.get(key) as Promise<T> | undefined;
+    if (hit) return hit;
+    const before = engine.readsThroughMarks;
+    const p = read();
+    memo.set(key, p);
+    // Forget failed reads, and reads during which the engine fell back (stored under the wrong engine).
+    p.then(
+      () => engine.readsThroughMarks !== before && memo.delete(key),
+      () => memo.delete(key),
+    );
+    return p;
+  };
+  return {
+    // The text engine may change mid-scan (fallback), and with it what a read returns: part of the key.
+    lines: (img, mode) => remember(`lines|${mode}|${engine.readsThroughMarks ? 'p' : 't'}|${imageKey(img)}`, () => engine.lines(img, mode)),
+    text: (img, whitelist) => remember(`text|${whitelist}|${imageKey(img)}`, () => engine.text(img, whitelist)),
+    get readsThroughMarks() {
+      return engine.readsThroughMarks;
+    },
+  };
 }
 
 export type Region = BBox & { anchored: boolean; headerText: string[] };
@@ -154,7 +190,10 @@ function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
-export async function scanPhotos(engine: OcrEngine, photos: Rgba[], opts: ScanOptions = {}): Promise<ScanResult> {
+/** A decoded photo, or a loader that decodes it when its turn comes (so only one full-size photo is in memory). */
+export type PhotoInput = Rgba | (() => Promise<Rgba>);
+
+export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: ScanOptions = {}): Promise<ScanResult> {
   const { signal, onProgress } = opts;
   const segments: Segment[] = [];
   const check = () => {
@@ -164,13 +203,12 @@ export async function scanPhotos(engine: OcrEngine, photos: Rgba[], opts: ScanOp
     lines: (img, mode) => abortable(engine.lines(img, mode), signal),
     text: (img, whitelist) => abortable(engine.text(img, whitelist), signal),
   };
-  for (const [photo, rgba] of photos.entries()) {
+  for (const [photo, input] of photos.entries()) {
     const progress = (stage: ScanStage) => onProgress?.({ photo, photos: photos.length, stage });
     check();
     progress('prepare');
     // The layout pass finds receipt headers better on the plain image; the text is read from the flattened one.
-    const plain = (opts.localize ?? true) ? prepare({ ...rgba, data: new Uint8ClampedArray(rgba.data) }, opts.ink ?? 'sat', { flatten: false }) : null;
-    const img = prepare(rgba, opts.ink ?? 'sat', { flatten: opts.flatten ?? true });
+    const { img, plain } = prepareBoth(typeof input === 'function' ? await input() : input, opts.ink ?? 'sat', { flatten: opts.flatten ?? true, plain: opts.localize ?? true });
 
     let regions: Region[] = [{ x0: 0, y0: 0, x1: img.width, y1: img.height, anchored: false, headerText: [] }];
     if (opts.localize ?? true) {

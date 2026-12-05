@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { formatMoney } from '../../core/money.ts';
 import { receiptStatus } from '../../core/session.ts';
 import type { Receipt } from '../../core/types.ts';
-import { scanPhotos, type ScanStage } from '../../ocr/pipeline.ts';
+import { memoEngine, scanPhotos, type OcrMemo, type ScanStage } from '../../ocr/pipeline.ts';
 import { extractionToReceipt } from '../../ocr/toReceipt.ts';
 import { createBrowserEngine, type BrowserEngine } from '../../ocr-browser/engine.ts';
 import { blobToRgba } from '../../ocr-browser/photos.ts';
@@ -42,6 +42,8 @@ export function CapturePage({ id }: { id: string }) {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [results, setResults] = useState<Receipt[] | null>(null);
   const run = useRef<{ ctrl: AbortController; engine: BrowserEngine | null } | null>(null);
+  // OCR reads of this visit: adding a photo re-scans the pending ones but only reads the new one.
+  const memo = useRef<OcrMemo>(new Map());
   const helpSeen = useLiveQuery(() => getSetting(db, 'captureHelpSeen', false), []);
   const autoScan = useAutoScan();
   // Leaving Capture stops a running scan, so it cannot save receipts or navigate afterwards.
@@ -63,9 +65,8 @@ export function CapturePage({ id }: { id: string }) {
     try {
       const engine = await createBrowserEngine(() => setProgress({ photo: 0, photos: list.length, stage: 'loading' }));
       run.current.engine = engine;
-      const rgba = [];
-      for (const p of list) rgba.push(await blobToRgba(p.blob));
-      const res = await scanPhotos(engine, rgba, { signal: ctrl.signal, onProgress: (p) => setProgress(p) });
+      // Decoded one at a time as the scan reaches them: a full-size photo is ~27 MB of pixels.
+      const res = await scanPhotos(memoEngine(engine, memo.current), list.map((p) => () => blobToRgba(p.blob)), { signal: ctrl.signal, onProgress: (p) => setProgress(p) });
       await engine.terminate();
       if (ctrl.signal.aborted) return; // left the page or cancelled: never save or redirect
       const names = await skuNameMap(db);
