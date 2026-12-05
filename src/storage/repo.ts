@@ -110,8 +110,12 @@ export async function skuNameMap(db: AppDB): Promise<Map<string, string>> {
 
 // ---- draft photos ---------------------------------------------------------
 
+// Photos picked together can share a millisecond; their order (top to bottom of a long receipt) must not
+// fall back to random ids, so every photo gets a later time than the one before.
+let lastPhotoTime = 0;
 export async function addDraftPhoto(db: AppDB, sessionId: string, blob: Blob, width: number, height: number): Promise<DraftPhoto> {
-  const photo: DraftPhoto = { id: newId(), sessionId, blob, width, height, createdAt: nowIso() };
+  lastPhotoTime = Math.max(Date.now(), lastPhotoTime + 1);
+  const photo: DraftPhoto = { id: newId(), sessionId, blob, width, height, createdAt: new Date(lastPhotoTime).toISOString() };
   await db.draftPhotos.add(photo);
   return photo;
 }

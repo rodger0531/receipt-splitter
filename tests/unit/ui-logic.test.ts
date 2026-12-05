@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import { newLine, newReceipt } from '../../src/core/factory.ts';
+import { nextReviewAction } from '../../src/core/session.ts';
+import type { ReceiptLine } from '../../src/core/types.ts';
 import { customEditorValues, describeAllocation, everyone, percentToShares, toggleMember } from '../../src/core/allocationEdit.ts';
 import { parseRoute, routePath, type Route } from '../../src/app/router.ts';
 import { translate } from '../../src/app/i18n.ts';
@@ -62,5 +65,26 @@ describe('custom split editor reopens as saved', () => {
     expect(customEditorValues({ kind: 'equal', memberIds: ['a', 'b'] }).weights).toEqual({ a: '1', b: '1' });
     expect(customEditorValues({ kind: 'shares', shares: [{ memberId: 'a', weight: 33.333333 }, { memberId: 'b', weight: 66.666667 }] }).weights).toEqual({ a: '33.3333', b: '66.6667' });
     expect(customEditorValues(null)).toEqual({ mode: 'shares', weights: {}, fixed: {}, restIds: [] });
+  });
+});
+
+describe('receipt review: one next action', () => {
+  const line = (amount: number | null, extra: Partial<ReceiptLine> = {}) => newLine({ amount, ...extra });
+  const flagged = (alternatives: number[] = []) => ({ flagged: true, issues: [], confirmed: false, alternatives });
+  test('in order: unknown amounts, lines to check, a difference (with the line that explains it), payer, done', () => {
+    const a = line(null), b = line(10000, { review: flagged() }), c = line(5000);
+    expect(nextReviewAction(newReceipt({ lines: [c, b, a] }))).toEqual({ kind: 'unknown', lineId: a.id, count: 1 });
+    expect(nextReviewAction(newReceipt({ lines: [c, b] }))).toMatchObject({ kind: 'check', lineId: b.id, count: 1 });
+    const d = line(10000, { review: { flagged: false, issues: [], confirmed: false, alternatives: [18000] } });
+    expect(nextReviewAction(newReceipt({ lines: [c, d], printedTotal: 23000 }))).toEqual({ kind: 'difference', difference: -8000, suspect: { lineId: d.id, amount: 18000 } });
+    expect(nextReviewAction(newReceipt({ lines: [c], printedTotal: 9000 }))).toEqual({ kind: 'difference', difference: -4000, suspect: null });
+    expect(nextReviewAction(newReceipt({ lines: [c], printedTotal: 5000 }))).toEqual({ kind: 'payer' });
+    expect(nextReviewAction(newReceipt({ lines: [c], printedTotal: 5000, payment: { kind: 'single', memberId: 'r' }, paymentAuto: true }))).toEqual({ kind: 'payer' });
+    expect(nextReviewAction(newReceipt({ lines: [c], printedTotal: 5000, payment: { kind: 'single', memberId: 'r' } }))).toEqual({ kind: 'done' });
+    expect(nextReviewAction(newReceipt({ lines: [c], reviewed: true }))).toBeNull();
+  });
+  test('the first line in the order shown', () => {
+    const a = line(100, { review: flagged() }), b = line(200, { review: flagged() });
+    expect(nextReviewAction(newReceipt({ lines: [a, b] }), [b.id, a.id])).toMatchObject({ lineId: b.id, count: 2 });
   });
 });

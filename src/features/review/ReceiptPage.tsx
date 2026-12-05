@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { newId, newLine } from '../../core/factory.ts';
 import { formatMoney } from '../../core/money.ts';
-import { receiptStatus } from '../../core/session.ts';
+import { nextReviewAction, receiptStatus } from '../../core/session.ts';
 import type { LineKind, Receipt, ReceiptLine } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { rememberSkuName } from '../../storage/repo.ts';
@@ -48,8 +48,86 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
     navigate({ name: 'session', id }, { replace: true });
   };
 
+  const scrollTo = (elementId: string, focus = false) =>
+    setTimeout(() => {
+      const el = document.getElementById(elementId);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (focus) el?.querySelector('input')?.focus({ preventScroll: true });
+    }, 50);
+  const goToLine = (lineId: string) => {
+    setOpen(lineId);
+    scrollTo(`line-${lineId}`);
+  };
+  const action = nextReviewAction(receipt, lines.map((l) => l.id));
+
   return (
     <Page title={receiptTitle(receipt, index, t)} back={{ name: 'session', id }}>
+      {/* One next step, with a jump to it: what holds this receipt up. */}
+      {action && (
+        <Card className={`flex flex-col gap-2 ${action.kind === 'done' ? 'bg-teal-50 ring-teal-200' : 'bg-amber-50 ring-amber-200'}`}>
+          <div className="flex items-center justify-between gap-2" role="status">
+            <span className={`text-sm font-medium ${action.kind === 'done' ? 'text-teal-900' : 'text-amber-900'}`}>
+              {action.kind === 'unknown'
+                ? t('receipt.next.unknown', { n: action.count })
+                : action.kind === 'check'
+                  ? t('receipt.next.check', { n: action.count })
+                  : action.kind === 'difference'
+                    ? t('receipt.next.difference', { amount: formatMoney(action.difference, { sign: true }) })
+                    : action.kind === 'payer'
+                      ? t('receipt.next.payer')
+                      : t('receipt.next.done')}
+            </span>
+            {action.kind === 'done' ? (
+              <Button variant="primary" className="shrink-0" onClick={() => void edit((r) => void (r.reviewed = true))}>
+                ✓ {t('receipt.markReviewed')}
+              </Button>
+            ) : (
+              <Button
+                className="shrink-0"
+                onClick={() =>
+                  action.kind === 'unknown' || action.kind === 'check'
+                    ? goToLine(action.lineId)
+                    : action.kind === 'difference'
+                      ? action.suspect
+                        ? goToLine(action.suspect.lineId)
+                        : scrollTo('printed-total', true)
+                      : scrollTo('payer')
+                }
+              >
+                {t('settle.goFix')}
+              </Button>
+            )}
+          </div>
+          {(action.kind === 'difference' || (action.kind === 'check' && action.suspect)) && (
+            <div className="flex items-center justify-between gap-2 text-sm text-amber-900">
+              {action.suspect ? (
+                <>
+                  <span>
+                    {t('receipt.next.suspect', {
+                      name: receipt.lines.find((l) => l.id === action.suspect!.lineId)?.description || '—',
+                      amount: formatMoney(action.suspect.amount),
+                    })}
+                  </span>
+                  <Button
+                    className="shrink-0"
+                    onClick={() =>
+                      void editLine(action.suspect!.lineId, (l) => {
+                        l.review.alternatives = [l.amount, ...l.review.alternatives.filter((a) => a !== action.suspect!.amount)].filter((a): a is number => a !== null);
+                        l.amount = action.suspect!.amount;
+                        l.review.confirmed = true;
+                      })
+                    }
+                  >
+                    {t('receipt.next.apply')}
+                  </Button>
+                </>
+              ) : (
+                <span>{t('receipt.next.checkTotal')}</span>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
       <Card className="flex flex-col gap-3">
         <div className="grid grid-cols-2 gap-2">
           <Field label={t('receipt.section')}>
@@ -71,6 +149,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
             )}
           </Field>
         </div>
+        <div id="printed-total">
         <Field label={t('receipt.printedTotal')}>
           {(fid) => (
             <MoneyInput
@@ -85,6 +164,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
             />
           )}
         </Field>
+        </div>
         <ReconcileBanner receipt={receipt} t={t} />
       </Card>
 
@@ -95,7 +175,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
 
       <ul className="flex flex-col gap-2">
         {lines.map((l) => (
-          <li key={l.id}>
+          <li key={l.id} id={`line-${l.id}`} className="scroll-mt-20">
             <LineRow
               line={l}
               receipt={receipt}
@@ -140,6 +220,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
         </Button>
       </Card>
 
+      <div id="payer" className="scroll-mt-20">
       <PaymentEditor
         session={session}
         receipt={receipt}
@@ -152,6 +233,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
           })
         }
       />
+      </div>
 
       {receipt.reviewed ? (
         <Button onClick={() => void edit((r) => void (r.reviewed = false))}>{t('receipt.reopen')}</Button>
@@ -276,6 +358,27 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
               ))}
             </div>
           )}
+          {/* The amount (most often what needs fixing) right under the printed line. */}
+          <div className="grid grid-cols-3 gap-2">
+            <Field label={t('line.amount')}>
+              {(fid) => (
+                <MoneyInput
+                  id={fid}
+                  value={line.amount}
+                  onCommit={(v) =>
+                    editLine((l) => {
+                      l.amount = v === null ? null : l.kind === 'item' ? v : -Math.abs(v);
+                      if (l.review.flagged) l.review.confirmed = true;
+                    })
+                  }
+                />
+              )}
+            </Field>
+            <Field label={t('line.qty')}>
+              {(fid) => <CommitInput id={fid} value={line.quantity?.toString() ?? ''} inputMode="numeric" onCommit={(v) => editLine((l) => void (l.quantity = /^\d+$/.test(v) ? Number(v) : null))} />}
+            </Field>
+            <Field label={t('line.unit')}>{(fid) => <MoneyInput id={fid} value={line.unitPrice} onCommit={(v) => editLine((l) => void (l.unitPrice = v))} />}</Field>
+          </div>
           <Field label={t('line.description')}>
             {(fid) => (
               <CommitInput
@@ -292,14 +395,8 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
               />
             )}
           </Field>
-          <div className="grid grid-cols-3 gap-2">
-            <Field label={t('line.sku')}>{(fid) => <CommitInput id={fid} value={line.sku ?? ''} inputMode="numeric" maxLength={20} onCommit={(v) => editLine((l) => void (l.sku = v.trim() || null))} />}</Field>
-            <Field label={t('line.qty')}>
-              {(fid) => <CommitInput id={fid} value={line.quantity?.toString() ?? ''} inputMode="numeric" onCommit={(v) => editLine((l) => void (l.quantity = /^\d+$/.test(v) ? Number(v) : null))} />}
-            </Field>
-            <Field label={t('line.unit')}>{(fid) => <MoneyInput id={fid} value={line.unitPrice} onCommit={(v) => editLine((l) => void (l.unitPrice = v))} />}</Field>
-          </div>
           <div className="grid grid-cols-2 gap-2">
+            <Field label={t('line.sku')}>{(fid) => <CommitInput id={fid} value={line.sku ?? ''} inputMode="numeric" maxLength={20} onCommit={(v) => editLine((l) => void (l.sku = v.trim() || null))} />}</Field>
             <Field label={t('line.kind')}>
               {(fid) => (
                 <Select
@@ -314,20 +411,6 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
                     })
                   }
                   options={(['item', 'coupon', 'void', 'discount'] as const).map((k) => ({ value: k, label: t(`line.kind.${k}`) }))}
-                />
-              )}
-            </Field>
-            <Field label={t('line.amount')}>
-              {(fid) => (
-                <MoneyInput
-                  id={fid}
-                  value={line.amount}
-                  onCommit={(v) =>
-                    editLine((l) => {
-                      l.amount = v === null ? null : l.kind === 'item' ? v : -Math.abs(v);
-                      if (l.review.flagged) l.review.confirmed = true;
-                    })
-                  }
                 />
               )}
             </Field>

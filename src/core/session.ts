@@ -75,6 +75,39 @@ export function receiptStatus(r: Receipt): ReceiptStatus {
   };
 }
 
+/** The one thing to do next on a receipt, in order of what blocks it most. Null once reviewed. */
+export type ReviewAction =
+  | { kind: 'unknown'; lineId: string; count: number }
+  | { kind: 'check'; lineId: string; count: number; suspect: { lineId: string; amount: number } | null }
+  /** `suspect`: a line whose alternative reading closes the difference exactly. */
+  | { kind: 'difference'; difference: number; suspect: { lineId: string; amount: number } | null }
+  | { kind: 'payer' }
+  | { kind: 'done' };
+
+export function nextReviewAction(r: Receipt, lineOrder: readonly string[] = r.lines.map((l) => l.id)): ReviewAction | null {
+  if (r.reviewed) return null;
+  const st = receiptStatus(r);
+  const first = (ids: string[]) => lineOrder.find((id) => ids.includes(id)) ?? ids[0]!;
+  if (st.unknownLines.length) return { kind: 'unknown', lineId: first(st.unknownLines), count: st.unknownLines.length };
+  // A line whose other reading closes the difference exactly (unconfirmed lines first).
+  let suspect: { lineId: string; amount: number } | null = null;
+  if (st.state === 'mismatch' && st.difference !== null) {
+    const fix = -st.difference;
+    const candidates = [...r.lines].sort((a, b) => Number(st.unconfirmedLines.includes(b.id)) - Number(st.unconfirmedLines.includes(a.id)));
+    for (const l of candidates) {
+      const amount = l.amount === null ? undefined : l.review.alternatives.find((alt) => alt - l.amount! === fix);
+      if (amount !== undefined) {
+        suspect = { lineId: l.id, amount };
+        break;
+      }
+    }
+  }
+  if (st.unconfirmedLines.length) return { kind: 'check', lineId: suspect?.lineId ?? first(st.unconfirmedLines), count: st.unconfirmedLines.length, suspect };
+  if (st.state === 'mismatch' && st.difference !== null) return { kind: 'difference', difference: st.difference, suspect };
+  if (!r.payment || r.paymentAuto) return { kind: 'payer' };
+  return { kind: 'done' };
+}
+
 export type Owed = {
   total: Map<string, Frac>; // exact, per member, whole session
   perReceipt: Map<string, Map<string, Frac>>;
