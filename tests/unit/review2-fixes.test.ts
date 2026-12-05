@@ -81,7 +81,7 @@ describe('scanning (findings 7, 8)', () => {
 
   const entry = (id: string, kind: Entry['kind'], sku: string, amount: number, relatedSku: string | null = null): Entry => ({
     id, kind, description: id, sku, quantity: 1, unitPrice: Math.abs(amount), amount, altAmounts: [], taxable: true, relatedSku, relatedEntryId: null,
-    sourceImageIndex: 0, bbox: null, confidence: 90, issues: [], needsReview: false, rawLines: [],
+    sourceImageIndex: 0, bbox: null, confidence: 90, descriptionConfidence: 90, issues: [], needsReview: false, rawLines: [],
   });
   test('a coupon whose SKU approximately matches two items is flagged', () => {
     const out = linkCredits([entry('a', 'item', '1990040', 599), entry('b', 'item', '1990041', 599), entry('c', 'coupon', '165112', -120, '1990042')]);

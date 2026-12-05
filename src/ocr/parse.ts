@@ -13,8 +13,8 @@
 
 import type { BBox, Entry, EntryKind, Footer, Issue, OcrLine, ParsedImage } from './types.ts';
 
-const HEADER_RE = /COSTCO|WHOLESALE|會員|店\s*#|^\s*SALE\s*$|[市縣]\s*\S{1,4}[區鄉鎮市]\s*\d{3}|[路街].{0,12}號|F[O0]{2}D\s*C[O0]URT|PHARMAC/i;
-const FOOD_COURT_RE = /F[O0]{2,3}D\s*C[O0]U?R/i;
+const HEADER_RE = /COSTCO|WHOLESALE|會員|店\s*#|^\s*SALE\s*$|[市縣]\s*\S{1,4}[區鄉鎮市]\s*\d{3}|[路街].{0,12}號|F[O0]{2,3}D[\W_]*C[O0]U?RT|PHARMAC/i;
+const FOOD_COURT_RE = /F[O0]{2,3}D[\W_]*C[O0]U?R/i; // "FOOD _COURT", "F00D COUR"
 const PHARMACY_RE = /PHARMAC|藥局/i;
 const FOOTER_START_RE = /含稅|總金|金額|總額|\(T=|\(T\s*\S?\s*[含合食]|TOTAL/i;
 const TOTAL_RE = /總金|金額|總額|TOTAL/i;
@@ -149,6 +149,9 @@ export function parseNumericLine(text: string): NumericLine | null {
     rest = rest.slice(qm[0].length);
   }
 
+  // Handwriting glued to a price ("279R+C279", "50R+C50T", "435R+C+"): split letters from digits.
+  // A "T" right after the amount is the tax flag and stays attached.
+  rest = rest.replace(/(\d)(?=[A-SU-Za-z+]|T[A-Za-z0-9+])/g, '$1 ').replace(/([A-Za-z+])(?=\d)/g, '$1 ');
   let nums = moneyTokens(rest);
   if (nums.length === 0) return null;
   if (sku.length === 3 && !quantityPrinted) return null; // 3-digit SKUs (coupons) only with an explicit "1x"
@@ -229,8 +232,9 @@ function relatedSkuFrom(description: string): string | null {
 }
 
 /**
- * The digits printed under the receipt barcode: YYYYMMDD hhmm ss <total, 9 digits> <6 digits>,
- * e.g. "20260907212132000003971008735". A plain-print source for the date and total.
+ * The digits printed under the receipt barcode, 30 of them:
+ * YYYYMMDD hhmmss <total, 10 digits> <register, 3> <transaction, 3>,
+ * e.g. "202609072121320000003971008735". A plain-print source for the date and total.
  */
 export function parseBarcodeDigits(text: string): { date: string; total: number | null } | null {
   const digits = normalizeText(text)
@@ -238,9 +242,11 @@ export function parseBarcodeDigits(text: string): { date: string; total: number 
     .replace(/\D/g, '');
   if (digits.length < 24 || digits.length > 32) return null;
   const date = parseDate(`${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`);
-  if (!date || +digits.slice(8, 10) > 23 || +digits.slice(10, 12) > 59) return null;
-  // The total is only trusted when the digit count is exact (no dropped or extra digit).
-  const total = digits.length === 29 ? Number(digits.slice(14, 23)) : null;
+  if (!date || +digits.slice(8, 10) > 23 || +digits.slice(10, 12) > 59 || +digits.slice(12, 14) > 59) return null;
+  // The total is only trusted when the digit count is exact (no dropped or extra digit) and
+  // the zero-padded total field starts with zeros.
+  const field = digits.slice(14, 24);
+  const total = digits.length === 30 && /^000/.test(field) ? Number(field) : null;
   return { date, total };
 }
 
@@ -370,6 +376,8 @@ export function parseImage(lines: OcrLine[], imageIndex: number): ParsedImage {
     }
     if (unitPrice === null) {
       issues.push('unit_price_missing');
+      // "133616 2x 50": with a printed quantity above 1, the one number read may be the unit price.
+      if (num.quantityPrinted && quantity !== null && quantity > 1 && amount !== null) altAmounts.push(amount * quantity);
     } else if (amount !== null && quantity !== null && unitPrice * quantity !== amount) {
       const q = amount / unitPrice;
       if (Number.isInteger(q) && q >= 1 && q <= 99) {
@@ -431,6 +439,7 @@ export function parseImage(lines: OcrLine[], imageIndex: number): ParsedImage {
       sourceImageIndex: line.imageIndex,
       bbox: unionBBox(descLine?.bbox ?? null, line.bbox),
       confidence: Math.round(confidence),
+      descriptionConfidence: Math.round(descLine?.confidence ?? 0),
       issues,
       needsReview,
       rawLines: [descLine?.text ?? '', line.text].filter(Boolean).map(maskLongDigits),

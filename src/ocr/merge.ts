@@ -169,15 +169,23 @@ export function printedTotalOf(footer: Footer | undefined, computed: number | nu
     readings.push({ source: 'printed_total', value: footer.printedTotal, rank: 4 });
   }
   for (const v of footer.unlabeledAmounts) readings.push({ source: 'unlabeled', value: v, rank: 5 });
+  // The left edge of the black total box is often read as a leading "1" ("14941" for 4,941).
+  const known = new Set([computed, ...readings.filter((r) => r.source !== 'printed_total').map((r) => r.value)].filter((v): v is number => v !== null));
+  for (const r of readings) {
+    const rest = String(r.value).slice(1);
+    if (r.source === 'printed_total' && String(r.value).startsWith('1') && rest && known.has(Number(rest)) && !known.has(r.value)) r.value = Number(rest);
+  }
+  // Single digits are fragments (a cut box, a stray mark) once any longer reading exists.
+  if (readings.some((r) => r.value >= 10)) readings.splice(0, readings.length, ...readings.filter((r) => r.value >= 10));
   if (!readings.length) return { printedTotal: null, totalSource: null, agreeing: [] };
 
   const votes = new Map<number, typeof readings>();
   for (const r of readings) votes.set(r.value, [...(votes.get(r.value) ?? []), r]);
-  // Most votes; then the reading that equals the sum of the lines (independent evidence); then rank.
+  // A reading equal to the sum of the lines first (two independent sources agree); then most votes; then rank.
   const best = [...votes.entries()].sort(
     (a, b) =>
-      b[1].length - a[1].length ||
       Number(b[0] === computed) - Number(a[0] === computed) ||
+      b[1].length - a[1].length ||
       Math.min(...a[1].map((r) => r.rank)) - Math.min(...b[1].map((r) => r.rank)),
   )[0]!;
   const [value, group] = best;
@@ -359,5 +367,83 @@ export function buildExtraction(images: ParsedImage[]): ReceiptExtraction {
     reconciliation: rec,
     checks,
     warnings,
+  };
+}
+
+/** Score of an entry reading: lower is better (fewest issues, a description, higher confidence). A single number read is weaker than two that disagree. */
+const readingScore = (e: Entry) =>
+  e.issues.reduce((s, i) => s + (i === 'quantity_inferred' ? 0 : i === 'unit_price_missing' ? 15 : 10), 0) + (e.description ? 0 : 5) - e.confidence / 100;
+
+/** The better reading of one line; the description comes from whichever read saw it more clearly. */
+function better(a: Entry, b: Entry): Entry {
+  const win = readingScore(b) < readingScore(a) ? b : a, other = win === a ? b : a;
+  if (other.description && other.descriptionConfidence > win.descriptionConfidence + 5) {
+    return { ...win, description: other.description, descriptionConfidence: other.descriptionConfidence, rawLines: [other.rawLines[0] ?? '', ...win.rawLines.slice(1)] };
+  }
+  return win;
+}
+
+/** Two readings of the same printed line from two reads of the same image (looser than sameLine: one field may be misread). */
+function sameReading(a: Entry, b: Entry): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.sku && b.sku && a.sku === b.sku) return true;
+  const amountsAgree = a.amount !== null && (a.amount === b.amount || b.altAmounts.includes(a.amount) || a.altAmounts.includes(b.amount ?? NaN));
+  if (!amountsAgree || !a.sku || !b.sku) return false;
+  return levenshtein(a.sku, b.sku) <= 2 || (Math.min(a.sku.length, b.sku.length) >= 4 && (a.sku.includes(b.sku) || b.sku.includes(a.sku)));
+}
+
+/**
+ * Combine two reads of the same receipt image (different preprocessing). Lines are
+ * aligned by item number and amount; for each line the better reading wins (the
+ * one whose quantity × unit price confirms the amount, fewest issues). Where only
+ * one read has lines between two aligned ones, the read with more clean lines there wins.
+ */
+export function mergeReadings(a: ParsedImage, b: ParsedImage): ParsedImage {
+  const A = a.entries, B = b.entries;
+  const n = A.length, m = B.length;
+  const dp = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) dp[i]![j] = sameReading(A[i]!, B[j]!) ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+  const out: Entry[] = [];
+  let ga: Entry[] = [], gb: Entry[] = [];
+  const flushGap = () => {
+    if (ga.length === gb.length) ga.forEach((e, k) => out.push(better(e, gb[k]!)));
+    else {
+      const clean = (g: Entry[]) => g.filter((e) => !e.needsReview).length;
+      out.push(...(clean(gb) > clean(ga) ? gb : ga));
+    }
+    ga = [];
+    gb = [];
+  };
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && sameReading(A[i]!, B[j]!) && dp[i]![j] === dp[i + 1]![j + 1]! + 1) {
+      flushGap();
+      out.push(better(A[i]!, B[j]!));
+      i++;
+      j++;
+    } else if (j < m && (i >= n || dp[i]![j + 1]! >= dp[i + 1]![j]!)) gb.push(B[j++]!);
+    else ga.push(A[i++]!);
+  }
+  flushGap();
+  // Keep entry ids unique within the segment (both reads number their entries from e0).
+  const entries = out.map((e, k) => ({ ...e, id: `s${a.imageIndex}-e${k}` }));
+  const fa = a.footer, fb = b.footer;
+  const footer = { ...fa };
+  for (const key of Object.keys(fa) as (keyof typeof fa)[]) {
+    if (fa[key] === null && fb[key] !== null) (footer as Record<string, unknown>)[key] = fb[key];
+  }
+  // Footer readings are not merged value by value (that would double-count misreads as votes): a field the
+  // first read missed is taken from the second.
+  if (!fa.tenders.length) footer.tenders = fb.tenders;
+  if (fa.printedTotal === null) footer.totalSource = fb.totalSource;
+  return {
+    ...a,
+    section: a.section ?? b.section,
+    hasHeader: a.hasHeader || b.hasHeader,
+    hasFooter: a.hasFooter || b.hasFooter,
+    entries,
+    footer,
+    warnings: a.warnings.length <= b.warnings.length ? a.warnings : b.warnings,
   };
 }

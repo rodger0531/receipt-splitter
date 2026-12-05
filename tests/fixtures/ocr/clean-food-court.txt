@@ -18,6 +18,6 @@ SALE
 Please scan and pay your Parking
 Ticket at the Pay Station before
 leaving the Car Park.
-20260708205414000000297000000
+202607082054140000000297504531
 <GUI>XX00000000
 商品數總計: 3

@@ -21,16 +21,19 @@ const png = (img: Gray) => sharp(Buffer.from(img.data.buffer, img.data.byteOffse
 
 async function worker(langs: string): Promise<Worker> {
   // tesseract.js expects <langPath>/<lang>.traineddata.gz; the npm data packages nest them.
-  const w = await createWorker(langs, OEM.LSTM_ONLY, { langPath: join(root, 'bench/.tessdata'), cacheMethod: 'none', gzip: true });
+  const w = await createWorker(langs, OEM.LSTM_ONLY, { langPath: join(root, 'bench/.tessdata', VARIANT), cacheMethod: 'none', gzip: true });
   return w;
 }
 
+// TESS_VARIANT=4.0.0 compares the larger standard models against the shipped best_int ones.
+const VARIANT = process.env.TESS_VARIANT ?? '4.0.0_best_int';
+
 function ensureTessdata() {
-  const dir = join(root, 'bench/.tessdata');
+  const dir = join(root, 'bench/.tessdata', VARIANT);
   mkdirSync(dir, { recursive: true });
   for (const l of ['chi_tra', 'eng']) {
     const to = join(dir, `${l}.traineddata.gz`);
-    if (!existsSync(to)) writeFileSync(to, readFileSync(join(langPath, l, '4.0.0_best_int', `${l}.traineddata.gz`)));
+    if (!existsSync(to)) writeFileSync(to, readFileSync(join(langPath, l, VARIANT, `${l}.traineddata.gz`)));
   }
 }
 
@@ -47,7 +50,7 @@ export async function createNodeEngine(opts: { cacheDir?: string | null } = {}):
     writeFileSync(file, JSON.stringify(v));
     return v;
   };
-  const keyOf = (img: Gray, extra: string) => createHash('sha1').update(img.data).update(`${img.width}x${img.height}|${extra}|v1`).digest('hex').slice(0, 20);
+  const keyOf = (img: Gray, extra: string) => createHash('sha1').update(img.data).update(`${img.width}x${img.height}|${extra}|v1${VARIANT === '4.0.0_best_int' ? '' : `|${VARIANT}`}`).digest('hex').slice(0, 20);
   return {
     async lines(img, mode) {
       return cached(keyOf(img, mode), async () => {

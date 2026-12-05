@@ -29,6 +29,8 @@ const has = (name: string) => {
 };
 const ink = (take('--ink') ?? 'sat') as InkFilter;
 const localize = !has('--no-localize');
+const flatten = !has('--no-flatten');
+const marks = !has('--no-marks');
 const noCache = has('--no-cache');
 const verbose = has('--verbose');
 const photos = args.length ? args : Object.keys(truth);
@@ -89,7 +91,7 @@ for (const name of photos) {
   const want = truth[name];
   if (!want) throw new Error(`no truth for ${name}`);
   const t0 = performance.now();
-  const res = await scanPhotos(engine, [await loadPhoto(join(root, 'bench/samples', name))], { ink, localize });
+  const res = await scanPhotos(engine, [await loadPhoto(join(root, 'bench/samples', name))], { ink, localize, flatten, marks });
   totalMs += performance.now() - t0;
   // Pair receipts by order; report extra or missing receipts.
   want.forEach((t, k) => {
@@ -115,7 +117,7 @@ for (const name of photos) {
 const head = ['receipt', 'section', 'lines', 'amount', 'sku', 'kind', 'nameCER', 'review', 'total', 'reconcile', 'date', 'sect'];
 const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => [...(r[i] ?? '')].length)));
 const fmt = (r: string[]) => r.map((c, i) => c.padEnd(widths[i] ?? 0)).join('  ');
-console.log(`ink=${ink} localize=${localize}\n`);
+console.log(`ink=${ink} localize=${localize} flatten=${flatten} marks=${marks}\n`);
 console.log(fmt(head));
 for (const r of rows) console.log(fmt(r));
 const sum = (k: keyof Score) => all.reduce((a, s) => a + Number(s[k]), 0);

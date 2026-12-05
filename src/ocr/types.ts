@@ -46,6 +46,7 @@ export type Entry = {
   sourceImageIndex: number; // photo index
   bbox: BBox | null; // union of description + amount lines, for a crop preview
   confidence: number;
+  descriptionConfidence: number; // engine confidence of the description line alone (0 when there is none)
   issues: Issue[];
   needsReview: boolean;
   rawLines: string[];

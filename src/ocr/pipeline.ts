@@ -1,12 +1,14 @@
 // Photos → receipts, independent of the OCR engine (tesseract.js in a browser
 // worker, or in Node for the benchmark).
 //
-//   photo ─► prepare ─► find receipts (header anchors, low-res layout pass)
-//         ─► read each region ─► parse ─► second reads (total, date)
+//   photo ─► prepare (ink filter, even out lighting)
+//         ─► find receipts (header anchors in a low-res layout pass, else print columns)
+//         ─► read each region; again with pen marks removed if there were any ─► parse, merge the two reads
+//         ─► second reads (total box, barcode digits, date)
 //         ─► group regions into receipts ─► merge photos ─► reconcile
-import { binarise, crop, findDarkBox, LAYOUT_WIDTH, mean, normalise, prepare, resize, type Gray, type InkFilter, type Rgba } from './image.ts';
-import { buildExtraction, groupSegments } from './merge.ts';
-import { moneyTokens, parseDate, parseImage, sectionFromHeader } from './parse.ts';
+import { binarise, crop, findBarcodeDigits, findDarkBox, findPrintColumns, LAYOUT_WIDTH, removeMarks, mean, normalise, prepare, resize, type Gray, type InkFilter, type Rgba } from './image.ts';
+import { buildExtraction, groupSegments, mergeReadings } from './merge.ts';
+import { moneyTokens, parseBarcodeDigits, parseDate, parseImage, sectionFromHeader } from './parse.ts';
 import type { BBox, OcrLine, ParsedImage, ReceiptExtraction } from './types.ts';
 
 export type EngineLine = { text: string; confidence: number; bbox: BBox };
@@ -25,13 +27,15 @@ export type ScanStage = 'prepare' | 'layout' | 'read' | 'verify';
 export type ScanOptions = {
   ink?: InkFilter;
   localize?: boolean;
+  flatten?: boolean;
+  marks?: boolean;
   signal?: AbortSignal;
   onProgress?: (p: { photo: number; photos: number; stage: ScanStage }) => void;
 };
 
 const POSTCODE_RE = /[市縣]\s*\S{1,4}[區鄉鎮市]\s*\d{3}/; // "台北市 內湖區 114"
 const ADDRESS_RE = /[路街].{0,12}號|段\s*\d{2,4}/;
-const SECTION_RE = /F[O0]{2,3}D\s*C[O0]U?R|PHARMAC/i;
+const SECTION_RE = /F[O0]{2,3}D[\W_]*C[O0]U?R|PHARMAC/i;
 
 /** Receipt columns from layout-pass lines (coordinates in the full image). */
 export function regionsFromLayout(lines: EngineLine[], width: number, height: number): Region[] {
@@ -79,6 +83,32 @@ export function regionsFromLayout(lines: EngineLine[], width: number, height: nu
     r.headerText = lines.filter((l) => l.bbox.x0 < r.x1 && l.bbox.x1 > r.x0 && l.bbox.y0 >= r.y0 && l.bbox.y0 < r.y0 + (r.x1 - r.x0) * 1.2).map((l) => l.text.trim());
   }
   return regions;
+}
+
+/**
+ * Receipt regions: the print columns found in the image, each split further where
+ * the layout pass found stacked receipt headers. Falls back to the layout anchors
+ * alone when no column stands out.
+ */
+export function regionsFromColumns(cols: BBox[], lines: EngineLine[], width: number, height: number): Region[] {
+  if (!cols.length) return regionsFromLayout(lines, width, height);
+  const out: Region[] = [];
+  for (const c of cols) {
+    const inside = lines.filter((l) => {
+      const cx = (l.bbox.x0 + l.bbox.x1) / 2;
+      return cx >= c.x0 && cx <= c.x1;
+    });
+    const sub = regionsFromLayout(inside, width, height).filter((r) => r.anchored);
+    // Only stacked receipts split a column; side-by-side ones were already separated by the column finder.
+    const tops = sub.map((r) => r.y0).sort((a, b) => a - b).filter((y, i, a) => i === 0 || y - a[i - 1]! > (c.x1 - c.x0) * 0.5);
+    const starts = tops.length > 1 ? tops : [c.y0];
+    starts.forEach((y0, i) => {
+      const r: Region = { x0: c.x0, x1: c.x1, y0: Math.min(y0, i === 0 ? c.y0 : y0), y1: starts[i + 1] ?? c.y1, anchored: sub.length > 0, headerText: [] };
+      r.headerText = inside.filter((l) => l.bbox.y0 >= r.y0 && l.bbox.y0 < r.y0 + (r.x1 - r.x0) * 1.2).map((l) => l.text.trim());
+      out.push(r);
+    });
+  }
+  return out;
 }
 
 /** Re-read a white-on-black field (total box, date): the detected black box first, then a proportional crop. */
@@ -135,21 +165,33 @@ export async function scanPhotos(engine: OcrEngine, photos: Rgba[], opts: ScanOp
     const progress = (stage: ScanStage) => onProgress?.({ photo, photos: photos.length, stage });
     check();
     progress('prepare');
-    const img = prepare(rgba, opts.ink ?? 'sat');
+    // The layout pass finds receipt headers better on the plain image; the text is read from the flattened one.
+    const plain = (opts.localize ?? true) ? prepare({ ...rgba, data: new Uint8ClampedArray(rgba.data) }, opts.ink ?? 'sat', { flatten: false }) : null;
+    const img = prepare(rgba, opts.ink ?? 'sat', { flatten: opts.flatten ?? true });
 
     let regions: Region[] = [{ x0: 0, y0: 0, x1: img.width, y1: img.height, anchored: false, headerText: [] }];
     if (opts.localize ?? true) {
       check();
       progress('layout');
       const k = img.width / LAYOUT_WIDTH;
-      const layout = await guarded.lines(resize(img, LAYOUT_WIDTH), 'auto');
-      regions = regionsFromLayout(offsetLines(layout, photo, 0, 0, k) as EngineLine[], img.width, img.height);
+      const layout = offsetLines(await guarded.lines(resize(plain!, LAYOUT_WIDTH), 'auto'), photo, 0, 0, k) as EngineLine[];
+      regions = regionsFromLayout(layout, img.width, img.height);
+      // No header found: take the print columns found in the image instead of the whole photo.
+      if (!regions.some((r) => r.anchored)) regions = regionsFromColumns(findPrintColumns(img), layout, img.width, img.height);
     }
     for (const region of regions) {
       check();
       progress('read');
-      const lines = offsetLines(await guarded.lines(crop(img, region), 'block'), photo, region.x0, region.y0);
-      const parsed = parseImage(lines, segments.length);
+      const part = crop(img, region);
+      // Two reads: as photographed, and with pen marks removed. Handwriting beside the
+      // prices garbles some lines in the first; the second can lose print touching a mark.
+      const read = async (gray: Gray) => {
+        const lines = offsetLines(await guarded.lines(gray, 'block'), photo, region.x0, region.y0);
+        return parseImage(lines, segments.length);
+      };
+      let parsed = await read(part);
+      const clean = (opts.marks ?? true) ? removeMarks(part) : part;
+      if (clean !== part) parsed = mergeReadings(parsed, await read(clean));
       parsed.photoIndex = photo; // also for regions where nothing was read
       parsed.section ??= sectionFromHeader(region.headerText);
       progress('verify');
@@ -157,6 +199,19 @@ export async function scanPhotos(engine: OcrEngine, photos: Rgba[], opts: ScanOp
         const t = await rereadInverted(guarded, img, parsed.footer.totalLine, 'right', '0123456789,', (s) => /\d/.test(s));
         const nums = t ? moneyTokens(t) : [];
         parsed.footer.rereadTotal = nums.length ? nums[nums.length - 1]!.value : null;
+      }
+      // The digits under the barcode (date and total in plain print), read digits-only.
+      if (!parsed.footer.barcode?.total) {
+        for (const line of findBarcodeDigits(part)) {
+          // These digits are smaller than the body text: enlarge them; greyscale reads them better than a binarised crop.
+          const digits = normalise(crop(part, line));
+          const found = parseBarcodeDigits(await guarded.text(resize(digits, digits.width * 2), '0123456789'));
+          // Only a complete read (all 30 digits, zero-padded total) is trusted, for its date too.
+          if (found?.total != null) {
+            parsed.footer.barcode = found;
+            break;
+          }
+        }
       }
       if (parsed.footer.dateLine && !parsed.footer.date) {
         const t = await rereadInverted(guarded, img, parsed.footer.dateLine, 'left', '0123456789/', (s) => parseDate(s) !== null);

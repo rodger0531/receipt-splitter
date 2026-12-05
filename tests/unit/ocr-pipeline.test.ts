@@ -14,13 +14,13 @@ const rgba = (w: number, h: number, rgb: [number, number, number]): Rgba => {
 };
 
 describe('image ops', () => {
-  test('sat ink filter whitens light coloured ink, keeps black and dark overlaps', () => {
-    const red = rgba(1, 1, [220, 40, 50]);
+  test('sat ink filter turns coloured ink into its brightest channel: paper under it light, print under it dark', () => {
+    const red = rgba(1, 1, [220, 40, 50]); // red line on paper
     inkFilter(red, 'sat');
-    expect([...red.data.slice(0, 3)]).toEqual([255, 255, 255]);
+    expect([...red.data.slice(0, 3)]).toEqual([220, 220, 220]);
     const darkRed = rgba(1, 1, [90, 20, 20]); // red line over black print
     inkFilter(darkRed, 'sat');
-    expect([...darkRed.data.slice(0, 3)]).toEqual([90, 20, 20]);
+    expect([...darkRed.data.slice(0, 3)]).toEqual([90, 90, 90]);
     const black = rgba(1, 1, [20, 20, 20]);
     inkFilter(black, 'sat');
     expect(toGray(black).data[0]).toBe(20);

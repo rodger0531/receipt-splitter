@@ -1,0 +1,145 @@
+// Robustness steps added after the October photo set: lighting, pen marks,
+// receipt columns, barcode digits, combining two reads, and total voting.
+import { describe, expect, test } from 'vitest';
+import { findBarcodeDigits, findPrintColumns, flatten, removeMarks, type Gray } from '../../src/ocr/image.ts';
+import { mergeReadings, printedTotalOf } from '../../src/ocr/merge.ts';
+import { parseImage, parseNumericLine, sectionFromHeader } from '../../src/ocr/parse.ts';
+import type { Footer, OcrLine } from '../../src/ocr/types.ts';
+
+const page = (w: number, h: number, fill = 255): Gray => ({ width: w, height: h, data: new Uint8ClampedArray(w * h).fill(fill) });
+const rect = (img: Gray, x0: number, y0: number, x1: number, y1: number, v = 0) => {
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) img.data[y * img.width + x] = v;
+};
+const at = (img: Gray, x: number, y: number) => img.data[y * img.width + x]!;
+/** Rows of solid 10×20 "glyphs" (thermal print: thick strokes, one text height). */
+const printRows = (img: Gray, x0: number, x1: number, y0: number, rows: number) => {
+  for (let r = 0; r < rows; r++) for (let x = x0; x + 10 <= x1; x += 16) rect(img, x, y0 + r * 40, x + 10, y0 + r * 40 + 20);
+};
+const toLines = (text: string): OcrLine[] => text.split('\n').map((t) => ({ text: t, confidence: 90, bbox: null, imageIndex: 0 }));
+
+describe('flatten', () => {
+  test('a shadow over half the paper becomes paper white; print stays dark', () => {
+    const img = page(240, 240, 230);
+    rect(img, 120, 0, 240, 240, 120); // shadowed half
+    rect(img, 40, 100, 50, 120, 20); // print in the light
+    rect(img, 180, 100, 190, 120, 10); // print in the shadow
+    const out = flatten(img);
+    expect(at(out, 20, 20)).toBeGreaterThan(240);
+    expect(at(out, 220, 20)).toBeGreaterThan(240);
+    expect(at(out, 45, 110)).toBeLessThan(60);
+    expect(at(out, 185, 110)).toBeLessThan(60);
+  });
+});
+
+describe('removeMarks', () => {
+  test('tall handwriting and thin strokes go; print and small dots stay', () => {
+    const img = page(400, 300);
+    printRows(img, 10, 390, 10, 6);
+    rect(img, 200, 230, 204, 290); // a tall pen stroke (initial "J")
+    for (let i = 0; i < 40; i++) rect(img, 300 + i, 240 + (i >> 1), 302 + i, 242 + (i >> 1)); // a thin diagonal tick
+    rect(img, 50, 250, 53, 253); // a dot (comma, period)
+    const out = removeMarks(img);
+    expect(at(out, 202, 280)).toBe(255);
+    expect(at(out, 320, 251)).toBe(255);
+    expect(at(out, 51, 251)).toBe(0);
+    expect(at(out, 15, 15)).toBe(0);
+  });
+  test('large printed text in a row is kept', () => {
+    const img = page(400, 300);
+    printRows(img, 10, 390, 10, 4);
+    for (let x = 10; x < 300; x += 50) rect(img, x, 200, x + 30, 260); // a row of big glyphs (商品數總計: 3)
+    expect(at(removeMarks(img), 20, 230)).toBe(0);
+  });
+  test('nothing to remove returns the same image', () => {
+    const img = page(400, 300);
+    printRows(img, 10, 390, 10, 6);
+    expect(removeMarks(img)).toBe(img);
+  });
+});
+
+describe('findPrintColumns', () => {
+  test('two receipts side by side on a darker table', () => {
+    const img = page(1200, 800, 90);
+    rect(img, 100, 50, 500, 750, 240);
+    rect(img, 650, 100, 1100, 780, 240);
+    printRows(img, 140, 460, 80, 16);
+    printRows(img, 690, 1060, 130, 16);
+    const cols = findPrintColumns(img);
+    expect(cols).toHaveLength(2);
+    expect(cols[0]!.x0).toBeLessThanOrEqual(140);
+    expect(cols[0]!.x1).toBeGreaterThanOrEqual(455);
+    expect(cols[1]!.x0).toBeLessThanOrEqual(690);
+    expect(cols[1]!.x1).toBeGreaterThan(1050);
+  });
+});
+
+describe('findBarcodeDigits', () => {
+  test('the digit line under a barcode', () => {
+    const img = page(600, 400);
+    printRows(img, 20, 580, 10, 5);
+    for (let x = 100; x < 500; x += 9) rect(img, x, 230, x + 3 + (x % 2), 320); // bars
+    for (let x = 100; x < 500; x += 16) rect(img, x, 326, x + 10, 344); // digits
+    const [line] = findBarcodeDigits(img);
+    expect(line).toBeDefined();
+    expect(line!.y0).toBeGreaterThan(315);
+    expect(line!.y1).toBeLessThan(360);
+    expect(line!.x0).toBeLessThan(100);
+    expect(line!.x1).toBeGreaterThan(490);
+  });
+});
+
+describe('mergeReadings', () => {
+  const read = (text: string) => parseImage(toLines(text), 0);
+  test('each line takes the reading whose numbers agree; a line only one read found is kept', () => {
+    const a = read(['台灣松阪豬肉', '47530 1x 1,211 R 21', 'DON SIMON柳橙汁', '157405 1x 447 447 T'].join('\n'));
+    const b = read(['台灣松阪豬肉', '47530 1x 1,211 1,211', 'DON SIMON柳橙汁', '157405 1x 447 447 T', '有機杏鮑菇', '98772 1x 155 155'].join('\n'));
+    const m = mergeReadings(a, b);
+    expect(m.entries.map((e) => [e.sku, e.amount])).toEqual([['47530', 1211], ['157405', 447], ['98772', 155]]);
+    expect(new Set(m.entries.map((e) => e.id)).size).toBe(3);
+  });
+  test('a misread item number still aligns by amount; no duplicate line', () => {
+    const a = read(['亞細亞智利藍莓', '2446 1x 179 179'].join('\n'));
+    const b = read(['亞細亞智利藍莓', '162446 1x 179 179'].join('\n'));
+    expect(mergeReadings(a, b).entries).toHaveLength(1);
+  });
+  test('the description comes from the clearer read', () => {
+    const a = parseImage([{ text: '有機杏飽菇', confidence: 40, bbox: null, imageIndex: 0 }, { text: '98772 1x 155 155', confidence: 90, bbox: null, imageIndex: 0 }], 0);
+    const b = parseImage([{ text: '有機杏鮑菇', confidence: 85, bbox: null, imageIndex: 0 }, { text: '98772 1x 155 R 15', confidence: 60, bbox: null, imageIndex: 0 }], 0);
+    const [e] = mergeReadings(a, b).entries;
+    expect(e).toMatchObject({ amount: 155, description: '有機杏鮑菇' });
+  });
+});
+
+describe('total voting with the line sum', () => {
+  const footer = (over: Partial<Footer>): Footer => ({
+    printedTotal: null, totalSource: null, rereadTotal: null, tenders: [], change: null, date: null, totalLine: null,
+    dateLine: null, couponCount: null, itemCount: null, barcode: null, unlabeledAmounts: [], ...over,
+  });
+  test('the box edge read as a leading 1 is dropped when the rest matches', () => {
+    expect(printedTotalOf(footer({ rereadTotal: 14941, tenders: [{ label: '聯名卡', amount: 5749 }] }), 4941).printedTotal).toBe(4941);
+  });
+  test('single-digit fragments do not outvote a full reading', () => {
+    expect(printedTotalOf(footer({ printedTotal: 4, unlabeledAmounts: [4, 68062], rereadTotal: 4941 }), 4941).printedTotal).toBe(4941);
+  });
+});
+
+describe('parser details', () => {
+  test('"FOOD _COURT" is a food court header', () => {
+    expect(sectionFromHeader(['FOOD _COURT'])).toBe('food_court');
+  });
+  test('with quantity 2 and one number, quantity × number is offered', () => {
+    const [e] = parseImage(toLines('豬肉熱狗&汽水\n133616 2x 50 Re'), 0).entries;
+    expect(e).toMatchObject({ amount: 50, altAmounts: [100] });
+  });
+});
+
+describe('handwriting glued to prices', () => {
+  test.each([
+    ['41033 1x 279R+C279', 279, 279, false],
+    ['133616 1x 50R+C50T', 50, 50, true],
+    ['151185 1x 435R+C+ 435 T', 435, 435, true],
+    ['333010 1x 79R+J+', null, 79, false],
+  ])('%s', (line, unit, amount, taxable) => {
+    expect(parseNumericLine(line)).toMatchObject({ unitPrice: unit, amount, taxable });
+  });
+});

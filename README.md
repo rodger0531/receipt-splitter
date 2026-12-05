@@ -14,7 +14,9 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
   - Use the camera or the gallery; several photos per session.
   - A single photo may hold several receipts side by side.
   - A long receipt can be split over overlapping photos.
-  - The clerk's red line is filtered out.
+  - The clerk's red line is filtered out, and shadows and folds are evened out.
+  - Handwritten initials and ticks beside the prices are removed for a second read; each line keeps whichever read's numbers agree.
+  - The digits under the barcode give a second, plain-print reading of the date and total.
   - Photos are re-encoded on the device, which drops EXIF/GPS metadata.
 - **Review:**
   - Lines show the slice of the photo they were read from.

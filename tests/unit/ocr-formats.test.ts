@@ -78,8 +78,10 @@ describe('field parsers', () => {
     expect(parseDate('15/09/2026')).toBeNull(); // month 15
   });
   test('barcode digits: date, and total only when the digit count is exact', () => {
-    expect(parseBarcodeDigits('20260907212132000003971008735')).toEqual({ date: '2026-09-07', total: 3971 });
-    expect(parseBarcodeDigits('20260907200216000OOOO416502869')).toEqual({ date: '2026-09-07', total: null }); // 30 digits
+    expect(parseBarcodeDigits('202609072121320000003971008735')).toEqual({ date: '2026-09-07', total: 3971 });
+    expect(parseBarcodeDigits('20260907200216000OOOO416502869')).toEqual({ date: '2026-09-07', total: 416 }); // O read for 0
+    expect(parseBarcodeDigits('20260907212132000003971008735')).toEqual({ date: '2026-09-07', total: null }); // a digit lost
+    expect(parseBarcodeDigits('202609072121327000003971008735')).toEqual({ date: '2026-09-07', total: null }); // total field not zero-padded
     expect(parseBarcodeDigits('12345')).toBeNull();
   });
   test('coupon marker vs coupon description', () => {
