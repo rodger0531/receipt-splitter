@@ -79,6 +79,13 @@ export const sessionSchema = z.object({
   members: z.array(z.object({ personId: id, name: z.string(), initials: z.string(), color: z.string() })),
   defaultMemberId: id.nullable(),
   receipts: z.array(receiptSchema),
+}).superRefine((s, ctx) => {
+  // A member listed twice would be charged twice (and someone else skipped); a receipt twice, counted twice.
+  const dup = (ids: string[]) => ids.find((x, i) => ids.indexOf(x) !== i);
+  const member = dup(s.members.map((m) => m.personId));
+  if (member) ctx.addIssue({ code: 'custom', path: ['members'], message: `duplicate member ${member}` });
+  const receipt = dup(s.receipts.map((r) => r.id));
+  if (receipt) ctx.addIssue({ code: 'custom', path: ['receipts'], message: `duplicate receipt ${receipt}` });
 });
 
 export const skuNameSchema = z.object({ sku: z.string().min(1).max(20), name: z.string().min(1).max(200), updatedAt: z.string() });

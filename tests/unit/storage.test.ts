@@ -95,6 +95,33 @@ describe('backup', () => {
   });
 });
 
+describe('backup: duplicates inside a session', () => {
+  test('a session listing a member twice, or a receipt twice, is rejected and changes nothing', async () => {
+    const r = await savePerson(db, person('R'));
+    const j = await savePerson(db, person('J'));
+    await saveSession(db, newSession({ name: 'A', members: [memberFromPerson(r), memberFromPerson(j)] }));
+    const backup = await exportBackup(db);
+    const twiceMember = structuredClone(backup);
+    twiceMember.sessions[0]!.members.push(structuredClone(twiceMember.sessions[0]!.members[0]!));
+    const preview = previewBackup(JSON.stringify(twiceMember));
+    expect(preview.ok).toBe(false);
+    expect(!preview.ok && preview.errors.join()).toMatch(/duplicate member/);
+    const twiceReceipt = structuredClone(backup);
+    const rec = newReceipt({ lines: [newLine({ amount: 100 })] });
+    twiceReceipt.sessions[0]!.receipts.push(rec, structuredClone(rec));
+    expect(previewBackup(JSON.stringify(twiceReceipt)).ok).toBe(false);
+    expect((await db.sessions.toArray()).map((s) => s.members.length)).toEqual([2]);
+  });
+  test('a session already holding a duplicate member cannot be settled (nothing to share or export)', () => {
+    const r = memberFromPerson(person('R')), j = memberFromPerson(person('J'));
+    const line = newLine({ amount: 10000, assignment: { allocation: { kind: 'equal', memberIds: [r.personId, j.personId] }, origin: 'manual' } });
+    const s = newSession({ members: [r, j, { ...r }], receipts: [newReceipt({ lines: [line], printedTotal: 10000, payment: { kind: 'single', memberId: r.personId } })] });
+    const st = settleSession(s);
+    expect(st.ok).toBe(false);
+    expect(st.blockers.join()).toMatch(/listed twice/);
+  });
+});
+
 describe('export', () => {
   test('CSV escapes formula-leading cells', () => {
     expect(csvCell('=SUM(A1)')).toBe("'=SUM(A1)");

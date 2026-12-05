@@ -16,11 +16,13 @@ export function SettlePage({ id }: { id: string }) {
   if (!session) return null;
   const st = settleSession(session);
   const invariantErrors = checkSettlement(st);
+  // Only a settlement that passed its own balance check may be shared or exported.
+  const ok = st.ok && invariantErrors.length === 0;
   const name = (pid: string) => displayName(session, pid);
   const receiptOf = (chargeableId: string) => session.receipts.find((r) => r.lines.some((l) => l.id === chargeableId) || r.adjustments.some((a) => a.id === chargeableId));
   const label: SummaryLabel = (key, vars) =>
     key === 'section' ? `${vars?.n} ${t(`section.${vars?.section as 'main'}`)}` : t(`summary.${key}`, vars);
-  const summary = st.ok ? settlementText(session, st, label) : '';
+  const summary = ok ? settlementText(session, st, label) : '';
   const file = `${session.name || 'session'}-${session.date ?? ''}`.replace(/[^\p{L}\p{N}-]+/gu, '_');
 
   const canShare = typeof navigator.share === 'function';
@@ -98,11 +100,25 @@ export function SettlePage({ id }: { id: string }) {
               .map((b) => (
                 <li key={b}>{b}</li>
               ))}
+            {session.members
+              .filter((m, i) => session.members.findIndex((x) => x.personId === m.personId) !== i)
+              .map((m, i) => (
+                <li key={`dup-${m.personId}-${i}`}>{t('settle.duplicateMember', { name: m.name })}</li>
+              ))}
           </ul>
         </Card>
       )}
 
-      {st.ok && (
+      {st.ok && !ok && (
+        <Card className="bg-red-50 ring-red-200">
+          <div role="alert">
+            <h2 className="mb-1 font-semibold text-red-900">{t('settle.checkFailed')}</h2>
+            <p className="text-sm text-red-800">{invariantErrors.join('; ')}</p>
+          </div>
+        </Card>
+      )}
+
+      {ok && (
         <>
           <Card>
             <div className="mb-2 flex items-baseline justify-between">
@@ -152,7 +168,6 @@ export function SettlePage({ id }: { id: string }) {
                 </li>
               ))}
             </ul>
-            {invariantErrors.length > 0 && <p className="mt-2 text-sm text-red-700">{invariantErrors.join('; ')}</p>}
           </Card>
 
           <Card>

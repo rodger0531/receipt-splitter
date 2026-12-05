@@ -172,6 +172,8 @@ export const en = {
   'settle.rounding': 'Rounded once to whole NT$ across the session.',
   'settle.roundingCents': 'Settled in cents because a total or payment is not a whole dollar.',
   'settle.goFix': 'Fix',
+  'settle.duplicateMember': 'Member “{name}” is listed twice (perhaps from an old backup). Remove them in the session details and add them again.',
+  'settle.checkFailed': 'The settlement failed its balance check, so it cannot be shared or exported. Check the members and receipts (for example a duplicate member from a restored backup).',
 
   'summary.total': 'Total',
   'summary.receipts': '{n} receipts',

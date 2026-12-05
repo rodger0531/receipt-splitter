@@ -173,6 +173,8 @@ export const zhTW: Record<MessageKey, string> = {
   'settle.rounding': '整筆分帳只在最後一次四捨五入到整數元。',
   'settle.roundingCents': '有總額或付款不是整數元，因此以分為單位結算。',
   'settle.goFix': '前往',
+  'settle.duplicateMember': '成員「{name}」重複出現（可能來自舊的備份）。請在分帳資訊中移除後再加入一次。',
+  'settle.checkFailed': '結算檢查未通過，無法分享或匯出。請檢查成員與收據（例如從備份還原的重複成員）。',
 
   'summary.total': '總計',
   'summary.receipts': '{n} 張收據',

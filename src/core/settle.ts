@@ -73,6 +73,9 @@ export function settleSession(session: Session): Settlement {
   const order = session.members.map((m) => m.personId);
   const owedDetail = computeOwed(session);
   const blockers = owedDetail.problems.map((p) => `${p.message} (${p.chargeableId})`);
+  // A member listed twice (an old or hand-edited backup) would be charged twice and shown twice.
+  const duplicate = order.find((pid, i) => order.indexOf(pid) !== i);
+  if (duplicate) blockers.push(`member ${session.members.find((m) => m.personId === duplicate)?.name ?? duplicate} is listed twice`);
   const paid = new Map<string, Money>(order.map((id) => [id, 0]));
   let total = 0;
   let wholeUnitsOnly = true;
