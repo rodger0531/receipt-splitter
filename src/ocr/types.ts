@@ -74,6 +74,8 @@ export type ParsedImage = {
   photoIndex: number; // photo this segment was read from
   section: Section | null;
   hasHeader: boolean;
+  /** A receipt of its own even without a readable header (a second print column in the photo). */
+  separate?: boolean;
   hasFooter: boolean;
   entries: Entry[];
   footer: Footer;

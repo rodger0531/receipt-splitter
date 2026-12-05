@@ -3,10 +3,10 @@
 // joining PaddleOCR segments into lines.
 import { describe, expect, test } from 'vitest';
 import { findBarcodeDigits, findPrintColumns, flatten, removeMarks, type Gray } from '../../src/ocr/image.ts';
-import { mergeReadings, printedTotalOf } from '../../src/ocr/merge.ts';
+import { groupSegments, mergeReadings, printedTotalOf } from '../../src/ocr/merge.ts';
 import { parseBarcodeDigits, parseDate, parseImage, parseNumericLine, sectionFromHeader, splitGluedHandwriting } from '../../src/ocr/parse.ts';
 import { paddleLines, type PaddleBox } from '../../src/ocr/paddle.ts';
-import { memoEngine, scanPhotos, type OcrEngine, type OcrMemo } from '../../src/ocr/pipeline.ts';
+import { memoEngine, scanPhotos, uncoveredPrint, type OcrEngine, type OcrMemo } from '../../src/ocr/pipeline.ts';
 import type { Footer, OcrLine } from '../../src/ocr/types.ts';
 
 const page = (w: number, h: number, fill = 255): Gray => ({ width: w, height: h, data: new Uint8ClampedArray(w * h).fill(fill) });
@@ -296,5 +296,27 @@ describe('remembered reads across scans', () => {
     expect(n).toBe(3);
     await m.lines(img, 'block');
     expect(n).toBe(3);
+  });
+});
+
+describe('a second receipt beside a recognised one', () => {
+  test('print outside the found regions is reported, even when both receipts form one band', () => {
+    const img = page(1200, 800, 90);
+    rect(img, 60, 50, 560, 750, 240); // receipt with a readable header
+    rect(img, 600, 60, 1120, 760, 240); // receipt right next to it, header unread
+    printRows(img, 100, 520, 80, 16);
+    printRows(img, 640, 1080, 90, 16);
+    const left = { x0: 40, x1: 580, y0: 0, y1: 800 };
+    const extra = uncoveredPrint(img, [left]);
+    expect(extra).toHaveLength(1);
+    expect(extra[0]!.x0).toBeGreaterThanOrEqual(580);
+    expect(extra[0]!.x1).toBeGreaterThan(1050);
+    expect(uncoveredPrint(img, [left, { x0: 580, x1: 1160, y0: 0, y1: 800 }])).toEqual([]);
+  });
+  test('such a region starts a receipt of its own, not a continuation of the one before', () => {
+    const a = parseImage(toLines('台灣松阪豬肉\n47530 1x 1,211 1,211'), 0);
+    const b = { ...parseImage(toLines('牛肉捲\n179556 1x 99 99'), 1), separate: true };
+    expect(groupSegments([a, b])).toHaveLength(2);
+    expect(groupSegments([a, { ...b, separate: false }])).toHaveLength(1);
   });
 });

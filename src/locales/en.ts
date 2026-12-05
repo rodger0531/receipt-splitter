@@ -235,6 +235,7 @@ export const en = {
   'capture.moveUp': 'Move up',
   'capture.moveDown': 'Move down',
   'capture.remove': 'Remove photo',
+  'capture.uncovered': 'Another receipt in the photo had no readable header. Check that it is complete, or retake the photo.',
   'capture.offlineFirst': 'The OCR engine and model download once (about 55 MB, Wi‑Fi recommended) and then work offline.',
 
   'settings.title': 'Settings',

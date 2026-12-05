@@ -41,6 +41,7 @@ export function CapturePage({ id }: { id: string }) {
   const photos = pending && (order ? [...order.map((pid) => pending.find((p) => p.id === pid)).filter((p) => !!p), ...pending.filter((p) => !order.includes(p.id))] : pending);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [results, setResults] = useState<Receipt[] | null>(null);
+  const [uncovered, setUncovered] = useState(0);
   const run = useRef<{ ctrl: AbortController; engine: BrowserEngine | null } | null>(null);
   // OCR reads of this visit: adding a photo re-scans the pending ones but only reads the new one.
   const memo = useRef<OcrMemo>(new Map());
@@ -72,8 +73,9 @@ export function CapturePage({ id }: { id: string }) {
       const names = await skuNameMap(db);
       const receipts = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
       void setSetting(db, 'captureHelpSeen', true);
-      // Clean scans (every receipt matches its printed total) go straight to assigning.
-      if (receipts.length && receipts.every((r) => receiptStatus(r).state === 'matched') && (await acceptReceipts(id, receipts))) {
+      // Clean scans (every receipt matches its printed total, nothing read without a header) go straight to assigning.
+      setUncovered(res.uncoveredColumns);
+      if (receipts.length && res.uncoveredColumns === 0 && receipts.every((r) => receiptStatus(r).state === 'matched') && (await acceptReceipts(id, receipts))) {
         if (!left.current) navigate({ name: 'assign', id }, { replace: true });
         return;
       }
@@ -212,6 +214,7 @@ export function CapturePage({ id }: { id: string }) {
           ))}
           {/* Not every total matched: often the photo missed part of a long receipt. */}
           <p className="text-sm text-amber-900">{t('capture.incomplete')}</p>
+          {uncovered > 0 && <p className="text-sm font-medium text-amber-900">{t('capture.uncovered')}</p>}
           <div className="grid grid-cols-2 gap-2">
             <PhotoPicker camera className="bg-white ring-1 ring-slate-300" onFiles={(f) => void add(f)}>
               📷 {t('capture.addMore')}

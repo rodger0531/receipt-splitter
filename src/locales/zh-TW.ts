@@ -236,6 +236,7 @@ export const zhTW: Record<MessageKey, string> = {
   'capture.moveUp': '上移',
   'capture.moveDown': '下移',
   'capture.remove': '移除照片',
+  'capture.uncovered': '照片中另一張收據的標頭無法辨識，請確認它是否完整，或重新拍攝。',
   'capture.offlineFirst': '辨識引擎與模型第一次需下載（約 55 MB，建議使用 Wi‑Fi），之後可離線使用。',
 
   'settings.title': '設定',

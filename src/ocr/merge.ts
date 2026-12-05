@@ -256,7 +256,7 @@ export function groupSegments(segments: ParsedImage[]): ParsedImage[][] {
   for (const seg of segments) {
     const current = groups[groups.length - 1];
     const closed = current?.some((s) => s.hasFooter);
-    if (!current || seg.hasHeader || closed) groups.push([seg]);
+    if (!current || seg.hasHeader || seg.separate || closed) groups.push([seg]);
     else current.push(seg);
   }
   return groups;

@@ -59,9 +59,11 @@ export function memoEngine(engine: OcrEngine, memo: OcrMemo): OcrEngine {
   };
 }
 
-export type Region = BBox & { anchored: boolean; headerText: string[] };
+/** `separate`: a print column beside an anchored receipt whose own header was not read: a receipt of its own. */
+export type Region = BBox & { anchored: boolean; headerText: string[]; separate?: boolean };
 export type Segment = { photo: number; region: Region; parsed: ParsedImage };
-export type ScanResult = { receipts: ReceiptExtraction[]; segments: Segment[] };
+/** `uncoveredColumns`: print columns read without a header of their own. Never accept such a scan unseen. */
+export type ScanResult = { receipts: ReceiptExtraction[]; segments: Segment[]; uncoveredColumns: number };
 export type ScanStage = 'prepare' | 'layout' | 'read' | 'verify';
 export type ScanOptions = {
   ink?: InkFilter;
@@ -195,6 +197,7 @@ export type PhotoInput = Rgba | (() => Promise<Rgba>);
 
 export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: ScanOptions = {}): Promise<ScanResult> {
   const { signal, onProgress } = opts;
+  let uncovered = 0;
   const segments: Segment[] = [];
   const check = () => {
     if (signal?.aborted) throw new DOMException('Scan cancelled', 'AbortError');
@@ -217,8 +220,16 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
       const k = img.width / LAYOUT_WIDTH;
       const layout = offsetLines(await guarded.lines(resize(plain!, LAYOUT_WIDTH), 'auto'), photo, 0, 0, k) as EngineLine[];
       regions = regionsFromLayout(layout, img.width, img.height);
+      const columns = findPrintColumns(img);
       // No header found: take the print columns found in the image instead of the whole photo.
-      if (!regions.some((r) => r.anchored)) regions = regionsFromColumns(findPrintColumns(img), layout, img.width, img.height);
+      if (!regions.some((r) => r.anchored)) regions = regionsFromColumns(columns, layout, img.width, img.height);
+      else {
+        // One header read, another receipt beside it unread: a column no anchored region covers is read too.
+        for (const c of uncoveredPrint(img, regions, columns)) {
+          regions.push({ ...c, anchored: false, headerText: [], separate: true });
+          uncovered++;
+        }
+      }
     }
     for (const region of regions) {
       check();
@@ -235,6 +246,10 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
       if (clean !== part) parsed = mergeReadings(parsed, await read(clean));
       parsed.photoIndex = photo; // also for regions where nothing was read
       parsed.section ??= sectionFromHeader(region.headerText);
+      if (region.separate) {
+        parsed.separate = true;
+        parsed.warnings.push('This receipt was found beside another one, but its header could not be read. Check that it is complete.');
+      }
       progress('verify');
       if (parsed.footer.totalLine) {
         const t = await rereadInverted(guarded, img, parsed.footer.totalLine, 'right', '0123456789,', (s) => /\d/.test(s));
@@ -264,5 +279,39 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
   const receipts = groupSegments(segments.map((s) => s.parsed))
     .filter((g) => g.some((s) => s.entries.length || s.hasFooter))
     .map((g) => buildExtraction(g));
-  return { receipts, segments };
+  return { receipts, segments, uncoveredColumns: uncovered };
+}
+
+/**
+ * Print beside the regions found: parts of the print columns that no region covers, at least half a
+ * receipt wide, holding print of their own (searched again within that part: two receipts lying close
+ * together can form one band). Returned in `img` coordinates.
+ */
+export function uncoveredPrint(img: Gray, regions: BBox[], columns: BBox[] = findPrintColumns(img)): BBox[] {
+  const widths = regions.map((r) => r.x1 - r.x0).sort((p, q) => p - q);
+  const receiptWidth = widths[Math.floor(widths.length / 2)] ?? img.width;
+  const out: BBox[] = [];
+  for (const c of columns) {
+    const spans = regions
+      .map((r) => [Math.max(c.x0, r.x0), Math.min(c.x1, r.x1)] as const)
+      .filter(([a, b]) => b > a)
+      .sort((p, q) => p[0] - q[0]);
+    // Gaps of the column between the regions.
+    const gaps: [number, number][] = [];
+    let at = c.x0;
+    for (const [a, b] of spans) {
+      if (a > at) gaps.push([at, a]);
+      at = Math.max(at, b);
+    }
+    if (c.x1 > at) gaps.push([at, c.x1]);
+    for (const [a, b] of gaps) {
+      if (b - a < receiptWidth * 0.5) continue;
+      const part: BBox = { x0: a, x1: b, y0: c.y0, y1: c.y1 };
+      for (const p of findPrintColumns(crop(img, part))) {
+        if (p.x1 - p.x0 < receiptWidth * 0.4) continue;
+        out.push({ x0: a + p.x0, x1: Math.min(b, a + p.x1), y0: c.y0 + p.y0, y1: Math.min(c.y1, c.y0 + p.y1) });
+      }
+    }
+  }
+  return out;
 }
