@@ -1,5 +1,6 @@
 import { displayName, settlementCsv, settlementJson, settlementText, type SummaryLabel } from '../../core/export.ts';
 import { formatMoney } from '../../core/money.ts';
+import type { Receipt } from '../../core/types.ts';
 import { toNumber } from '../../core/rational.ts';
 import { checkSettlement, settleSession } from '../../core/settle.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
@@ -9,6 +10,21 @@ import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, MemberChip, toast } from '../../components/ui.tsx';
 import { download, receiptTitle } from '../common.tsx';
+
+type Problem = { chargeableId: string; message: string };
+type ReceiptOf = (chargeableId: string) => Receipt | undefined;
+/** Problems per receipt and kind, in receipt order, with the count and the first line's description. */
+function groupProblems(problems: Problem[], receiptOf: ReceiptOf) {
+  const groups = new Map<string, { r: Receipt | undefined; message: string; n: number; description: string }>();
+  for (const p of problems) {
+    const r = receiptOf(p.chargeableId);
+    const key = `${r?.id}|${p.message}`;
+    const g = groups.get(key);
+    if (g) g.n++;
+    else groups.set(key, { r, message: p.message, n: 1, description: r?.lines.find((l) => l.id === p.chargeableId)?.description ?? '' });
+  }
+  return [...groups.values()];
+}
 
 export function SettlePage({ id }: { id: string }) {
   const t = useT();
@@ -44,17 +60,18 @@ export function SettlePage({ id }: { id: string }) {
         <Card className="bg-amber-50 ring-amber-200">
           <h2 className="mb-2 font-semibold">{t('settle.blocked')}</h2>
           <ul className="flex flex-col gap-2 text-sm">
-            {st.owedDetail.problems.map((p) => {
-              const r = receiptOf(p.chargeableId);
-              return (
-                <li key={p.chargeableId} className="flex items-center justify-between gap-2">
-                  <span>
-                    {r ? receiptTitle(r, session.receipts.indexOf(r), t) : ''}: {r?.lines.find((l) => l.id === p.chargeableId)?.description ?? ''} — {p.message === 'unassigned' ? t('assign.unassigned') : p.message === 'unknown amount' ? t('line.unknownAmount') : p.message}
-                  </span>
-                  <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate(p.message === 'unknown amount' && r ? { name: 'receipt', id, receiptId: r.id } : { name: 'assign', id })}>{t('settle.goFix')}</Button>
-                </li>
-              );
-            })}
+            {/* One row per receipt and problem ("3 items unassigned"), not one per line. */}
+            {groupProblems(st.owedDetail.problems, receiptOf).map(({ r, message, n, description }) => (
+              <li key={`${r?.id}-${message}`} className="flex items-center justify-between gap-2">
+                <span>
+                  {r ? receiptTitle(r, session.receipts.indexOf(r), t) : ''}:{' '}
+                  {message === 'unassigned' ? t('settle.unassignedCount', { n }) : message === 'unknown amount' ? (n === 1 ? `${description} — ${t('line.unknownAmount')}` : t('settle.unknownCount', { n })) : `${description} — ${message}`}
+                </span>
+                <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate(message === 'unknown amount' && r ? { name: 'receipt', id, receiptId: r.id } : { name: 'assign', id })}>
+                  {t('settle.goFix')}
+                </Button>
+              </li>
+            ))}
             {st.receiptIssues
               .filter((x) => x.kind !== 'no_payer' && x.kind !== 'payer_unconfirmed' && x.kind !== 'unknown_amounts')
               .map((x) => {
@@ -77,8 +94,10 @@ export function SettlePage({ id }: { id: string }) {
                 const r = session.receipts[i]!;
                 return (
                   <li key={`${r.id}-payer`} className="flex flex-col gap-1">
+                    {/* The chips say "choose the payer" themselves; only an unconfirmed pre-filled payer needs words. */}
                     <span>
-                      {receiptTitle(r, i, t)}: {x.kind === 'payer_unconfirmed' ? t('settle.issue.payer_unconfirmed') : t('session.payerMissing')}
+                      {receiptTitle(r, i, t)}
+                      {x.kind === 'payer_unconfirmed' ? `: ${t('settle.issue.payer_unconfirmed')}` : ''}
                     </span>
                     {/* Pick or confirm the payer right here; tapping the pre-filled chip confirms it. */}
                     <PayerChips

@@ -8,6 +8,7 @@ import { useLang, useT, type Lang } from '../../app/i18n.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, CommitInput, confirmDialog, Field, IconButton, Select, toast } from '../../components/ui.tsx';
 import { download } from '../common.tsx';
+import { cachePaddleAssets, paddleStatus } from '../../ocr-browser/warmup.ts';
 
 const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
 
@@ -18,6 +19,25 @@ export function SettingsPage() {
   const [storage, setStorage] = useState<{ used: number; quota: number; persisted: boolean } | null>(null);
   const skuNames = useLiveQuery(() => db.skuNames.orderBy('sku').toArray(), []);
   const retention = useLiveQuery(() => getSetting(db, 'photoRetentionDays', 7), []);
+
+  // PaddleOCR (the text reader) is downloaded in the background; with Data Saver on, or after a failed
+  // download, it can be fetched from here. Until then scans read with Tesseract.
+  const [ocr, setOcr] = useState<{ cached: boolean; bytes: number | null } | null>(null);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  useEffect(() => {
+    void paddleStatus().then(setOcr, () => undefined);
+  }, []);
+  const downloadOcr = async () => {
+    setOcrBusy(true);
+    try {
+      await cachePaddleAssets({ force: true });
+    } catch {
+      toast(t('settings.ocrFailed'));
+    } finally {
+      setOcrBusy(false);
+      setOcr(await paddleStatus().catch(() => null));
+    }
+  };
 
   useEffect(() => {
     void (async () => {
@@ -117,8 +137,18 @@ export function SettingsPage() {
         </Field>
         {storage && (
           <p className="text-sm text-slate-600">
-            {t('settings.storageUsage', { used: mb(storage.used), quota: mb(storage.quota) })} {t('settings.persisted', { value: storage.persisted ? t('yes') : t('no') })}
+            {t('settings.storageUsage', { used: mb(storage.used), quota: mb(storage.quota) })} {storage.persisted ? t('settings.persistedYes') : t('settings.persistedNo')}
           </p>
+        )}
+        {ocr && (
+          <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
+            <span>{ocr.cached ? t('settings.ocrReady') : t('settings.ocrMissing', { size: ocr.bytes ? mb(ocr.bytes) : '?' })}</span>
+            {!ocr.cached && (
+              <Button className="shrink-0" disabled={ocrBusy || !navigator.onLine} onClick={() => void downloadOcr()}>
+                {ocrBusy ? t('settings.ocrDownloading') : t('settings.ocrDownload')}
+              </Button>
+            )}
+          </div>
         )}
       </Card>
 
