@@ -92,6 +92,7 @@ export async function deleteSession(db: AppDB, id: string): Promise<void> {
     await db.sessions.delete(id);
     await db.draftPhotos.where('sessionId').equals(id).delete();
     await db.settings.delete(`payerForSession:${id}`);
+    await db.settings.delete(captureOrderKey(id));
   });
 }
 
@@ -115,12 +116,18 @@ export async function addDraftPhoto(db: AppDB, sessionId: string, blob: Blob, wi
   return photo;
 }
 
-/** Photos of a session not turned into a receipt yet (waiting to be scanned), oldest first. */
+/** Photos of a session not turned into a receipt yet (waiting to be scanned), in the order last arranged on Capture, then oldest first. */
 export async function unscannedPhotos(db: AppDB, sessionId: string): Promise<DraftPhoto[]> {
   const s = await db.sessions.get(sessionId);
   const used = new Set(s?.receipts.flatMap((r) => r.photos.map((p) => p.photoId)));
-  return (await db.draftPhotos.where('sessionId').equals(sessionId).sortBy('createdAt')).filter((p) => !used.has(p.id));
+  const photos = (await db.draftPhotos.where('sessionId').equals(sessionId).sortBy('createdAt')).filter((p) => !used.has(p.id));
+  const rank = new Map((await getSetting<string[]>(db, captureOrderKey(sessionId), [])).map((pid, i) => [pid, i]));
+  return photos.map((p, i) => ({ p, k: rank.get(p.id) ?? rank.size + i })).sort((a, b) => a.k - b.k).map((x) => x.p);
 }
+
+const captureOrderKey = (sessionId: string) => `captureOrder:${sessionId}`;
+/** Remember the photo order arranged on Capture (a long receipt is read top to bottom), for resuming later. */
+export const saveCaptureOrder = (db: AppDB, sessionId: string, photoIds: string[]) => setSetting(db, captureOrderKey(sessionId), photoIds);
 
 /**
  * Delete draft photos older than `days` (default 7), and photos already turned into receipts once

@@ -8,7 +8,7 @@ import { extractionToReceipt } from '../../ocr/toReceipt.ts';
 import { createBrowserEngine, type BrowserEngine } from '../../ocr-browser/engine.ts';
 import { blobToRgba } from '../../ocr-browser/photos.ts';
 import { db, type DraftPhoto } from '../../storage/db.ts';
-import { getSetting, setSetting, skuNameMap, unscannedPhotos } from '../../storage/repo.ts';
+import { getSetting, saveCaptureOrder, setSetting, skuNameMap, unscannedPhotos } from '../../storage/repo.ts';
 import { useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
@@ -32,7 +32,12 @@ const pendingPhotos = (id: string): Promise<DraftPhoto[]> => unscannedPhotos(db,
 export function CapturePage({ id }: { id: string }) {
   const t = useT();
   const session = useSession(id);
-  const [order, setOrder] = useState<string[] | null>(null);
+  // Photo order as arranged here; saved, so resuming later (session page) keeps it.
+  const [order, setLocalOrder] = useState<string[] | null>(null);
+  const setOrder = (ids: string[]) => {
+    setLocalOrder(ids);
+    void saveCaptureOrder(db, id, ids);
+  };
   const pending = useLiveQuery(() => pendingPhotos(id), [id]);
   const photos = pending && (order ? [...order.map((pid) => pending.find((p) => p.id === pid)).filter((p) => !!p), ...pending.filter((p) => !order.includes(p.id))] : pending);
   const [progress, setProgress] = useState<Progress | null>(null);

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { AppDB } from '../../src/storage/db.ts';
-import { addDraftPhoto, deleteSession, duplicateSession, purgeDraftPhotos, removePerson, RepoError, savePerson, savePreset, saveSession, unscannedPhotos } from '../../src/storage/repo.ts';
+import { addDraftPhoto, deleteSession, duplicateSession, purgeDraftPhotos, removePerson, RepoError, savePerson, savePreset, saveSession, saveCaptureOrder, unscannedPhotos } from '../../src/storage/repo.ts';
 import { exportBackup, previewBackup, restoreBackup } from '../../src/storage/backup.ts';
 import { csvCell, settlementCsv } from '../../src/core/export.ts';
 import { memberFromPerson, newLine, newReceipt, newSession } from '../../src/core/factory.ts';
@@ -57,6 +57,14 @@ describe('sessions', () => {
   });
   test('invalid sessions are rejected', async () => {
     await expect(saveSession(db, { ...newSession(), currency: 'USD' } as never)).rejects.toThrow();
+  });
+  test('unscanned photos come back in the order last arranged on Capture; new ones after', async () => {
+    const s = await saveSession(db, newSession());
+    const [a, b, c] = [await addDraftPhoto(db, s.id, new Blob(['a']), 1, 1), await addDraftPhoto(db, s.id, new Blob(['b']), 1, 1), await addDraftPhoto(db, s.id, new Blob(['c']), 1, 1)];
+    expect((await unscannedPhotos(db, s.id)).map((p) => p.id)).toEqual([a.id, b.id, c.id]);
+    await saveCaptureOrder(db, s.id, [c.id, a.id]);
+    const d = await addDraftPhoto(db, s.id, new Blob(['d']), 1, 1);
+    expect((await unscannedPhotos(db, s.id)).map((p) => p.id)).toEqual([c.id, a.id, b.id, d.id]);
   });
   test('draft photos expire after 7 days; photos used by receipts go once the session is reviewed', async () => {
     const s = await saveSession(db, newSession({ receipts: [newReceipt({ reviewed: false })] }));
