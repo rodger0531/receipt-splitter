@@ -60,13 +60,15 @@ export type SummaryLabel = (key: 'total' | 'receipts' | 'transfers' | 'nothing' 
 const plain = (minor: number) => formatMoney(minor).replace('NT$', '');
 
 /** Chat-friendly summary: transfers first, then each person's lines. */
-export function settlementText(s: Session, st: Settlement, label: SummaryLabel): string {
+/** The text to share. `transfers`: only who pays whom (for a group chat); `full` adds each person's lines. */
+export function settlementText(s: Session, st: Settlement, label: SummaryLabel, detail: 'full' | 'transfers' = 'full'): string {
   const multi = s.receipts.length > 1;
   const out = [`🧾 ${s.name || ''}${s.date ? `（${s.date}）` : ''}`.trim()];
   out.push(`${label('total')} ${formatMoney(st.total)}${multi ? ` · ${label('receipts', { n: s.receipts.length })}` : ''}`);
   out.push('', `💸 ${label('transfers')}`);
   if (st.transfers.length === 0) out.push(label('nothing'));
   for (const t of st.transfers) out.push(`${nameOf(s, t.from)} → ${nameOf(s, t.to)} ${formatMoney(t.amount)}`);
+  if (detail === 'transfers') return out.join('\n');
 
   const breakdown = memberBreakdown(s, st);
   for (const m of s.members) {

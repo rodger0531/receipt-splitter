@@ -54,6 +54,13 @@ describe('shareable summary with line details', () => {
     expect(text).toContain('・[1 賣場] WINIX 除濕機 13,899');
     expect(text).not.toContain('雪酥'); // voided pair costs nothing
   });
+  test('transfers only: the header, total and who pays whom, nothing else', () => {
+    const short = settlementText(s, st, label, 'transfers');
+    expect(text.startsWith(short)).toBe(true);
+    expect(short).toContain('💸 轉帳');
+    expect(short).not.toContain('👤');
+    expect(short.split('\n').length).toBe(4 + st.transfers.length - 1 + 1);
+  });
   test('a rounding note appears only when a person’s lines are not whole dollars', () => {
     expect(text).toContain('（明細合計 677.67，四捨五入到整數元）');
     expect(text.split('\n').filter((l) => l.includes('明細合計'))).toHaveLength(2); // J and R; H is whole

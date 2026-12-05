@@ -1,5 +1,8 @@
 import { displayName, settlementCsv, settlementJson, settlementText, type SummaryLabel } from '../../core/export.ts';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { formatMoney } from '../../core/money.ts';
+import { db } from '../../storage/db.ts';
+import { getSetting, setSetting } from '../../storage/repo.ts';
 import type { Receipt } from '../../core/types.ts';
 import { toNumber } from '../../core/rational.ts';
 import { checkSettlement, settleSession } from '../../core/settle.ts';
@@ -29,6 +32,8 @@ function groupProblems(problems: Problem[], receiptOf: ReceiptOf) {
 export function SettlePage({ id }: { id: string }) {
   const t = useT();
   const session = useSession(id);
+  // Detailed or transfers-only summary; the last choice is kept for next time.
+  const detail = useLiveQuery(() => getSetting<'full' | 'transfers'>(db, 'summaryDetail', 'full'), []) ?? 'full';
   if (!session) return null;
   const st = settleSession(session);
   const invariantErrors = checkSettlement(st);
@@ -38,7 +43,7 @@ export function SettlePage({ id }: { id: string }) {
   const receiptOf = (chargeableId: string) => session.receipts.find((r) => r.lines.some((l) => l.id === chargeableId) || r.adjustments.some((a) => a.id === chargeableId));
   const label: SummaryLabel = (key, vars) =>
     key === 'section' ? `${vars?.n} ${t(`section.${vars?.section as 'main'}`)}` : t(`summary.${key}`, vars);
-  const summary = ok ? settlementText(session, st, label) : '';
+  const summary = ok ? settlementText(session, st, label, detail) : '';
   const file = `${session.name || 'session'}-${session.date ?? ''}`.replace(/[^\p{L}\p{N}-]+/gu, '_');
 
   const canShare = typeof navigator.share === 'function';
@@ -207,7 +212,16 @@ export function SettlePage({ id }: { id: string }) {
           </Card>
 
           <Card>
-            <h2 className="mb-2 font-semibold">{t('summary.preview')}</h2>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h2 className="font-semibold">{t('summary.preview')}</h2>
+              <div className="flex gap-1" role="tablist" aria-label={t('summary.preview')}>
+                {(['transfers', 'full'] as const).map((d) => (
+                  <Button key={d} role="tab" aria-selected={detail === d} variant={detail === d ? 'primary' : 'secondary'} className="min-h-9 px-3" onClick={() => void setSetting(db, 'summaryDetail', d)}>
+                    {t(`summary.detail.${d}`)}
+                  </Button>
+                ))}
+              </div>
+            </div>
             <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-sans text-sm leading-relaxed">{summary}</pre>
           </Card>
           <details className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
