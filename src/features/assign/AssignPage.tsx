@@ -9,7 +9,7 @@ import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, Icon, MemberChip, MoneyInput, Sheet, toast } from '../../components/ui.tsx';
+import { Badge, Button, Card, Icon, MemberChip, MoneyInput, Sheet, toast, useHeight } from '../../components/ui.tsx';
 import { receiptTitle } from '../common.tsx';
 
 type Filter = 'all' | 'unassigned' | string; // or a member id
@@ -31,6 +31,7 @@ export function AssignPage({ id }: { id: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkMembers, setBulkMembers] = useState<string[]>([]);
   const [custom, setCustom] = useState<Chargeable | null>(null);
+  const [barRef, barHeight] = useHeight<HTMLDivElement>(144);
   if (!session) return null;
   const order = session.members.map((m) => m.personId);
   const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => void mutateSession(id, (s) => setAssignment(s, c, a));
@@ -117,28 +118,33 @@ export function AssignPage({ id }: { id: string }) {
 
       {!selecting && (
         <>
-          <div className="h-36" aria-hidden />
-          <div className="fixed inset-x-0 bottom-0 z-10 mx-auto flex max-w-lg flex-col gap-2 border-t border-slate-200 bg-white/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums" aria-live="polite">
+          {/* Room for the bar, whatever its height (many members, large text), so the last line can scroll above it. */}
+          <div style={{ height: barHeight }} aria-hidden />
+          <div ref={barRef} className="fixed inset-x-0 bottom-0 z-10 mx-auto flex max-w-lg flex-col gap-2 border-t border-slate-200 bg-white/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
+            {/* One line each, scrolling sideways with many members, so the bar stays short. */}
+            <div className="-mx-3 flex items-center gap-x-3 overflow-x-auto whitespace-nowrap px-3 text-sm tabular-nums" aria-live="polite">
+              {/* First, so it is never scrolled out of sight. */}
+              {openTotal !== 0 && <span className="font-medium text-amber-800">{t('assign.unassigned')} {formatMoney(openTotal)}</span>}
               {session.members.map((m) => (
                 <span key={m.personId} className="inline-flex items-center gap-1">
                   <MemberChip member={m} size="sm" active /> {formatMoney(Math.round(toNumber(owed.get(m.personId) ?? { n: 0n, d: 1n }) / 100) * 100)}
                 </span>
               ))}
-              {openTotal !== 0 && <span className="text-amber-800">{t('assign.unassigned')} {formatMoney(openTotal)}</span>}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               {open.length > 0 ? (
                 <>
-                  <span className="text-sm text-slate-600">{t('assign.restTo')}</span>
-                  {session.members.map((m) => (
-                    <MemberChip key={m.personId} member={m} onClick={() => restTo(m.personId, m.name)} />
-                  ))}
+                  <span className="shrink-0 text-sm text-slate-600">{t('assign.restTo')}</span>
+                  <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto py-0.5">
+                    {session.members.map((m) => (
+                      <MemberChip key={m.personId} member={m} onClick={() => restTo(m.personId, m.name)} />
+                    ))}
+                  </div>
                 </>
               ) : (
                 <span className="flex-1" />
               )}
-              <Button variant="primary" className="ml-auto" onClick={() => navigate({ name: 'settle', id })}>
+              <Button variant="primary" className="ml-auto shrink-0" onClick={() => navigate({ name: 'settle', id })}>
                 {t('assign.toSettle')}
               </Button>
             </div>
@@ -188,7 +194,8 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
     <Card className={`flex flex-col gap-2 border-l-4 p-3 ${unassigned ? 'border-l-amber-400' : 'border-l-transparent'} ${selected ? 'ring-2 ring-teal-600' : ''}`}>
       <div className="flex items-center gap-2">
         {selecting && <input type="checkbox" className="h-6 w-6" checked={selected} onChange={onSelect} aria-label={c.label} />}
-        <div className="min-w-0 flex-1 truncate">
+        {/* relative: the screen-reader-only label must not escape the clipped name and widen the page. */}
+        <div className="relative min-w-0 flex-1 truncate">
           {c.label || '—'}
           {custom && <span className="ml-2 text-xs text-teal-800">{custom}</span>}
           {voided && (

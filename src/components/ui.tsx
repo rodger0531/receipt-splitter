@@ -1,5 +1,5 @@
 // Small accessible building blocks (≥44 px touch targets).
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { parseMoney, toDecimalString } from '../core/money.ts';
 import type { Member } from '../core/types.ts';
@@ -60,6 +60,20 @@ export function IconButton({ icon, label, variant = 'ghost', small, className, .
       <Icon name={icon} size={small ? 24 : 28} />
     </button>
   );
+}
+
+/** Height of an element, kept current as it resizes (e.g. a fixed bar whose content wraps). */
+export function useHeight<E extends HTMLElement>(initial = 0): [(el: E | null) => void, number] {
+  const [height, setHeight] = useState(initial);
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: E | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    observer.current = new ResizeObserver(() => setHeight(el.getBoundingClientRect().height));
+    observer.current.observe(el);
+  }, []);
+  return [ref, height];
 }
 
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: (id: string) => ReactNode }) {
