@@ -1,5 +1,5 @@
 // Accuracy benchmark against hand-transcribed ground truth.
-//   bun bench/run.ts [--ink sat|max|none] [--no-localize] [--no-cache] [--verbose] [photo names...]
+//   bun bench/run.ts [--engine paddle|tesseract] [--ink sat|max|none] [--no-localize] [--no-flatten] [--no-marks] [--no-cache] [--verbose] [photo names...]
 // Photos live in bench/samples (gitignored); ground truth in bench/truth.ts.
 // OCR results are cached in bench/.cache (keyed by photo bytes + options) so parser
 // changes can be re-scored in seconds.
@@ -27,6 +27,7 @@ const has = (name: string) => {
   if (i >= 0) args.splice(i, 1);
   return i >= 0;
 };
+const engineName = (take('--engine') ?? 'paddle') as 'paddle' | 'tesseract';
 const ink = (take('--ink') ?? 'sat') as InkFilter;
 const localize = !has('--no-localize');
 const flatten = !has('--no-flatten');
@@ -83,7 +84,7 @@ function score(r: ReceiptExtraction | undefined, t: TruthReceipt): Score {
   return s;
 }
 
-const engine = await createNodeEngine({ cacheDir: noCache ? null : join(root, 'bench/.cache') });
+const engine = await createNodeEngine({ cacheDir: noCache ? null : join(root, 'bench/.cache'), engine: engineName });
 const rows: string[][] = [];
 const all: Score[] = [];
 let totalMs = 0;
@@ -117,7 +118,7 @@ for (const name of photos) {
 const head = ['receipt', 'section', 'lines', 'amount', 'sku', 'kind', 'nameCER', 'review', 'total', 'reconcile', 'date', 'sect'];
 const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => [...(r[i] ?? '')].length)));
 const fmt = (r: string[]) => r.map((c, i) => c.padEnd(widths[i] ?? 0)).join('  ');
-console.log(`ink=${ink} localize=${localize} flatten=${flatten} marks=${marks}\n`);
+console.log(`engine=${engineName} ink=${ink} localize=${localize} flatten=${flatten} marks=${marks}${engine.paddleMs ? ` paddle ${Math.round(engine.paddleMs)} ms` : ''}\n`);
 console.log(fmt(head));
 for (const r of rows) console.log(fmt(r));
 const sum = (k: keyof Score) => all.reduce((a, s) => a + Number(s[k]), 0);

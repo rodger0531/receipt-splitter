@@ -1,9 +1,10 @@
-// Photos → receipts, independent of the OCR engine (tesseract.js in a browser
-// worker, or in Node for the benchmark).
+// Photos → receipts, independent of the OCR engine (PaddleOCR for the receipt
+// text and tesseract.js for layout and digit lines, in browser workers or in
+// Node for the benchmark).
 //
 //   photo ─► prepare (ink filter, even out lighting)
 //         ─► find receipts (header anchors in a low-res layout pass, else print columns)
-//         ─► read each region; again with pen marks removed if there were any ─► parse, merge the two reads
+//         ─► read each region (Tesseract only: again with pen marks removed if there were any, merged) ─► parse
 //         ─► second reads (total box, barcode digits, date)
 //         ─► group regions into receipts ─► merge photos ─► reconcile
 import { binarise, crop, findBarcodeDigits, findDarkBox, findPrintColumns, LAYOUT_WIDTH, removeMarks, mean, normalise, prepare, resize, type Gray, type InkFilter, type Rgba } from './image.ts';
@@ -18,6 +19,8 @@ export interface OcrEngine {
   lines(img: Gray, mode: 'auto' | 'block'): Promise<EngineLine[]>;
   /** One line of text restricted to `whitelist`. */
   text(img: Gray, whitelist: string): Promise<string>;
+  /** True when 'block' reads see past handwriting by themselves: no second read with pen marks removed. */
+  readonly readsThroughMarks?: boolean;
 }
 
 export type Region = BBox & { anchored: boolean; headerText: string[] };
@@ -190,7 +193,7 @@ export async function scanPhotos(engine: OcrEngine, photos: Rgba[], opts: ScanOp
         return parseImage(lines, segments.length);
       };
       let parsed = await read(part);
-      const clean = (opts.marks ?? true) ? removeMarks(part) : part;
+      const clean = (opts.marks ?? true) && !engine.readsThroughMarks ? removeMarks(part) : part;
       if (clean !== part) parsed = mergeReadings(parsed, await read(clean));
       parsed.photoIndex = photo; // also for regions where nothing was read
       parsed.section ??= sectionFromHeader(region.headerText);

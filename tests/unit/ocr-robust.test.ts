@@ -1,9 +1,12 @@
 // Robustness steps added after the October photo set: lighting, pen marks,
-// receipt columns, barcode digits, combining two reads, and total voting.
+// receipt columns, barcode digits, combining two reads, total voting, and
+// joining PaddleOCR segments into lines.
 import { describe, expect, test } from 'vitest';
 import { findBarcodeDigits, findPrintColumns, flatten, removeMarks, type Gray } from '../../src/ocr/image.ts';
 import { mergeReadings, printedTotalOf } from '../../src/ocr/merge.ts';
 import { parseImage, parseNumericLine, sectionFromHeader } from '../../src/ocr/parse.ts';
+import { paddleLines, type PaddleBox } from '../../src/ocr/paddle.ts';
+import { scanPhotos, type OcrEngine } from '../../src/ocr/pipeline.ts';
 import type { Footer, OcrLine } from '../../src/ocr/types.ts';
 
 const page = (w: number, h: number, fill = 255): Gray => ({ width: w, height: h, data: new Uint8ClampedArray(w * h).fill(fill) });
@@ -141,5 +144,45 @@ describe('handwriting glued to prices', () => {
     ['333010 1x 79R+J+', null, 79, false],
   ])('%s', (line, unit, amount, taxable) => {
     expect(parseNumericLine(line)).toMatchObject({ unitPrice: unit, amount, taxable });
+  });
+});
+
+describe('PaddleOCR segments → lines', () => {
+  const box = (text: string, x0: number, y0: number, h = 20, confidence = 0.9): PaddleBox => ({ text, confidence, x0, y0, x1: x0 + text.length * 12, y1: y0 + h });
+  test('segments on one row join left to right; rows stay apart', () => {
+    const lines = paddleLines([box('179', 400, 52), box('1x', 300, 50), box('41033', 100, 48), box('柯克蘭蘋果', 100, 10), box('', 600, 50)]);
+    expect(lines.map((l) => l.text)).toEqual(['柯克蘭蘋果', '41033  1x  179']);
+    expect(lines[1]!.bbox).toMatchObject({ x0: 100, y0: 48, y1: 72 });
+    expect(lines[1]!.confidence).toBeCloseTo(90);
+  });
+  test('a tall handwritten mark between rows does not chain them', () => {
+    const lines = paddleLines([box('有機杏鮑菇', 100, 10), box('J', 500, 10, 70), box('98772  1x  155', 100, 50)]);
+    expect(lines.map((l) => l.text)).toEqual(['有機杏鮑菇', 'J', '98772  1x  155']);
+  });
+});
+
+describe('engines that read through pen marks', () => {
+  test('one read per region, even with marks on the photo', async () => {
+    const reads: number[] = [];
+    const rgba = { width: 400, height: 300, data: new Uint8ClampedArray(400 * 300 * 4).fill(255) };
+    const gray = page(400, 300);
+    printRows(gray, 10, 390, 10, 6);
+    rect(gray, 200, 230, 204, 290); // a pen stroke
+    for (let i = 0; i < gray.data.length; i++) rgba.data.fill(gray.data[i]!, i * 4, i * 4 + 3);
+    const engine = (readsThroughMarks: boolean): OcrEngine => ({
+      readsThroughMarks,
+      async lines() {
+        reads[reads.length - 1]!++;
+        return [];
+      },
+      async text() {
+        return '';
+      },
+    });
+    for (const through of [false, true]) {
+      reads.push(0);
+      await scanPhotos(engine(through), [rgba], { localize: false, flatten: false });
+    }
+    expect(reads).toEqual([2, 1]);
   });
 });

@@ -1,13 +1,18 @@
-// OcrEngine for Node/Bun (benchmark and CLI): tesseract.js + local tessdata.
+// OcrEngine for Node/Bun (benchmark and CLI), the same split as the app: PaddleOCR
+// (ONNX Runtime WASM) reads the receipt text, tesseract.js does layout and digit lines.
 // Results are cached on disk by image content so parser changes re-score fast.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import * as ort from 'onnxruntime-web';
+import { PaddleOcrService, parseRecognitionDictionary } from 'paddleocr';
 import { createWorker, OEM, PSM, type Worker } from 'tesseract.js';
 import type { Gray, Rgba } from '../src/ocr/image.ts';
+import { PADDLE_DETECTION, paddleLines, type PaddleBox } from '../src/ocr/paddle.ts';
 import type { EngineLine, OcrEngine } from '../src/ocr/pipeline.ts';
+import { ensurePaddleModels } from '../scripts/paddle-models.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const langPath = join(root, 'node_modules/@tesseract.js-data');
@@ -37,10 +42,32 @@ function ensureTessdata() {
   }
 }
 
-export async function createNodeEngine(opts: { cacheDir?: string | null } = {}): Promise<OcrEngine & { terminate(): Promise<void> }> {
+export type NodeEngine = OcrEngine & { terminate(): Promise<void>; /** Paddle inference time, uncached reads only. */ paddleMs: number };
+
+const arrayBuffer = (p: string) => {
+  const b = readFileSync(p);
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+};
+
+async function paddleService() {
+  const m = await ensurePaddleModels();
+  ort.env.wasm.wasmPaths = join(root, 'node_modules/onnxruntime-web/dist/');
+  ort.env.wasm.numThreads = Number(process.env.ORT_THREADS ?? 4);
+  return PaddleOcrService.createInstance({
+    ort: ort as never,
+    modelPreset: 'PP-OCRv6_small',
+    detection: { modelBuffer: arrayBuffer(m.det) },
+    recognition: { modelBuffer: arrayBuffer(m.rec), charactersDictionary: parseRecognitionDictionary(readFileSync(m.dict, 'utf8')) },
+  });
+}
+
+/** `engine: 'tesseract'` reads everything with Tesseract (two reads around pen marks), as before PaddleOCR. */
+export async function createNodeEngine(opts: { cacheDir?: string | null; engine?: 'paddle' | 'tesseract' } = {}): Promise<NodeEngine> {
   ensureTessdata();
+  const usePaddle = (opts.engine ?? 'paddle') === 'paddle';
   let text: Worker | null = null;
   let digits: Worker | null = null;
+  let paddle: Awaited<ReturnType<typeof paddleService>> | null = null;
   const cached = async <T>(key: string, compute: () => Promise<T>): Promise<T> => {
     if (!opts.cacheDir) return compute();
     const file = join(opts.cacheDir, `${key}.json`);
@@ -51,8 +78,20 @@ export async function createNodeEngine(opts: { cacheDir?: string | null } = {}):
     return v;
   };
   const keyOf = (img: Gray, extra: string) => createHash('sha1').update(img.data).update(`${img.width}x${img.height}|${extra}|v1${VARIANT === '4.0.0_best_int' ? '' : `|${VARIANT}`}`).digest('hex').slice(0, 20);
-  return {
+  const engine: NodeEngine = {
+    paddleMs: 0,
+    readsThroughMarks: usePaddle,
     async lines(img, mode) {
+      if (usePaddle && mode === 'block') {
+        const boxes = await cached(keyOf(img, `paddle:PP-OCRv6_small:${JSON.stringify(PADDLE_DETECTION)}`), async (): Promise<PaddleBox[]> => {
+          paddle ??= await paddleService();
+          const t0 = performance.now();
+          const res = await paddle.recognize({ width: img.width, height: img.height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.length) }, { detection: PADDLE_DETECTION });
+          engine.paddleMs += performance.now() - t0;
+          return res.map((r) => ({ text: r.text, confidence: r.confidence, x0: r.box.x, y0: r.box.y, x1: r.box.x + r.box.width, y1: r.box.y + r.box.height }));
+        });
+        return paddleLines(boxes);
+      }
       return cached(keyOf(img, mode), async () => {
         text ??= await worker('chi_tra+eng');
         await text.setParameters({ tessedit_pageseg_mode: mode === 'auto' ? PSM.AUTO : PSM.SINGLE_BLOCK, preserve_interword_spaces: '1' });
@@ -72,6 +111,8 @@ export async function createNodeEngine(opts: { cacheDir?: string | null } = {}):
     async terminate() {
       await text?.terminate();
       await digits?.terminate();
+      await paddle?.destroy();
     },
   };
+  return engine;
 }
