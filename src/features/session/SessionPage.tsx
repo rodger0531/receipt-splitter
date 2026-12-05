@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { memberFromPerson, newReceipt } from '../../core/factory.ts';
 import { formatMoney } from '../../core/money.ts';
 import { computeOwed, receiptStatus } from '../../core/session.ts';
 import type { Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
-import { deleteSession, duplicateSession } from '../../storage/repo.ts';
+import { deleteSession, duplicateSession, unscannedPhotos } from '../../storage/repo.ts';
 import { mutateSession, usePeople, useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
@@ -20,6 +21,8 @@ export function SessionPage({ id }: { id: string }) {
   const session = useSession(id);
   const [details, setDetails] = useState(false);
   const [menu, setMenu] = useState(false);
+  // Photos picked earlier but not scanned (the scan was left or the app closed): offer to finish.
+  const unscanned = useLiveQuery(() => unscannedPhotos(db, id).then((p) => p.length), [id]);
   if (session === undefined) return null;
   if (session === null) return <Page title="—" back={{ name: 'home' }}>{null}</Page>;
   const total = sessionTotal(session);
@@ -95,6 +98,22 @@ export function SessionPage({ id }: { id: string }) {
           </Card>
         );
       })}
+
+      {!!unscanned && (
+        <Card className="flex items-center justify-between gap-2 bg-amber-50 ring-amber-200">
+          <span className="text-sm text-amber-900">{t('session.unscanned', { n: unscanned })}</span>
+          <Button
+            variant="primary"
+            className="shrink-0"
+            onClick={() => {
+              useAutoScan.getState().set(id);
+              navigate({ name: 'capture', id });
+            }}
+          >
+            {t('session.resumeScan')}
+          </Button>
+        </Card>
+      )}
 
       {next === 'scan' ? (
         <PhotoPicker className="min-h-14 w-full bg-teal-700 text-lg text-white" onFiles={(f) => void scanPhotos(f)}>

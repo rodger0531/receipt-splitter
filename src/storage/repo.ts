@@ -115,13 +115,25 @@ export async function addDraftPhoto(db: AppDB, sessionId: string, blob: Blob, wi
   return photo;
 }
 
-/** Delete draft photos older than `days` (default 7) and those of reviewed sessions. */
+/** Photos of a session not turned into a receipt yet (waiting to be scanned), oldest first. */
+export async function unscannedPhotos(db: AppDB, sessionId: string): Promise<DraftPhoto[]> {
+  const s = await db.sessions.get(sessionId);
+  const used = new Set(s?.receipts.flatMap((r) => r.photos.map((p) => p.photoId)));
+  return (await db.draftPhotos.where('sessionId').equals(sessionId).sortBy('createdAt')).filter((p) => !used.has(p.id));
+}
+
+/**
+ * Delete draft photos older than `days` (default 7), and photos already turned into receipts once
+ * every receipt of their session is reviewed. Photos not scanned yet stay until they expire.
+ */
 export async function purgeDraftPhotos(db: AppDB, days = 7, now = Date.now()): Promise<number> {
   const cutoff = new Date(now - days * 86_400_000).toISOString();
   // Trust "reviewed" only while the receipt still reconciles; its photo may be needed to fix it.
   const done = (r: Session['receipts'][number]) => r.reviewed && receiptStatus(r).canMarkReviewed;
-  const reviewed = new Set((await db.sessions.toArray()).filter((s) => s.receipts.length > 0 && s.receipts.every(done)).map((s) => s.id));
-  const stale = (await db.draftPhotos.toArray()).filter((p) => p.createdAt < cutoff || reviewed.has(p.sessionId)).map((p) => p.id);
+  const usedByReviewed = new Set(
+    (await db.sessions.toArray()).filter((s) => s.receipts.length > 0 && s.receipts.every(done)).flatMap((s) => s.receipts.flatMap((r) => r.photos.map((p) => p.photoId))),
+  );
+  const stale = (await db.draftPhotos.toArray()).filter((p) => p.createdAt < cutoff || usedByReviewed.has(p.id)).map((p) => p.id);
   await db.draftPhotos.bulkDelete(stale);
   return stale.length;
 }

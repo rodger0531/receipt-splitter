@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { AppDB } from '../../src/storage/db.ts';
-import { addDraftPhoto, deleteSession, duplicateSession, purgeDraftPhotos, removePerson, RepoError, savePerson, savePreset, saveSession } from '../../src/storage/repo.ts';
+import { addDraftPhoto, deleteSession, duplicateSession, purgeDraftPhotos, removePerson, RepoError, savePerson, savePreset, saveSession, unscannedPhotos } from '../../src/storage/repo.ts';
 import { exportBackup, previewBackup, restoreBackup } from '../../src/storage/backup.ts';
 import { csvCell, settlementCsv } from '../../src/core/export.ts';
 import { memberFromPerson, newLine, newReceipt, newSession } from '../../src/core/factory.ts';
@@ -58,14 +58,18 @@ describe('sessions', () => {
   test('invalid sessions are rejected', async () => {
     await expect(saveSession(db, { ...newSession(), currency: 'USD' } as never)).rejects.toThrow();
   });
-  test('draft photos expire after 7 days or once the session is reviewed', async () => {
+  test('draft photos expire after 7 days; photos used by receipts go once the session is reviewed', async () => {
     const s = await saveSession(db, newSession({ receipts: [newReceipt({ reviewed: false })] }));
     await addDraftPhoto(db, s.id, new Blob(['x']), 1, 1);
     expect(await purgeDraftPhotos(db, 7)).toBe(0);
     expect(await purgeDraftPhotos(db, 7, Date.now() + 8 * 86_400_000)).toBe(1);
-    await addDraftPhoto(db, s.id, new Blob(['x']), 1, 1);
-    await saveSession(db, { ...s, receipts: s.receipts.map((r) => ({ ...r, reviewed: true })) });
+    const used = await addDraftPhoto(db, s.id, new Blob(['x']), 1, 1);
+    const waiting = await addDraftPhoto(db, s.id, new Blob(['y']), 1, 1); // picked, not scanned yet
+    await saveSession(db, { ...s, receipts: s.receipts.map((r) => ({ ...r, reviewed: true, photos: [{ photoId: used.id, region: null }] })) });
     expect(await purgeDraftPhotos(db, 7)).toBe(1);
+    expect((await db.draftPhotos.toArray()).map((p) => p.id)).toEqual([waiting.id]);
+    expect((await unscannedPhotos(db, s.id)).map((p) => p.id)).toEqual([waiting.id]);
+    expect(await purgeDraftPhotos(db, 7, Date.now() + 8 * 86_400_000)).toBe(1); // still expires
   });
 });
 

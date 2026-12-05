@@ -74,6 +74,8 @@ export const zhTW: Record<MessageKey, string> = {
   'session.receipts': '收據',
   'session.noReceipts': '還沒有收據。',
   'session.scan': '拍照辨識',
+  'session.unscanned': '{n} 張照片尚未辨識。',
+  'session.resumeScan': '繼續辨識',
   'session.addManual': '手動新增收據',
   'session.assign': '分配品項',
   'session.settle': '結算',

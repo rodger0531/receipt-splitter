@@ -8,7 +8,7 @@ import { extractionToReceipt } from '../../ocr/toReceipt.ts';
 import { createBrowserEngine, type BrowserEngine } from '../../ocr-browser/engine.ts';
 import { blobToRgba } from '../../ocr-browser/photos.ts';
 import { db, type DraftPhoto } from '../../storage/db.ts';
-import { getSetting, setSetting, skuNameMap } from '../../storage/repo.ts';
+import { getSetting, setSetting, skuNameMap, unscannedPhotos } from '../../storage/repo.ts';
 import { useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
@@ -27,11 +27,7 @@ function Thumb({ blob, label }: { blob: Blob; label: string }) {
 }
 
 /** Draft photos of this session not yet used by a receipt, oldest first. */
-async function pendingPhotos(id: string): Promise<DraftPhoto[]> {
-  const s = await db.sessions.get(id);
-  const used = new Set(s?.receipts.flatMap((r) => r.photos.map((p) => p.photoId)));
-  return (await db.draftPhotos.where('sessionId').equals(id).sortBy('createdAt')).filter((p) => !used.has(p.id));
-}
+const pendingPhotos = (id: string): Promise<DraftPhoto[]> => unscannedPhotos(db, id);
 
 export function CapturePage({ id }: { id: string }) {
   const t = useT();

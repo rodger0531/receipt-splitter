@@ -73,6 +73,8 @@ export const en = {
   'session.receipts': 'Receipts',
   'session.noReceipts': 'No receipts yet.',
   'session.scan': 'Scan photos',
+  'session.unscanned': '{n} photos not scanned yet.',
+  'session.resumeScan': 'Scan them',
   'session.addManual': 'Add receipt manually',
   'session.assign': 'Assign lines',
   'session.settle': 'Settle',

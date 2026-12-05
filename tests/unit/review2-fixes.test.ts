@@ -52,9 +52,10 @@ describe('storage (findings 4, 5)', () => {
   });
   test('photos of a "reviewed" receipt that no longer reconciles are kept', async () => {
     const db = new AppDB(`t-${crypto.randomUUID()}`);
-    const r = newReceipt({ reviewed: true, printedTotal: 10000, lines: [newLine({ amount: 9000 })] });
-    const s = await saveSession(db, newSession({ receipts: [r] }));
-    await addDraftPhoto(db, s.id, new Blob(['x']), 1, 1);
+    const s0 = await saveSession(db, newSession());
+    const photo = await addDraftPhoto(db, s0.id, new Blob(['x']), 1, 1);
+    const r = newReceipt({ reviewed: true, printedTotal: 10000, lines: [newLine({ amount: 9000 })], photos: [{ photoId: photo.id, region: null }] });
+    const s = await saveSession(db, { ...s0, receipts: [r] });
     expect(await purgeDraftPhotos(db, 7)).toBe(0);
     await saveSession(db, { ...s, receipts: [{ ...r, printedTotal: 9000 }] });
     expect(await purgeDraftPhotos(db, 7)).toBe(1);
