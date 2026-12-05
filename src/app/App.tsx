@@ -3,7 +3,7 @@ import { ConfirmHost, ToastHost } from '../components/ui.tsx';
 import { db, requestPersistence } from '../storage/db.ts';
 import { getSetting, purgeDraftPhotos } from '../storage/repo.ts';
 import { useRoute } from './router.ts';
-import { cacheFallbackCoreIfNeeded } from '../ocr-browser/warmup.ts';
+import { cacheFallbackCoreIfNeeded, cachePaddleAssets } from '../ocr-browser/warmup.ts';
 import { StatusBar } from './Shell.tsx';
 import { HomePage } from '../features/home/HomePage.tsx';
 import { PeoplePage } from '../features/people/PeoplePage.tsx';
@@ -22,7 +22,10 @@ export function App() {
   useEffect(() => {
     void requestPersistence();
     void getSetting(db, 'photoRetentionDays', 7).then((days) => purgeDraftPhotos(db, days));
-    void cacheFallbackCoreIfNeeded().catch(() => undefined); // best effort; retried on next start
+    // Best effort; retried on next start.
+    void cacheFallbackCoreIfNeeded()
+      .then(cachePaddleAssets)
+      .catch(() => undefined);
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);

@@ -3,9 +3,15 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { fileURLToPath } from 'node:url';
 
 // GitHub Pages serves the app under /<repo>/; set BASE_PATH=/ for a custom domain.
 const base = process.env.BASE_PATH ?? '/receipt-splitter/';
+
+// Cross-origin isolation lets ONNX Runtime use threads. Pages cannot send headers,
+// so the service worker adds them in production (src/sw.ts); the dev server sends them
+// here. Preview does not, like Pages, so E2E checks the service worker does it.
+const isolation = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
 
 export default defineConfig({
   base,
@@ -15,6 +21,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       manifest: {
         name: '分帳 Receipt Splitter',
         short_name: '分帳',
@@ -31,24 +40,21 @@ export default defineConfig({
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      workbox: {
-        // App shell plus the OCR engine and language data, so the first scan works offline.
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'ocr/worker.min.js', 'ocr/core/tesseract-core-simd-lstm.wasm.js', 'ocr/tessdata/*.gz'],
-        globIgnores: ['ocr/core/tesseract-core-lstm.wasm.js'],
+      injectManifest: {
+        // App shell plus the Tesseract engine and language data, so the first scan works offline.
+        // Runtime-cached instead (see sw.ts, warmup.ts): the non-SIMD Tesseract core and PaddleOCR.
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'ocr/worker.min.js', 'ocr/core/tesseract-core-simd-lstm.wasm.js', 'ocr/tessdata/*.gz', 'ocr/paddle.json'],
+        globIgnores: ['ocr/core/tesseract-core-lstm.wasm.js', 'ocr/ort-*/**'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-        navigateFallback: 'index.html',
-        runtimeCaching: [
-          {
-            // Non-SIMD fallback core: cached on first use only.
-            urlPattern: ({ url }) => url.pathname.endsWith('/ocr/core/tesseract-core-lstm.wasm.js'),
-            handler: 'CacheFirst',
-            options: { cacheName: 'ocr-core-fallback' },
-          },
-        ],
       },
     }),
   ],
   worker: { format: 'es' },
+  server: { headers: isolation },
+  resolve: {
+    // ONNX Runtime without its WASM glue bundled in: it loads that from public/ocr (versioned, cached).
+    alias: [{ find: /^onnxruntime-web\/wasm$/, replacement: fileURLToPath(new URL('node_modules/onnxruntime-web/dist/ort.wasm.min.mjs', import.meta.url)) }],
+  },
   test: {
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',

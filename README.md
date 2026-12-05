@@ -14,8 +14,9 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
   - Use the camera or the gallery; several photos per session.
   - A single photo may hold several receipts side by side.
   - A long receipt can be split over overlapping photos.
+  - Receipt text is read by PaddleOCR (PP-OCRv6 small), which reads Traditional Chinese names well and sees past handwritten initials and ticks. Tesseract finds the receipts in the photo and reads the barcode digits.
   - The clerk's red line is filtered out, and shadows and folds are evened out.
-  - Handwritten initials and ticks beside the prices are removed for a second read; each line keeps whichever read's numbers agree.
+  - Until PaddleOCR is downloaded (or if it cannot load), Tesseract reads everything: handwriting is then removed for a second read, and each line keeps whichever read's numbers agree.
   - The digits under the barcode give a second, plain-print reading of the date and total.
   - Photos are re-encoded on the device, which drops EXIF/GPS metadata.
 - **Review:**
@@ -53,7 +54,11 @@ bunx playwright install chromium && bun run e2e   # E2E against the production b
 bun run check-bundle   # no unexpected external hosts or secret-like strings in dist/
 ```
 
-The OCR engine (`tesseract.js` core) and the language data (`@tesseract.js-data/chi_tra`, `eng`, `best_int`) come from npm. `scripts/copy-ocr-assets.ts` copies them to `public/ocr/`, which is generated and gitignored. They are served from the app's own origin and precached by the service worker, about 9 MB in total. No CDN is used.
+`scripts/copy-ocr-assets.ts` (run before `dev` and `build`) fills `public/ocr/`, which is generated and gitignored. Everything there is served from the app's own origin; no CDN is used.
+
+- **Tesseract** (`tesseract.js` core, `@tesseract.js-data/chi_tra` and `eng`, `best_int`) comes from npm. It is precached by the service worker, about 9 MB.
+- **PaddleOCR** is the PP-OCRv6 small model (Apache-2.0) from PaddlePaddle's Hugging Face repositories, run by `paddleocr` on ONNX Runtime Web (WASM). `scripts/paddle-models.ts` downloads it at build time, pinned to a commit and checked by SHA-256, into `node_modules/.cache`. With the runtime it is about 44 MB, so it is not precached: the app fetches it into Cache Storage in the background after start (skipped with Data Saver on). Until then, scans use Tesseract alone. File names carry a content hash or version, and older copies are deleted.
+- **Threads.** ONNX Runtime runs on several threads only on a cross-origin-isolated page. GitHub Pages cannot send the COOP/COEP headers, so the service worker (`src/sw.ts`) adds them. The first visit is therefore single-threaded (about 3× slower); from the next load on, PaddleOCR uses up to 4 threads.
 
 ## Deploying to GitHub Pages
 
@@ -71,16 +76,17 @@ For a custom domain, build with `BASE_PATH=/`.
 src/
   core/         pure: money (integer minor units), exact fractions, allocation, settlement, export
   ocr/          pure: pixel ops, Costco TW parser, multi-photo merge, total voting, scan pipeline
-  ocr-browser/  tesseract.js web-worker engine, photo decoding/re-encoding
+  ocr-browser/  OCR engine (PaddleOCR worker + tesseract.js workers), asset caching, photo decoding/re-encoding
+  sw.ts         service worker: precache, runtime caches, cross-origin isolation headers
   storage/      Dexie (IndexedDB) schema, repositories, Zod schemas, backup/restore
   features/     pages: home, people, session, capture, review, assign, settle, settings
   app/          hash router, i18n, shell (offline + update banners)
   locales/      zh-TW, en
-bench/          OCR benchmark against hand-transcribed ground truth (Node engine)
+bench/          OCR benchmark against hand-transcribed ground truth (Node engine, same models)
 e2e/            Playwright tests + a synthetic receipt image (no real data)
 ```
 
-- **One pipeline for app and benchmark.** `src/ocr/pipeline.ts` is engine-agnostic: the app passes a browser tesseract.js engine and the benchmark a Node one. Both use the same pixel code (`src/ocr/image.ts`), so benchmark numbers describe the app's own behaviour.
+- **One pipeline for app and benchmark.** `src/ocr/pipeline.ts` is engine-agnostic: the app passes browser engines (PaddleOCR and tesseract.js in workers) and the benchmark Node ones with the same models. Both use the same pixel code (`src/ocr/image.ts`), so benchmark numbers describe the app's own behaviour.
 - **Money** is never parsed with floating point. Amounts are integer minor units (TWD: 100 = NT$1), and splits are exact BigInt fractions until the single final rounding.
 
 ## OCR benchmark
@@ -90,17 +96,25 @@ e2e/            Playwright tests + a synthetic receipt image (no real data)
 # and their transcriptions in bench/truth.ts
 bun run bench                 # cached OCR, fast re-scoring after parser changes
 bun run bench -- --no-cache --verbose
+bun run bench -- --engine tesseract   # Tesseract alone (the app's fallback)
 bun bench/scan.ts photo.jpg   # print what the scanner reads from any photo
 ```
 
-On the 8 sample photos (9 receipts, 91 lines, still carrying old handwritten initials), 84/91 lines are found. The receipts that do not reconcile are the ones with handwriting in the price columns, or badly crumpled paper. Clean receipts with the clerk's red line reconcile.
+On the 8 sample photos (9 receipts, 91 lines, most with handwritten initials beside the prices):
+
+| Engine | Lines found | Amounts | Item numbers | Name errors (characters) | Lines flagged | Totals reconciled | Dates |
+|---|---|---|---|---|---|---|---|
+| PaddleOCR + Tesseract (app) | 91/91 | 91/91 | 91/91 | 3% | 1 | 9/9 | 7/8 |
+| Tesseract alone (fallback) | 90/91 | 88/91 | 86/91 | 19% | 7 | 7/9 | 6/8 |
+
+On a desktop Chromium, a photo takes about 10 s with 4 threads and about 27 s on one thread. Phones are slower.
 
 ## Status and limits
 
 - **Tested:**
   - Unit and property tests for the engine, parser, storage and UI logic.
-  - E2E in Chromium (Pixel 7 emulation): manual flow, on-device OCR scan, offline after the first load, and backup round trip, with a guard against any external request.
-- **Not yet tested on a real iPhone** (Safari or the installed app), including OCR speed and memory. Do this before relying on it.
+  - E2E in Chromium (Pixel 7 emulation): manual flow, on-device OCR scan (PaddleOCR), cross-origin isolation from the service worker, offline after the first load (PaddleOCR included), and backup round trip, with a guard against any external request.
+- **Not yet tested on a real iPhone** (Safari or the installed app), including OCR speed and memory. PaddleOCR and Tesseract together use more memory than Tesseract alone. If PaddleOCR fails to load or read, the scan falls back to Tesseract, but iOS may instead close a tab that runs out of memory. Do this before relying on it.
 - **Layout support.** OCR handles the Costco Taiwan layout only. Other receipts can be entered manually.
-- **Dates and names.** OCR often misses the date, which is printed white on black, so the date stays editable. Product names come out noisy, which is why corrected names are remembered by item number.
+- **Dates and names.** OCR sometimes misses the date, which is printed white on black, so the date stays editable. Corrected product names are remembered by item number.
 - **Storage.** Data lives only in this browser on this device. Safari may evict it, so back up regularly from Settings.

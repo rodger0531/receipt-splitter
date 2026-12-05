@@ -71,6 +71,8 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
 test('quick start: photo from the home screen → scanned, added, assign → share', async ({ page }) => {
   test.setTimeout(240_000);
   const noExternal = guardNetwork(page);
+  const logs: string[] = [];
+  page.on('console', (m) => logs.push(m.text()));
   await page.goto('./#/people');
   await page.getByRole('button', { name: /新增 R、J、C/ }).click();
   await expect(page.getByText('家用', { exact: true })).toBeVisible();
@@ -80,6 +82,8 @@ test('quick start: photo from the home screen → scanned, added, assign → sha
   // A clean scan (total matches) is added automatically and lands on Assign.
   await expect(page.getByRole('heading', { name: '分配' })).toBeVisible({ timeout: 200_000 });
   await expect(page.getByText('超能量電池').first()).toBeVisible();
+  // PaddleOCR read the text (not the Tesseract fallback).
+  expect(logs.filter((l) => l.startsWith('PaddleOCR'))).toEqual([expect.stringMatching(/^PaddleOCR ready/)]);
   // Everything to J in one tap, then settle.
   const bar = page.locator('div.fixed').filter({ hasText: '其餘給' });
   await bar.getByRole('button', { name: 'J', exact: true }).click();
@@ -141,6 +145,11 @@ test('works offline after the first load', async ({ page, context }) => {
   });
   await page.reload(); // now controlled by the service worker
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  // The preview server sends no COOP/COEP (like GitHub Pages): the service worker isolates the page.
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+  // PaddleOCR is fetched into its cache in the background while online.
+  const paddleFiles = await page.evaluate(async () => ['ocr/paddle.json', ...((await (await fetch('ocr/paddle.json')).json()) as { files: string[] }).files.map((f) => `ocr/${f}`)]);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('ocr-paddle')).keys()).length), { timeout: 60_000 }).toBe(paddleFiles.length);
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByRole('button', { name: /新增分帳/ })).toBeVisible();
@@ -149,11 +158,9 @@ test('works offline after the first load', async ({ page, context }) => {
   // The lazily loaded capture page and the OCR assets are precached.
   await page.goto(`${page.url()}/capture`);
   await expect(page.getByRole('heading', { name: '拍照辨識' })).toBeVisible();
-  const cached = await page.evaluate(async () => {
-    const urls = ['ocr/tessdata/chi_tra.traineddata.gz', 'ocr/worker.min.js', 'ocr/core/tesseract-core-simd-lstm.wasm.js'];
-    return Promise.all(urls.map(async (u) => (await fetch(u)).ok));
-  });
-  expect(cached).toEqual([true, true, true]);
+  const urls = ['ocr/tessdata/chi_tra.traineddata.gz', 'ocr/worker.min.js', 'ocr/core/tesseract-core-simd-lstm.wasm.js', ...paddleFiles];
+  const cached = await page.evaluate(async (urls) => Promise.all(urls.map(async (u) => (await fetch(u)).ok)), urls);
+  expect(cached).toEqual(urls.map(() => true));
 });
 
 test('backup round trip; a malformed file changes nothing', async ({ page }) => {
