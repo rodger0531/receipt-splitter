@@ -49,4 +49,13 @@ describe('accepting scanned receipts', () => {
     expect(saved.receipts[1]!.payment).toEqual({ kind: 'single', memberId: j!.id });
     expect(saved.receipts[1]!.paymentAuto).toBeUndefined();
   });
+  test('accepting the same receipts twice (double tap) adds them once', async () => {
+    const [r] = await Promise.all(['R'].map((i) => savePerson(db, person(i))));
+    const s = newSession({ members: [memberFromPerson(r!)] });
+    await saveSession(db, s);
+    const scanned = [newReceipt({ lines: [newLine({ amount: 10000 })] })];
+    const [a, b] = await Promise.all([acceptReceipts(s.id, scanned), acceptReceipts(s.id, scanned)]);
+    expect([a, b]).toEqual([true, true]);
+    expect((await db.sessions.get(s.id))!.receipts.map((x) => x.id)).toEqual([scanned[0]!.id]);
+  });
 });

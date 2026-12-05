@@ -23,11 +23,16 @@ export async function addPhotos(sessionId: string, files: FileList | File[]): Pr
   return failed;
 }
 
-/** Add scanned receipts to the session, pre-filling the suggested payer (marked as automatic). */
+/**
+ * Add scanned receipts to the session, pre-filling the suggested payer (marked as automatic).
+ * Idempotent: a receipt already in the session (a second tap while the first save runs) is not added again.
+ */
 export async function acceptReceipts(sessionId: string, receipts: Receipt[]): Promise<boolean> {
   const payer = await getSuggestedPayer(db, sessionId);
   return mutateSession(sessionId, (s) => {
     const isMember = !!payer && s.members.some((m) => m.personId === payer);
+    const present = new Set(s.receipts.map((r) => r.id));
+    receipts = structuredClone(receipts).filter((r) => !present.has(r.id));
     for (const r of receipts) {
       if (!r.payment && isMember) {
         r.payment = { kind: 'single', memberId: payer };

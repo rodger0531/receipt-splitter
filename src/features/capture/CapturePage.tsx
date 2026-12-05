@@ -124,9 +124,20 @@ export function CapturePage({ id }: { id: string }) {
     run.current?.ctrl.abort();
     void run.current?.engine?.terminate();
   };
+  // A second tap while saving does nothing (acceptReceipts is also idempotent).
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const accept = async () => {
-    // Stay on this page if saving failed, so nothing is lost.
-    if (results && (await acceptReceipts(id, results))) navigate({ name: 'assign', id }, { replace: true });
+    if (!results || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      // Stay on this page if saving failed, so nothing is lost.
+      if (await acceptReceipts(id, results)) navigate({ name: 'assign', id }, { replace: true });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   if (!session) return null;
@@ -204,7 +215,7 @@ export function CapturePage({ id }: { id: string }) {
             <PhotoPicker camera className="bg-white ring-1 ring-slate-300" onFiles={(f) => void add(f)}>
               📷 {t('capture.addMore')}
             </PhotoPicker>
-            <Button variant="primary" disabled={!results.length} onClick={() => void accept()}>
+            <Button variant="primary" disabled={!results.length || saving} onClick={() => void accept()}>
               {t('capture.addToSession')}
             </Button>
           </div>
