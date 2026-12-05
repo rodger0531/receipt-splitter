@@ -178,6 +178,10 @@ export function printedTotalOf(footer: Footer | undefined, computed: number | nu
   }
   // Single digits are fragments (a cut box, a stray mark) once any longer reading exists.
   if (readings.some((r) => r.value >= 10)) readings.splice(0, readings.length, ...readings.filter((r) => r.value >= 10));
+  // One source, one vote: the total box read twice (first pass and inverted re-read, possibly equal only after the
+  // edge correction) or an amount repeated in the footer must not outvote two independent sources.
+  const seen = new Set<string>();
+  readings.splice(0, readings.length, ...readings.sort((a, b) => a.rank - b.rank).filter((r) => !seen.has(`${r.source}|${r.value}`) && seen.add(`${r.source}|${r.value}`)));
   if (!readings.length) return { printedTotal: null, totalSource: null, agreeing: [] };
 
   const votes = new Map<number, typeof readings>();

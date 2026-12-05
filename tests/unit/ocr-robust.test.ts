@@ -185,6 +185,11 @@ describe('dates and totals: edge cases', () => {
     // Not rewritten to 49: it stays a disagreeing reading (the payment line wins the tie on its own).
     expect(printedTotalOf(footer({ rereadTotal: 1049, tenders: [{ label: '現金', amount: 49 }], change: 0 }), 49).warning).toMatch(/printed_total=1049/);
   });
+  test('the total box read twice is one vote, also when the reads agree only after the edge correction', () => {
+    const r = printedTotalOf(footer({ printedTotal: 1100, rereadTotal: 100, tenders: [{ label: '聯名卡', amount: 400 }], barcode: { date: '2026-01-01', total: 400 } }), 100);
+    expect(r.printedTotal).toBe(400);
+    expect(r.agreeing.sort()).toEqual(['barcode', 'tender_minus_change']);
+  });
   test('a small real total survives the single-digit filter when nothing longer was read', () => {
     expect(printedTotalOf(footer({ printedTotal: 5, tenders: [{ label: '現金', amount: 5 }], change: 0 }), 5).printedTotal).toBe(5);
   });
