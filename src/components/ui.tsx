@@ -148,15 +148,19 @@ export function MoneyInput({ value, onCommit, allowNull = true, ...p }: { value:
   );
 }
 
-export function Select<V extends string>({ value, onChange, options, ...p }: { value: V; onChange: (v: V) => void; options: { value: V; label: string }[] } & Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'onChange'>) {
+/** Drawn without the native chrome: iOS Safari ignores min-height on a native select, leaving it shorter than the other inputs. */
+export function Select<V extends string>({ value, onChange, options, className, ...p }: { value: V; onChange: (v: V) => void; options: { value: V; label: string }[] } & Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'onChange'>) {
   return (
-    <select {...p} className={cx(inputClass, p.className)} value={value} onChange={(e) => onChange(e.target.value as V)}>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <div className={cx('relative min-w-0', className)}>
+      <select {...p} className={cx(inputClass, 'h-11 appearance-none pr-9')} value={value} onChange={(e) => onChange(e.target.value as V)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <Icon name="expand" size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500" />
+    </div>
   );
 }
 
