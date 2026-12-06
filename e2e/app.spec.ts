@@ -49,7 +49,12 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await page.getByRole('button', { name: /確認完成/ }).click();
   await expect(page.getByRole('button', { name: '重新編輯' })).toBeVisible();
 
-  await page.getByRole('button', { name: '返回' }).click();
+  // 完成 sits above 重新編輯 and returns to the session.
+  const done = page.getByRole('button', { name: '完成', exact: true });
+  const reopen = page.getByRole('button', { name: '重新編輯' });
+  expect((await done.boundingBox())!.y).toBeLessThan((await reopen.boundingBox())!.y);
+  await done.click();
+  await expect(page.getByRole('button', { name: '分配品項' })).toBeVisible();
   await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
   await page.getByRole('button', { name: '分配品項' }).click();
   // 衛生紙 → J; 櫻桃 stays with the default member R.

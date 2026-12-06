@@ -235,6 +235,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
       />
       </div>
 
+      <Button onClick={() => navigate({ name: 'session', id })}>{t('common.done')}</Button>
       {receipt.reviewed ? (
         <Button onClick={() => void edit((r) => void (r.reviewed = false))}>{t('receipt.reopen')}</Button>
       ) : (
