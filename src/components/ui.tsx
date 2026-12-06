@@ -76,7 +76,7 @@ export function useHeight<E extends HTMLElement>(initial = 0): [(el: E | null) =
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium text-slate-700">
         {label}
       </label>
@@ -88,6 +88,8 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
 }
 
 export const inputClass = 'min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base focus:border-teal-600 focus:outline-none';
+/** Date input: iOS Safari sizes it to its content (even when empty), wider than a half-width column, so let it shrink to the column. */
+export const dateInputClass = `${inputClass} min-w-0 max-w-full appearance-none text-left`;
 
 /** Text input that commits on blur/Enter, so typing does not write to the database on every key. */
 export function CommitInput({ value, onCommit, className, ...p }: { value: string; onCommit: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {

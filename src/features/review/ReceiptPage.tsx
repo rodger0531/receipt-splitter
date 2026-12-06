@@ -9,7 +9,7 @@ import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, CommitInput, confirmDialog, Field, Icon, IconButton, inputClass, MoneyInput, Select } from '../../components/ui.tsx';
+import { Badge, Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, MoneyInput, Select } from '../../components/ui.tsx';
 import { receiptTitle, StatusBadge } from '../common.tsx';
 import { LineCrop } from './LineCrop.tsx';
 import { PaymentEditor } from './PaymentEditor.tsx';
@@ -139,7 +139,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
               <input
                 id={fid}
                 type="date"
-                className={inputClass}
+                className={dateInputClass}
                 value={receipt.date ?? ''}
                 onChange={(e) => {
                   // Read now: by the time the save runs, React has put the old value back into the input.

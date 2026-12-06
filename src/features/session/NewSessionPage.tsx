@@ -6,7 +6,7 @@ import { usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Button, Card, Field, inputClass, MemberChip, Select } from '../../components/ui.tsx';
+import { Button, Card, dateInputClass, Field, inputClass, MemberChip, Select } from '../../components/ui.tsx';
 
 export function NewSessionPage() {
   const t = useT();
@@ -53,7 +53,7 @@ export function NewSessionPage() {
         <Field label={t('session.name')}>
           {(id) => <input id={id} className={inputClass} value={name} maxLength={80} placeholder={t('session.namePlaceholder', { date: date.slice(5).replace('-', '/') })} onChange={(e) => setName(e.target.value)} />}
         </Field>
-        <Field label={t('common.date')}>{(id) => <input id={id} type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
+        <Field label={t('common.date')}>{(id) => <input id={id} type="date" className={dateInputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
         <fieldset>
           <legend className="mb-1 text-sm font-medium text-slate-700">{t('session.members')}</legend>
           {people?.length === 0 && (
