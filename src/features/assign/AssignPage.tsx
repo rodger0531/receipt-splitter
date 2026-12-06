@@ -76,8 +76,10 @@ export function AssignPage({ id }: { id: string }) {
       }
     >
       {toCheck.length > 0 && (
-        <button className="rounded-xl bg-amber-50 p-3 text-left text-sm text-amber-900 ring-1 ring-amber-200" onClick={() => navigate({ name: 'receipt', id, receiptId: toCheck[0]! })}>
-          ⚠ {t('assign.toCheck', { n: toCheck.length })} →
+        <button className="flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-left text-sm text-amber-900 ring-1 ring-amber-200" onClick={() => navigate({ name: 'receipt', id, receiptId: toCheck[0]! })}>
+          <Icon name="warning" size={16} />
+          <span className="flex-1">{t('assign.toCheck', { n: toCheck.length })}</span>
+          <Icon name="next" size={14} />
         </button>
       )}
       <div className="flex gap-2 overflow-x-auto pb-1" role="tablist">
@@ -146,6 +148,7 @@ export function AssignPage({ id }: { id: string }) {
               )}
               <Button variant="primary" className="ml-auto shrink-0" onClick={() => navigate({ name: 'settle', id })}>
                 {t('assign.toSettle')}
+                <Icon name="next" size={14} />
               </Button>
             </div>
           </div>

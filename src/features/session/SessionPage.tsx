@@ -117,17 +117,20 @@ export function SessionPage({ id }: { id: string }) {
 
       {next === 'scan' ? (
         <PhotoPicker className="min-h-14 w-full bg-teal-700 text-lg text-white" onFiles={(f) => void scanPhotos(f)}>
-          📷 {t('session.scan')}
+          <Icon name="camera" size={20} />
+          {t('session.scan')}
         </PhotoPicker>
       ) : (
         <Button variant="primary" className="min-h-14 w-full text-lg" onClick={() => navigate({ name: next, id })}>
-          {next === 'assign' ? t('session.assign') : t('session.settle')} →
+          {next === 'assign' ? t('session.assign') : t('session.settle')}
+          <Icon name="next" size={16} />
         </Button>
       )}
       <div className="flex flex-wrap justify-center gap-1">
         {next !== 'scan' && (
           <PhotoPicker className="min-h-11 px-3 text-sm text-teal-800" onFiles={(f) => void scanPhotos(f)}>
-            📷 {t('session.addReceipt')}
+            <Icon name="camera" size={16} />
+            {t('session.addReceipt')}
           </PhotoPicker>
         )}
         <Button variant="ghost" onClick={() => void addManual()}>

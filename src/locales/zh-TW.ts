@@ -222,7 +222,7 @@ export const zhTW: Record<MessageKey, string> = {
   'session.addReceipt': '新增收據',
   'assign.restTo': '其餘給',
   'assign.restDone': '{n} 項 → {name}',
-  'assign.toSettle': '結算 →',
+  'assign.toSettle': '結算',
   'assign.toCheck': '{n} 個品項待確認',
   'settle.moreExports': '更多匯出',
   'session.tapToAdd': '點虛線的成員即可加入',

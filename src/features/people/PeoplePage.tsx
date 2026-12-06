@@ -6,7 +6,7 @@ import { removePerson, savePerson, savePreset } from '../../storage/repo.ts';
 import { usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, confirmDialog, Field, inputClass, MemberChip, PALETTE, Select, Sheet, toast } from '../../components/ui.tsx';
+import { Badge, Button, Card, confirmDialog, Field, Icon, inputClass, MemberChip, PALETTE, Select, Sheet, toast } from '../../components/ui.tsx';
 
 export function PeoplePage() {
   const t = useT();
@@ -46,7 +46,8 @@ export function PeoplePage() {
           ))}
         </ul>
         <Button className="mt-2 w-full" onClick={() => setEditing({ id: newId(), name: '', initials: '', color: PALETTE[(people?.length ?? 0) % PALETTE.length]!, archived: false })}>
-          ＋ {t('people.add')}
+          <Icon name="plus" size={16} />
+          {t('people.add')}
         </Button>
       </Card>
 
@@ -70,7 +71,8 @@ export function PeoplePage() {
           ))}
         </ul>
         <Button className="mt-2 w-full" disabled={active.length === 0} onClick={() => setEditingPreset({ id: newId(), name: '', memberIds: [], defaultMemberId: null, defaultPayerId: null })}>
-          ＋ {t('presets.add')}
+          <Icon name="plus" size={16} />
+          {t('presets.add')}
         </Button>
       </Card>
 

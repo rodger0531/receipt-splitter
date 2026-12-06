@@ -14,7 +14,7 @@ import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { acceptReceipts, addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Button, Card, IconButton, toast } from '../../components/ui.tsx';
+import { Button, Card, Icon, IconButton, toast } from '../../components/ui.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { receiptTitle, StatusBadge } from '../common.tsx';
 
@@ -151,14 +151,17 @@ export function CapturePage({ id }: { id: string }) {
       <details open={helpSeen === false} className="rounded-2xl bg-white p-4 text-sm text-slate-600 ring-1 ring-slate-200">
         <summary className="cursor-pointer font-medium text-slate-800">{t('capture.howTo')}</summary>
         <p className="mt-2">{t('capture.help')}</p>
-        <p className="mt-1 text-xs">🔒 {t('capture.privacy')} {t('capture.offlineFirst')}</p>
+        <p className="mt-1 text-xs">
+          <Icon name="lock" size={12} /> {t('capture.privacy')} {t('capture.offlineFirst')}</p>
       </details>
       <div className="grid grid-cols-2 gap-2">
         <PhotoPicker camera className="bg-teal-700 text-white" onFiles={(f) => void add(f)} disabled={busy}>
-          📷 {t('capture.camera')}
+          <Icon name="camera" size={18} />
+          {t('capture.camera')}
         </PhotoPicker>
         <PhotoPicker className="bg-white ring-1 ring-slate-300" onFiles={(f) => void add(f)} disabled={busy}>
-          🖼 {t('capture.gallery')}
+          <Icon name="gallery" size={18} />
+          {t('capture.gallery')}
         </PhotoPicker>
       </div>
 
@@ -218,7 +221,8 @@ export function CapturePage({ id }: { id: string }) {
           {uncovered > 0 && <p className="text-sm font-medium text-amber-900">{t('capture.uncovered')}</p>}
           <div className="grid grid-cols-2 gap-2">
             <PhotoPicker camera className="bg-white ring-1 ring-slate-300" onFiles={(f) => void add(f)}>
-              📷 {t('capture.addMore')}
+              <Icon name="camera" size={18} />
+              {t('capture.addMore')}
             </PhotoPicker>
             <Button variant="primary" disabled={!results.length || saving} onClick={() => void accept()}>
               {t('capture.addToSession')}

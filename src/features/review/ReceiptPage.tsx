@@ -9,7 +9,7 @@ import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, CommitInput, confirmDialog, Field, IconButton, inputClass, MoneyInput, Select } from '../../components/ui.tsx';
+import { Badge, Button, Card, CommitInput, confirmDialog, Field, Icon, IconButton, inputClass, MoneyInput, Select } from '../../components/ui.tsx';
 import { receiptTitle, StatusBadge } from '../common.tsx';
 import { LineCrop } from './LineCrop.tsx';
 import { PaymentEditor } from './PaymentEditor.tsx';
@@ -79,7 +79,8 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
             </span>
             {action.kind === 'done' ? (
               <Button variant="primary" className="shrink-0" onClick={() => void edit((r) => void (r.reviewed = true))}>
-                ✓ {t('receipt.markReviewed')}
+                <Icon name="check" size={16} />
+                {t('receipt.markReviewed')}
               </Button>
             ) : (
               <Button
@@ -204,7 +205,8 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
           </li>
         ))}
       </ul>
-      <Button onClick={addLine}>＋ {t('receipt.addLine')}</Button>
+      <Button onClick={addLine}><Icon name="plus" size={16} />
+        {t('receipt.addLine')}</Button>
 
       <Card className="flex flex-col gap-2">
         <h2 className="font-semibold">{t('receipt.adjustments')}</h2>
@@ -216,7 +218,8 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
           </div>
         ))}
         <Button variant="ghost" onClick={() => void edit((r) => void r.adjustments.push({ id: newId(), label: t('receipt.adjustments'), amount: 0, assignment: null }))}>
-          ＋ {t('receipt.addAdjustment')}
+          <Icon name="plus" size={16} />
+          {t('receipt.addAdjustment')}
         </Button>
       </Card>
 
@@ -241,7 +244,8 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
       ) : (
         <>
           <Button variant="primary" disabled={!st.canMarkReviewed} onClick={() => void edit((r) => void (r.reviewed = true))}>
-            ✓ {t('receipt.markReviewed')}
+            <Icon name="check" size={16} />
+            {t('receipt.markReviewed')}
           </Button>
           {!st.canMarkReviewed && <p className="px-1 text-xs text-slate-500">{t('receipt.reviewBlocked')}</p>}
         </>
@@ -272,7 +276,7 @@ function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
       {receipt.totalEvidence.length > 0 && <div className="text-xs text-slate-600">{t('receipt.evidence', { sources: receipt.totalEvidence.map((e) => t(`receipt.evidence.${e.source}`)).join(', ') })}</div>}
       {receipt.checks.map((c) => (
         <div key={c.name} className={`text-xs ${c.printed === c.found ? 'text-slate-600' : 'text-red-800'}`}>
-          {c.printed === c.found ? '✓ ' : '✗ '}
+          <Icon name={c.printed === c.found ? 'check' : 'close'} size={12} />{' '}
           {t(`receipt.check.${c.name}`, { printed: c.printed, found: c.found })}
         </div>
       ))}
@@ -332,7 +336,7 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
       {/* Confirm without expanding when the reading looks right. */}
       {needsCheck && !open && line.amount !== null && (
         <Button variant="secondary" className="shrink-0 px-3" aria-label={`${t('line.confirm')}: ${line.description}`} onClick={() => editLine((l) => void (l.review.confirmed = true))}>
-          ✓
+          <Icon name="check" size={16} />
         </Button>
       )}
       </div>
@@ -431,7 +435,8 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
           <div className="flex flex-wrap gap-2">
             {needsCheck && (
               <Button variant="primary" onClick={() => editLine((l) => void (l.review.confirmed = true))} disabled={line.amount === null}>
-                ✓ {t('line.confirm')}
+                <Icon name="check" size={16} />
+                {t('line.confirm')}
               </Button>
             )}
             {canMove && (

@@ -27,7 +27,7 @@ async function seedPeopleAndSession(page: Page, opts: { defaultR?: boolean } = {
 }
 
 async function addLine(page: Page, description: string, amount: string) {
-  await page.getByRole('button', { name: '＋ 新增品項' }).click();
+  await page.getByRole('button', { name: '新增品項' }).click();
   const card = page.locator('li').filter({ has: page.getByLabel('品名') }).last();
   await card.getByLabel('品名').fill(description);
   await card.getByLabel('品名').blur();
@@ -60,7 +60,7 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   // 衛生紙 → J; 櫻桃 stays with the default member R.
   const row = page.locator('section').filter({ hasText: '衛生紙' }).first();
   await row.getByRole('button', { name: 'J', exact: true }).first().click();
-  await page.getByRole('button', { name: '結算 →' }).click();
+  await page.getByRole('button', { name: '結算', exact: true }).click();
   const transfer = page.getByRole('listitem').filter({ hasText: 'J → R' });
   await expect(transfer).toContainText('NT$419');
   // The shareable summary lists each person's lines.
@@ -93,7 +93,7 @@ test('quick start: photo from the home screen → scanned, added, assign → sha
   const bar = page.locator('div.fixed').filter({ hasText: '其餘給' });
   await bar.getByRole('button', { name: 'J', exact: true }).click();
   await expect(page.getByText(/4 項 → J/)).toBeVisible();
-  await page.getByRole('button', { name: '結算 →' }).click();
+  await page.getByRole('button', { name: '結算', exact: true }).click();
   // First session ever: no payer to reuse, so it is asked for right here.
   await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
   // Unconfirmed OCR readings block sharing: confirm the flagged line, then come back.

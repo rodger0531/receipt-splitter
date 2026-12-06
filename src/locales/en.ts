@@ -221,7 +221,7 @@ export const en = {
   'session.addReceipt': 'Add receipt',
   'assign.restTo': 'Rest to',
   'assign.restDone': '{n} lines → {name}',
-  'assign.toSettle': 'Settle →',
+  'assign.toSettle': 'Settle',
   'assign.toCheck': '{n} lines to check',
   'settle.moreExports': 'More exports',
   'session.tapToAdd': 'tap a dashed chip to add them',

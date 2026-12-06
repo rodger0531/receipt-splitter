@@ -3,7 +3,7 @@ import { formatMoney } from '../../core/money.ts';
 import { receiptStatus } from '../../core/session.ts';
 import type { Payment, Receipt, Session } from '../../core/types.ts';
 import { useT } from '../../app/i18n.ts';
-import { Badge, Button, Card, MemberChip, MoneyInput } from '../../components/ui.tsx';
+import { Badge, Button, Card, Icon, MemberChip, MoneyInput } from '../../components/ui.tsx';
 import { PayerChips } from '../session/PayerChips.tsx';
 
 /**
@@ -59,7 +59,11 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
             </div>
           ))}
           <p className={`text-sm ${remaining === 0 ? 'text-teal-700' : 'text-red-700'}`} role="status">
-            {remaining === 0 ? `✓ ${t('payment.matches')}` : t('payment.remaining', { amount: formatMoney(remaining, { sign: true }) })}
+            {remaining === 0 ? (
+              <>
+                <Icon name="check" size={14} /> {t('payment.matches')}
+              </>
+            ) : t('payment.remaining', { amount: formatMoney(remaining, { sign: true }) })}
           </p>
           {/* A split pre-filled from the suggested payer is only a suggestion until confirmed or edited. */}
           {receipt.paymentAuto && (

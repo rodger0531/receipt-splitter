@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, IconButton, toast } from '../../components/ui.tsx';
+import { Badge, Button, Card, Icon, IconButton, toast } from '../../components/ui.tsx';
 import { sessionTotal } from '../common.tsx';
 
 export function HomePage() {
@@ -53,12 +53,16 @@ export function HomePage() {
         </Button>
       ) : (
         <PhotoPicker className="min-h-16 w-full flex-col bg-teal-700 text-white" onFiles={(f) => void quickScan(f)} disabled={busy || hasPeople === undefined}>
-          <span className="text-lg">📷 {busy ? t('home.preparing') : t('home.quickScan')}</span>
+          <span className="inline-flex items-center gap-2 text-lg">
+            <Icon name="camera" size={20} />
+            {busy ? t('home.preparing') : t('home.quickScan')}
+          </span>
           <span className="text-xs font-normal opacity-90">{t('home.quickScanHelp')}</span>
         </PhotoPicker>
       )}
       <Button variant="ghost" className="w-full" onClick={() => navigate({ name: 'newSession' })}>
-        ＋ {t('home.manualSession')}
+        <Icon name="plus" size={16} />
+        {t('home.manualSession')}
       </Button>
       {needsBackup && (
         <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
