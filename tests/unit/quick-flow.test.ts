@@ -49,6 +49,15 @@ describe('accepting scanned receipts', () => {
     expect(saved.receipts[1]!.payment).toEqual({ kind: 'single', memberId: j!.id });
     expect(saved.receipts[1]!.paymentAuto).toBeUndefined();
   });
+  test('a receipt whose date was not read takes the session date; a date that was read is kept', async () => {
+    const [r] = await Promise.all(['R'].map((i) => savePerson(db, person(i))));
+    const s = newSession({ members: [memberFromPerson(r!)], date: '2026-12-04' });
+    await saveSession(db, s);
+    expect(await acceptReceipts(s.id, [newReceipt({ date: '2026-07-08' }), newReceipt({ date: null })])).toBe(true);
+    const saved = (await db.sessions.get(s.id))!;
+    expect(saved.date).toBe('2026-12-04');
+    expect(saved.receipts.map((x) => x.date)).toEqual(['2026-07-08', '2026-12-04']);
+  });
   test('accepting the same receipts twice (double tap) adds them once', async () => {
     const [r] = await Promise.all(['R'].map((i) => savePerson(db, person(i))));
     const s = newSession({ members: [memberFromPerson(r!)] });

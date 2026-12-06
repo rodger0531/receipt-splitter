@@ -39,7 +39,9 @@ export async function acceptReceipts(sessionId: string, receipts: Receipt[]): Pr
         r.paymentAuto = true;
       }
     }
-    s.receipts.push(...receipts);
     if (!s.date) s.date = receipts.find((r) => r.date)?.date ?? s.date;
+    // A date the scan could not read (it is printed inverted, or cropped out of the photo) defaults to the session's day.
+    for (const r of receipts) r.date ??= s.date;
+    s.receipts.push(...receipts);
   });
 }
