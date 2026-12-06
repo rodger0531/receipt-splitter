@@ -64,12 +64,6 @@ export function HomePage() {
         <Icon name="plus" size={16} />
         {t('home.manualSession')}
       </Button>
-      {needsBackup && (
-        <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
-          <span>{t('home.backupReminder')}</span>
-          <Button onClick={() => navigate({ name: 'settings' })}>{t('home.backupNow')}</Button>
-        </div>
-      )}
       <h2 className="px-1 pt-2 text-sm font-semibold text-slate-500">{t('home.sessions')}</h2>
       {sessions?.length === 0 && <p className="px-1 text-sm text-slate-500">{t('home.empty')}</p>}
       <ul className="flex flex-col gap-2">
@@ -96,6 +90,12 @@ export function HomePage() {
           );
         })}
       </ul>
+      {needsBackup && (
+        <div className="flex items-center justify-between gap-2 mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
+          <span>{t('home.backupReminder')}</span>
+          <Button onClick={() => navigate({ name: 'settings' })}>{t('home.backupNow')}</Button>
+        </div>
+      )}
     </Page>
   );
 }

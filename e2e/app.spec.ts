@@ -98,6 +98,16 @@ test('assign: each receipt folds away on its own', async ({ page }) => {
   await expect(page.getByText('衛生紙', { exact: true })).toBeVisible();
 });
 
+test('home: the backup reminder sits below the sessions', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.goto('./');
+  const session = page.getByRole('button', { name: /E2E trip/ });
+  const reminder = page.getByText('請定期備份');
+  await expect(session).toBeVisible();
+  await expect(reminder).toBeVisible();
+  expect((await reminder.boundingBox())!.y).toBeGreaterThan((await session.boundingBox())!.y);
+});
+
 test('quick start: photo from the home screen → scanned, added, assign → share', async ({ page }) => {
   test.setTimeout(240_000);
   const noExternal = guardNetwork(page);
