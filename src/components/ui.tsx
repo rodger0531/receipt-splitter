@@ -1,9 +1,15 @@
 // Small accessible building blocks (≥44 px touch targets).
 import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { config } from '@fortawesome/fontawesome-svg-core';
+import '@fortawesome/fontawesome-svg-core/styles.css';
+import { faArrowDown, faArrowRight, faArrowUp, faCamera, faCheck, faChevronLeft, faEllipsis, faGear, faImage, faLock, faPlus, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { create } from 'zustand';
 import { parseMoney, toDecimalString } from '../core/money.ts';
 import type { Member } from '../core/types.ts';
 import { useT } from '../app/i18n.ts';
+
+config.autoAddCss = false; // the stylesheet is imported above
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -20,44 +26,34 @@ export function Button({ variant = 'secondary', className, ...p }: ButtonHTMLAtt
   return <button type="button" className={cx(buttonBase, 'min-h-11 gap-2 rounded-xl px-4 text-sm font-medium', variantStyles[variant], className)} {...p} />;
 }
 
-// Line icons drawn on a 24 × 24 grid (stroke = currentColor), so they scale crisply and follow the text colour.
+// Font Awesome (free, solid) icons. Only the ones listed here are bundled; the CSS is imported once, not injected at runtime.
 const ICONS = {
-  back: <path d="M15 5l-7 7 7 7" />,
-  close: <path d="M6 6l12 12M18 6L6 18" />,
-  up: <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />,
-  down: <path d="M12 5v14M18.5 12.5L12 19l-6.5-6.5" />,
-  more: (
-    <g fill="currentColor" stroke="none">
-      <circle cx="5" cy="12" r="2" />
-      <circle cx="12" cy="12" r="2" />
-      <circle cx="19" cy="12" r="2" />
-    </g>
-  ),
-  settings: (
-    <>
-      <circle cx="12" cy="12" r="3" />
-      <circle cx="12" cy="12" r="6.5" />
-      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
-        <path key={a} d="M12 2.5v3" strokeWidth={3} transform={`rotate(${a} 12 12)`} />
-      ))}
-    </>
-  ),
+  back: faChevronLeft,
+  close: faXmark,
+  up: faArrowUp,
+  down: faArrowDown,
+  more: faEllipsis,
+  settings: faGear,
+  plus: faPlus,
+  check: faCheck,
+  next: faArrowRight,
+  camera: faCamera,
+  gallery: faImage,
+  lock: faLock,
+  warning: faTriangleExclamation,
 } as const;
 export type IconName = keyof typeof ICONS;
 
-export function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      {ICONS[name]}
-    </svg>
-  );
+/** Decorative icon (hidden from screen readers; name the control with text or `aria-label`). Scales with `size` px and follows the text colour. */
+export function Icon({ name, size = 24, className }: { name: IconName; size?: number; className?: string }) {
+  return <FontAwesomeIcon icon={ICONS[name]} className={className} style={{ fontSize: size }} fixedWidth aria-hidden="true" focusable="false" />;
 }
 
 /** A square icon-only button: 48 px (44 px when `small`), named for screen readers by `label`. */
 export function IconButton({ icon, label, variant = 'ghost', small, className, ...p }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { icon: IconName; label: string; variant?: Variant; small?: boolean }) {
   return (
     <button type="button" aria-label={label} title={label} className={cx(buttonBase, 'shrink-0 rounded-xl', small ? 'h-11 w-11' : 'h-12 w-12', variantStyles[variant], className)} {...p}>
-      <Icon name={icon} size={small ? 24 : 28} />
+      <Icon name={icon} size={small ? 20 : 24} />
     </button>
   );
 }
