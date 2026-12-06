@@ -73,6 +73,31 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   noExternal();
 });
 
+test('assign: each receipt folds away on its own', async ({ page }) => {
+  await seedPeopleAndSession(page, { defaultR: true });
+  for (const [name, amount] of [['衛生紙', '419'], ['櫻桃', '399']]) {
+    await page.getByRole('button', { name: '手動新增收據' }).click();
+    await addLine(page, name!, amount!);
+    await page.getByRole('button', { name: '返回' }).click();
+  }
+  await page.getByRole('button', { name: '分配品項' }).click();
+
+  const first = page.getByRole('button', { name: /^1\. 手動/ });
+  const second = page.getByRole('button', { name: /^2\. 手動/ });
+  await expect(first).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('衛生紙', { exact: true })).toBeVisible();
+
+  await first.click();
+  await expect(first).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('衛生紙', { exact: true })).toBeHidden();
+  await expect(first).toContainText('未分配 1'); // what is still open stays visible while folded
+  await expect(second).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('櫻桃', { exact: true })).toBeVisible();
+
+  await first.click();
+  await expect(page.getByText('衛生紙', { exact: true })).toBeVisible();
+});
+
 test('quick start: photo from the home screen → scanned, added, assign → share', async ({ page }) => {
   test.setTimeout(240_000);
   const noExternal = guardNetwork(page);

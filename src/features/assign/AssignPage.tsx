@@ -31,6 +31,7 @@ export function AssignPage({ id }: { id: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkMembers, setBulkMembers] = useState<string[]>([]);
   const [custom, setCustom] = useState<Chargeable | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // receipt ids folded away
   const [barRef, barHeight] = useHeight<HTMLDivElement>(144);
   if (!session) return null;
   const order = session.members.map((m) => m.personId);
@@ -93,30 +94,55 @@ export function AssignPage({ id }: { id: string }) {
         ))}
       </div>
 
-      {all.map(({ r, i, cs }) => (
-        <section key={r.id} className="flex flex-col gap-2">
-          <h2 className="px-1 pt-1 text-sm font-semibold text-slate-500">{receiptTitle(r, i, t)}</h2>
-          {cs.filter(visible).map((c) => (
-            <ChargeRow
-              key={c.id}
-              c={c}
-              session={session}
-              t={t}
-              selecting={selecting}
-              selected={selected.has(c.id)}
-              onSelect={() => {
-                const next = new Set(selected);
-                if (next.has(c.id)) next.delete(c.id);
-                else next.add(c.id);
-                setSelected(next);
-              }}
-              onToggle={(m) => assign(c, (current) => toggleMember(current, m, order))}
-              onAll={() => assign(c, everyone(order))}
-              onCustom={() => setCustom(c)}
-            />
-          ))}
-        </section>
-      ))}
+      {all.map(({ r, i, cs }) => {
+        const isOpen = !collapsed.has(r.id);
+        const todo = cs.filter((c) => c.origin !== 'manual' && c.net !== null && c.net !== 0).length;
+        return (
+          <section key={r.id} className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold text-slate-500">
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center gap-2 rounded-xl px-1 text-left focus-visible:outline-2 focus-visible:outline-teal-600"
+                aria-expanded={isOpen}
+                aria-controls={`receipt-${r.id}`}
+                onClick={() =>
+                  setCollapsed((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(r.id)) next.delete(r.id);
+                    else next.add(r.id);
+                    return next;
+                  })
+                }
+              >
+                <Icon name="expand" size={14} className={`transition-transform ${isOpen ? '' : '-rotate-90'}`} />
+                <span className="flex-1">{receiptTitle(r, i, t)}</span>
+                {!isOpen && todo > 0 ? <Badge tone="amber">{t('assign.unassigned')} {todo}</Badge> : <span className="text-xs font-normal">{t('receipt.lines', { n: cs.length })}</span>}
+              </button>
+            </h2>
+            <div id={`receipt-${r.id}`} hidden={!isOpen} className="flex flex-col gap-2">
+              {cs.filter(visible).map((c) => (
+                <ChargeRow
+                  key={c.id}
+                  c={c}
+                  session={session}
+                  t={t}
+                  selecting={selecting}
+                  selected={selected.has(c.id)}
+                  onSelect={() => {
+                    const next = new Set(selected);
+                    if (next.has(c.id)) next.delete(c.id);
+                    else next.add(c.id);
+                    setSelected(next);
+                  }}
+                  onToggle={(m) => assign(c, (current) => toggleMember(current, m, order))}
+                  onAll={() => assign(c, everyone(order))}
+                  onCustom={() => setCustom(c)}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
 
       {!selecting && (
         <>

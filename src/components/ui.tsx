@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { config } from '@fortawesome/fontawesome-svg-core';
 import '@fortawesome/fontawesome-svg-core/styles.css';
-import { faArrowDown, faArrowRight, faArrowUp, faCamera, faCheck, faChevronLeft, faEllipsis, faGear, faImage, faLock, faPlus, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faArrowDown, faArrowRight, faArrowUp, faCamera, faCheck, faChevronDown, faChevronLeft, faEllipsis, faGear, faImage, faLock, faPlus, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { create } from 'zustand';
 import { parseMoney, toDecimalString } from '../core/money.ts';
@@ -29,6 +29,7 @@ export function Button({ variant = 'secondary', className, ...p }: ButtonHTMLAtt
 // Font Awesome (free, solid) icons. Only the ones listed here are bundled; the CSS is imported once, not injected at runtime.
 const ICONS = {
   back: faChevronLeft,
+  expand: faChevronDown,
   close: faXmark,
   up: faArrowUp,
   down: faArrowDown,
