@@ -3,7 +3,9 @@ import type { ReceiptStatus } from '../core/session.ts';
 import { receiptStatus } from '../core/session.ts';
 import type { Allocation, Member, Payment, Receipt, Session } from '../core/types.ts';
 import { allocationMembers } from '../core/allocation.ts';
-import { Badge, Icon } from '../components/ui.tsx';
+import { Badge, Button, Icon } from '../components/ui.tsx';
+import { navigate } from '../app/router.ts';
+import { Page } from '../app/Shell.tsx';
 import type { SessionProgress, Step } from '../core/progress.ts';
 import type { T } from '../app/i18n.ts';
 
@@ -36,7 +38,8 @@ export const receiptTitle = (r: Receipt, index: number, t: T) => {
 /** Whether a member is referenced by any assignment or payment in the session. */
 export function memberInUse(s: Session, personId: string): boolean {
   const inAlloc = (a: { allocation: Allocation } | null) => !!a && allocationMembers(a.allocation).includes(personId);
-  const inPayment = (p: Payment | null) => !!p && (p.kind === 'single' ? p.memberId === personId : p.parts.some((x) => x.memberId === personId));
+  // A NT$0 part of a split payment is not a payment (a split lists everyone).
+  const inPayment = (p: Payment | null) => !!p && (p.kind === 'single' ? p.memberId === personId : p.parts.some((x) => x.memberId === personId && x.amount !== 0));
   return s.receipts.some((r) => r.lines.some((l) => inAlloc(l.assignment)) || r.adjustments.some((a) => inAlloc(a.assignment)) || inPayment(r.payment));
 }
 
@@ -113,5 +116,17 @@ export function Steps({ progress, t, compact }: { progress: SessionProgress; t: 
         </li>
       ))}
     </ol>
+  );
+}
+
+/** A session that is not on this device (deleted, or a broken link): say so, with the way home. */
+export function MissingSession({ t }: { t: T }) {
+  return (
+    <Page title="—" back={{ name: 'home' }}>
+      <p className="px-1 text-sm text-secondary">{t('session.missing')}</p>
+      <Button variant="primary" onClick={() => navigate({ name: 'home' })}>
+        {t('session.missingHome')}
+      </Button>
+    </Page>
   );
 }

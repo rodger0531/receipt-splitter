@@ -1,9 +1,25 @@
 // Versioned JSON backup. No photos, no identifiers beyond what the user typed.
 import { nowIso } from '../core/factory.ts';
-import type { Session } from '../core/types.ts';
+import type { Person, Session } from '../core/types.ts';
 import type { AppDB } from './db.ts';
 import { priceRecords } from '../core/prices.ts';
-import { forgetPrices, syncPrices } from './repo.ts';
+import { forgetPrices, PRICES_CLEARED, syncPrices } from './repo.ts';
+
+/**
+ * People merged in from another device whose initials are taken here by someone else (a different id) get a free
+ * variant (J → J2), so two active people never share initials.
+ */
+async function withUniqueInitials(db: AppDB, incoming: Person[]): Promise<Person[]> {
+  const ids = new Set(incoming.map((p) => p.id));
+  const taken = new Set((await db.people.toArray()).filter((p) => !p.archived && !ids.has(p.id)).map((p) => p.initials.toUpperCase()));
+  return incoming.map((p) => {
+    if (p.archived) return p;
+    let initials = p.initials;
+    for (let n = 2; taken.has(initials.toUpperCase()); n++) initials = `${p.initials.slice(0, 4 - String(n).length)}${n}`;
+    taken.add(initials.toUpperCase());
+    return initials === p.initials ? p : { ...p, initials };
+  });
+}
 import { BACKUP_FORMAT, backupSchema, type Backup } from './schemas.ts';
 
 export async function exportBackup(db: AppDB): Promise<Backup> {
@@ -45,14 +61,18 @@ export function previewBackup(text: string): BackupPreview {
 export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | 'replace'): Promise<void> {
   await db.transaction('rw', [db.people, db.presets, db.sessions, db.skuNames, db.draftPhotos, db.settings, db.prices], async () => {
     if (mode === 'replace') {
-      // Draft photos and session-scoped settings belong to the sessions being replaced.
+      // Draft photos, session-scoped settings and the price history belong to the data being replaced (prices
+      // cleared here say nothing about the backup's).
       await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.skuNames.clear(), db.draftPhotos.clear(), db.prices.clear()]);
       await db.settings.where('key').startsWith('payerForSession:').delete();
+      await db.settings.delete(PRICES_CLEARED);
     }
-    await db.people.bulkPut(backup.people);
+    await db.people.bulkPut(mode === 'merge' ? await withUniqueInitials(db, backup.people as Person[]) : backup.people);
     await db.presets.bulkPut(backup.presets);
     await db.sessions.bulkPut(backup.sessions as never);
     await db.skuNames.bulkPut(backup.skuNames);
+    // A session from the backup replaces the one here, and so do its prices.
+    for (const s of backup.sessions) await db.prices.where('sessionId').equals(s.id).delete();
     if (backup.prices) {
       // The backup's own price history, as it was: it may hold trips deleted since, and leave out what was cleared.
       // A reviewed receipt with no prices in it was cleared, and stays out when its session is saved again.

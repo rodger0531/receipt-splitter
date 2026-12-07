@@ -32,7 +32,9 @@ export async function acceptReceipts(sessionId: string, receipts: Receipt[]): Pr
   return mutateSession(sessionId, (s) => {
     const isMember = !!payer && s.members.some((m) => m.personId === payer);
     const present = new Set(s.receipts.map((r) => r.id));
-    receipts = structuredClone(receipts).filter((r) => !present.has(r.id));
+    // An invoice already in the session (its QR code scanned before) is the same purchase: not added again.
+    const invoices = new Set(s.receipts.map((r) => r.invoiceNumber).filter(Boolean));
+    receipts = structuredClone(receipts).filter((r) => !present.has(r.id) && !(r.invoiceNumber && invoices.has(r.invoiceNumber)));
     for (const r of receipts) {
       if (!r.payment && isMember) {
         r.payment = { kind: 'single', memberId: payer };

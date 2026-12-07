@@ -69,6 +69,8 @@ export type Receipt = {
   warnings: string[];
   photos: { photoId: string; region: BBox | null }[];
   reviewed: boolean;
+  /** The e-invoice number from its QR code, when one was read: the same invoice is never added twice. */
+  invoiceNumber?: string;
 };
 
 export type Session = {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { localDate, memberFromPerson, newSession } from '../../core/factory.ts';
 import { db } from '../../storage/db.ts';
 import { saveSession, setSuggestedPayer } from '../../storage/repo.ts';
@@ -34,7 +34,13 @@ export function NewSessionPage() {
     if (!next.includes(defaultMemberId)) setDefault('');
   };
 
+  // One session per tap, however fast the second tap comes.
+  const creating = useRef(false);
+  const [busy, setBusy] = useState(false);
   const create = async () => {
+    if (creating.current) return;
+    creating.current = true;
+    setBusy(true);
     const members = memberIds.map((id) => people!.find((p) => p.id === id)!).map(memberFromPerson);
     const s = await saveSession(db, newSession({ name: name.trim() || t('session.namePlaceholder', { date: date.slice(5).replace('-', '/') }), date: date || null, members, defaultMemberId: defaultMemberId || null }));
     const preset = presets?.find((p) => p.id === presetId);
@@ -78,7 +84,7 @@ export function NewSessionPage() {
           )}
         </Field>
       </Card>
-      <Button variant="primary" disabled={memberIds.length === 0} onClick={() => void create()}>
+      <Button variant="primary" disabled={memberIds.length === 0 || busy} onClick={() => void create().finally(() => ((creating.current = false), setBusy(false)))}>
         {memberIds.length ? t('session.create') : t('session.needMembers')}
       </Button>
     </Page>

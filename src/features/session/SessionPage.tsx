@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { memberFromPerson, newReceipt } from '../../core/factory.ts';
 import { formatMoney } from '../../core/money.ts';
@@ -14,7 +14,7 @@ import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
-import { memberInUse, nextLabel, receiptTitle, sessionTotal, StatusBadge, Steps } from '../common.tsx';
+import { memberInUse, MissingSession, nextLabel, receiptTitle, sessionTotal, StatusBadge, Steps } from '../common.tsx';
 import { PayerChips } from './PayerChips.tsx';
 import { ReturnOfBanner, ReturnSheet, ReturnsCard } from './Returns.tsx';
 import { returnableLines } from '../../core/returns.ts';
@@ -25,10 +25,11 @@ export function SessionPage({ id }: { id: string }) {
   const [details, setDetails] = useState(false);
   const [menu, setMenu] = useState(false);
   const [returning, setReturning] = useState(false);
+  const adding = useRef(false);
   // Photos picked earlier but not scanned (the scan was left or the app closed): offer to finish.
   const unscanned = useLiveQuery(() => unscannedPhotos(db, id).then((p) => p.length), [id]);
   if (session === undefined) return null;
-  if (session === null) return <Page title="—" back={{ name: 'home' }}>{null}</Page>;
+  if (session === null) return <MissingSession t={t} />;
   const total = sessionTotal(session);
   const progress = sessionProgress(session);
 
@@ -38,6 +39,16 @@ export function SessionPage({ id }: { id: string }) {
     navigate({ name: 'capture', id });
   };
   const addManual = async () => {
+    // One receipt per tap: a second tap while the first is saved does nothing.
+    if (adding.current) return;
+    adding.current = true;
+    try {
+      await addManualReceipt();
+    } finally {
+      adding.current = false;
+    }
+  };
+  const addManualReceipt = async () => {
     const r = newReceipt({ section: 'manual', date: session.date });
     await mutateSession(id, (s) => void s.receipts.push(r));
     navigate({ name: 'receipt', id, receiptId: r.id });
@@ -232,6 +243,8 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
     void mutateSession(id, (s) => {
       s.members = s.members.filter((m) => m.personId !== personId);
       if (s.defaultMemberId === personId) s.defaultMemberId = null;
+      // Their NT$0 parts of split payments go with them (a payer outside the session blocks settling).
+      for (const r of s.receipts) if (r.payment?.kind === 'split') r.payment.parts = r.payment.parts.filter((x) => x.memberId !== personId);
     });
   };
   return (

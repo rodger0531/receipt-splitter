@@ -1,5 +1,6 @@
 // IndexedDB via Dexie. Everything stays in this browser on this device.
 import Dexie, { type EntityTable } from 'dexie';
+import { itemKey } from '../core/items.ts';
 import { priceRecords, type PriceRecord } from '../core/prices.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
 import type { SkuName } from './schemas.ts';
@@ -36,13 +37,18 @@ export class AppDB extends Dexie {
       });
     // A session's returns, found by index.
     this.version(3).stores({ sessions: 'id, updatedAt, returnOf.sessionId' });
-    // Items without a product number are keyed by shop and name: the history is rebuilt from the sessions.
+    // Items without a product number are keyed by shop and name ("n:鮮奶" → "n:costco:鮮奶"). Records are rekeyed in
+    // place, so prices from deleted trips stay; their shop is taken from the receipt when it still exists, else Costco
+    // (the only shop with unnumbered lines before invoice QR codes).
     this.version(4)
       .stores({})
       .upgrade(async (tx) => {
         const sessions = (await tx.table('sessions').toArray()) as Session[];
-        await tx.table('prices').clear();
-        await tx.table('prices').bulkPut(sessions.flatMap(priceRecords));
+        const shop = new Map(sessions.flatMap((s) => s.receipts.map((r) => [r.id, r.merchant] as const)));
+        await tx.table('prices').toCollection().modify((p: PriceRecord) => {
+          if (p.sku || !p.key.startsWith('n:')) return;
+          p.key = itemKey({ sku: null, description: p.key.slice(2) }, shop.get(p.receiptId) ?? 'Costco') ?? p.key;
+        });
       });
   }
 }

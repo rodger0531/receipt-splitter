@@ -68,3 +68,21 @@ describe('accepting scanned receipts', () => {
     expect((await db.sessions.get(s.id))!.receipts.map((x) => x.id)).toEqual([scanned[0]!.id]);
   });
 });
+
+describe('invoices and returns in the session', () => {
+  test('an invoice already in the session is not added again', async () => {
+    const s = await saveSession(db, newSession({ receipts: [newReceipt({ invoiceNumber: 'AB12345678' })] }));
+    await acceptReceipts(s.id, [newReceipt({ invoiceNumber: 'AB12345678' }), newReceipt({ invoiceNumber: 'CD12345678' })]);
+    expect((await db.sessions.get(s.id))!.receipts.map((r) => r.invoiceNumber)).toEqual(['AB12345678', 'CD12345678']);
+  });
+
+  test('quick start takes people and payer from the last trip, not from a return made since', async () => {
+    const [r, j] = await Promise.all(['R', 'J'].map((i) => savePerson(db, person(i))));
+    const members = [r!, j!].map(memberFromPerson);
+    await saveSession(db, newSession({ members, receipts: [newReceipt({ payment: { kind: 'single', memberId: r!.id } })] }));
+    await new Promise((res) => setTimeout(res, 5)); // a later updatedAt
+    await saveSession(db, newSession({ members, returnOf: { sessionId: 'x', name: 'x' }, receipts: [newReceipt({ lines: [newLine({ amount: -100 })], printedTotal: -100, payment: { kind: 'single', memberId: j!.id } })] }));
+    const s = (await startQuickSession(db, '2026-12-07'))!;
+    expect(await getSuggestedPayer(db, s.id)).toBe(r!.id);
+  });
+});

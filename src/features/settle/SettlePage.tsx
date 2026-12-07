@@ -12,7 +12,7 @@ import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, Icon, MemberChip, toast, useHeight } from '../../components/ui.tsx';
-import { download, memberById, receiptTitle } from '../common.tsx';
+import { download, memberById, receiptTitle, MissingSession } from '../common.tsx';
 import { isTransferPaid, setTransferPaid } from '../../core/progress.ts';
 import { ReturnOfBanner } from '../session/Returns.tsx';
 
@@ -37,6 +37,7 @@ export function SettlePage({ id }: { id: string }) {
   // Detailed or transfers-only summary; the last choice is kept for next time.
   const detail = useLiveQuery(() => getSetting<'full' | 'transfers'>(db, 'summaryDetail', 'full'), []) ?? 'full';
   const [barRef, barHeight] = useHeight<HTMLDivElement>(112);
+  if (session === null) return <MissingSession t={t} />;
   if (!session) return null;
   const st = settleSession(session);
   const invariantErrors = checkSettlement(st);

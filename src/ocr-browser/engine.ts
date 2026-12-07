@@ -30,7 +30,15 @@ export type BrowserEngine = OcrEngine & { terminate(): Promise<void> };
 export async function createBrowserEngine(onLoading?: () => void): Promise<BrowserEngine> {
   onLoading?.();
   const corePath = asset((await simd()) ? 'core/tesseract-core-simd-lstm.wasm.js' : 'core/tesseract-core-lstm.wasm.js');
-  const opts = { workerPath: asset('worker.min.js'), corePath, langPath: asset('tessdata'), gzip: true, cacheMethod: 'none', workerBlobURL: false };
+  // A worker that fails to start (a language file that does not load) reports it only to `errorHandler`: tesseract.js
+  // then never settles createWorker. Every Tesseract call races this, so the scan fails with the error instead of
+  // waiting forever.
+  let fail: (e: Error) => void = () => undefined;
+  const failed = new Promise<never>((_, reject) => (fail = reject));
+  failed.catch(() => undefined); // only awaited through `guard`
+  const guard = <T>(p: Promise<T>): Promise<T> => Promise.race([p, failed]);
+  const errorHandler = (e: unknown) => fail(e instanceof Error ? e : new Error(`OCR engine: ${String(e)}`));
+  const opts = { workerPath: asset('worker.min.js'), corePath, langPath: asset('tessdata'), gzip: true, cacheMethod: 'none', workerBlobURL: false, errorHandler };
   let text: Worker | null = null;
   let digits: Worker | null = null;
   // Load PaddleOCR alongside the Tesseract layout pass; if it cannot load, read with Tesseract.
@@ -44,9 +52,9 @@ export async function createBrowserEngine(onLoading?: () => void): Promise<Brows
   );
   let paddleOk = true;
   const tesseractLines = async (img: Gray, mode: 'auto' | 'block') => {
-    text ??= await createWorker('chi_tra+eng', OEM.LSTM_ONLY, opts);
-    await text.setParameters({ tessedit_pageseg_mode: mode === 'auto' ? PSM.AUTO : PSM.SINGLE_BLOCK, preserve_interword_spaces: '1' });
-    const { data } = await text.recognize(grayCanvas(img) as OffscreenCanvas, {}, { blocks: true });
+    text ??= await guard(createWorker('chi_tra+eng', OEM.LSTM_ONLY, opts));
+    await guard(text.setParameters({ tessedit_pageseg_mode: mode === 'auto' ? PSM.AUTO : PSM.SINGLE_BLOCK, preserve_interword_spaces: '1' }));
+    const { data } = await guard(text.recognize(grayCanvas(img) as OffscreenCanvas, {}, { blocks: true }));
     const out: EngineLine[] = [];
     for (const b of data.blocks ?? []) for (const p of b.paragraphs) for (const l of p.lines) out.push({ text: l.text, confidence: l.confidence, bbox: l.bbox });
     return out;
@@ -71,9 +79,9 @@ export async function createBrowserEngine(onLoading?: () => void): Promise<Brows
       return tesseractLines(img, mode);
     },
     async text(img, whitelist) {
-      digits ??= await createWorker('eng', OEM.LSTM_ONLY, opts);
-      await digits.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE, tessedit_char_whitelist: whitelist });
-      return (await digits.recognize(grayCanvas(img) as OffscreenCanvas)).data.text;
+      digits ??= await guard(createWorker('eng', OEM.LSTM_ONLY, opts));
+      await guard(digits.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE, tessedit_char_whitelist: whitelist }));
+      return (await guard(digits.recognize(grayCanvas(img) as OffscreenCanvas))).data.text;
     },
     async terminate() {
       paddleOk = false;

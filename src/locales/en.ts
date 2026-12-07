@@ -61,6 +61,8 @@ export const en = {
   'presets.defaultPayer': 'Default payer',
   'presets.removeConfirm': 'Delete preset {name}?',
 
+  'session.missing': 'This session is not here: it may have been deleted, or the link is incomplete.',
+  'session.missingHome': 'Go home',
   'session.new': 'New session',
   'session.name': 'Session name',
   'session.namePlaceholder': 'Costco {date}',
@@ -175,6 +177,7 @@ export const en = {
   'assign.percentLeft': '{n}% still to assign',
   'assign.fixedRest': 'The remaining {amount} is split between {n}',
   'assign.fixedRestNone': 'Remaining {amount}: tap members to split it',
+  'assign.fixedCovered': 'The fixed amounts cover the whole line',
   'assign.fixedOver': 'Fixed amounts exceed the line by {amount}',
   'assign.sharesHelp': 'e.g. 1 : 2 for one third / two thirds',
   'assign.percentHelp': 'Must add up to 100%',
@@ -266,6 +269,7 @@ export const en = {
   'capture.moveUp': 'Move up',
   'capture.moveDown': 'Move down',
   'capture.remove': 'Remove photo',
+  'capture.duplicateInvoice': 'This invoice is already in the session; it is not added again.',
   'capture.uncovered': 'Another receipt in the photo had no readable header. Check that it is complete, or retake the photo.',
   'capture.offlineFirst': 'The OCR engine and model download once (about 55 MB, Wi‑Fi recommended) and then work offline.',
 

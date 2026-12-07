@@ -5,7 +5,7 @@ import { db } from '../../storage/db.ts';
 import { returnedLines } from '../../core/returns.ts';
 import { useReturnsOf } from '../session/Returns.tsx';
 import { allocate, allocationMembers, allocationRatios, validateAllocation } from '../../core/allocation.ts';
-import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
+import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone, percentToShares, sharesFromInput, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
 import { chargeables, computeOwed, type Chargeable } from '../../core/session.ts';
 import { toNumber } from '../../core/rational.ts';
@@ -15,7 +15,7 @@ import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Badge, Button, Card, confirmDialog, Icon, MemberChip, MoneyInput, type ChipShare, Sheet, toast, useHeight } from '../../components/ui.tsx';
-import { receiptTitle } from '../common.tsx';
+import { receiptTitle, MissingSession } from '../common.tsx';
 import { readPref, writePref } from '../../app/localPrefs.ts';
 
 type AssignMode = 'line' | 'person';
@@ -61,6 +61,7 @@ export function AssignPage({ id }: { id: string }) {
   const others = useLiveQuery(() => db.sessions.where('id').notEqual(id).toArray(), [id]);
   const history = useMemo(() => (others && session ? splitHistory(others, session) : new Map()), [others, session?.id, session?.date, session?.createdAt]); // eslint-disable-line react-hooks/exhaustive-deps -- only the day matters
   const returns = useReturnsOf(id);
+  if (session === null) return <MissingSession t={t} />;
   if (!session) return null;
   // Lines refunded later (a return of this session): marked, never changed here.
   const returned = returnedLines(session, returns ?? []);
@@ -521,13 +522,15 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
 
   let allocation: Allocation | null = null;
   if (mode === 'shares') {
-    const shares = ids.map((m) => ({ memberId: m, weight: Number(weights[m] || 0) })).filter((s) => s.weight > 0);
-    allocation = shares.length ? (shares.length === 1 ? { kind: 'sole', memberId: shares[0]!.memberId } : { kind: 'shares', shares }) : null;
+    allocation = sharesFromInput(ids.map((m) => ({ memberId: m, text: weights[m] ?? '' })));
   } else if (mode === 'percent') {
     allocation = percentToShares(ids.map((m) => ({ memberId: m, percent: Number(weights[m] || 0) })));
   } else {
     const f = ids.filter((m) => (fixed[m] ?? 0) > 0).map((m) => ({ memberId: m, amount: fixed[m]! }));
-    const rest = ids.filter((m) => restIds.includes(m));
+    // With nobody picked for the rest, fixed amounts that cover the line exactly need no one: the NT$0 rest goes to
+    // those with amounts.
+    const covered = c.net !== null && f.length > 0 && f.reduce((s, x) => s + x.amount, 0) === c.net;
+    const rest = restIds.length ? ids.filter((m) => restIds.includes(m)) : covered ? f.map((x) => x.memberId) : [];
     if (rest.length) allocation = { kind: 'fixed', fixed: f, remainder: rest.length === 1 ? { kind: 'sole', memberId: rest[0]! } : { kind: 'equal', memberIds: rest } };
   }
   const errors = allocation && c.net !== null ? validateAllocation(allocation, c.net, ids) : [];
@@ -567,7 +570,7 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
                 inputMode="decimal"
                 className="min-h-11 rounded-control border border-line-strong px-3 text-right"
                 value={weights[m.personId] ?? ''}
-                onChange={(e) => setWeights({ ...weights, [m.personId]: e.target.value.normalize('NFKC').replace(mode === 'percent' ? /[^\d.]/g : /\D/g, '') })}
+                onChange={(e) => setWeights({ ...weights, [m.personId]: e.target.value.normalize('NFKC').replace(/[^\d.]/g, '') })}
                 placeholder={mode === 'percent' ? '%' : '0'}
               />
             )}
@@ -582,7 +585,7 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
       )}
       {mode === 'fixed' && c.net !== null && (
         <p className={`mt-2 text-sm tabular-nums ${fixedLeft < 0 ? 'text-danger' : 'text-secondary'}`} role="status">
-          {fixedLeft < 0 ? t('assign.fixedOver', { amount: formatMoney(-fixedLeft) }) : restIds.length ? t('assign.fixedRest', { amount: formatMoney(fixedLeft), n: restIds.length }) : t('assign.fixedRestNone', { amount: formatMoney(fixedLeft) })}
+          {fixedLeft < 0 ? t('assign.fixedOver', { amount: formatMoney(-fixedLeft) }) : restIds.length ? t('assign.fixedRest', { amount: formatMoney(fixedLeft), n: restIds.length }) : fixedLeft === 0 ? t('assign.fixedCovered') : t('assign.fixedRestNone', { amount: formatMoney(fixedLeft) })}
         </p>
       )}
       {errors.length > 0 && !(mode === 'fixed' && fixedLeft < 0) && <p className="mt-2 text-sm text-danger">{t('assign.invalid', { message: errors.join('; ') })}</p>}

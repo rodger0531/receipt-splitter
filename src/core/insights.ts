@@ -1,6 +1,5 @@
 // Spending over time: what each person's share came to per month, and where it was spent.
 import { sessionDay } from './factory.ts';
-import { MINOR_PER_UNIT } from './money.ts';
 import { toNumber } from './rational.ts';
 import { settleSession } from './settle.ts';
 import type { Money, Receipt, Session } from './types.ts';
@@ -58,8 +57,8 @@ export function monthlySpending(sessions: readonly Session[], month: string): Mo
     month,
     total,
     people: [...people].map(([personId, amount]) => ({ personId, amount })).filter((p) => p.amount !== 0).sort(largest),
-    // Receipt amounts are exact fractions; shown to the dollar.
-    places: [...places.values()].map((p) => ({ place: p.place, amount: Math.round(p.amount / MINOR_PER_UNIT) * MINOR_PER_UNIT })).filter((p) => p.amount !== 0).sort(largest),
+    // Receipt amounts are exact fractions (a third of NT$100): kept to the cent, like the month's total.
+    places: [...places.values()].map((p) => ({ place: p.place, amount: Math.round(p.amount) })).filter((p) => p.amount !== 0).sort(largest),
     sessions: counted,
     unsettled,
   };

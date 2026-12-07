@@ -1,4 +1,5 @@
 // Returns: a small session of refunds, split like the original lines, settled on its own.
+import 'fake-indexeddb/auto';
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { buildReturnSession, invalidPicks, returnableLines, returnedLines } from '../../src/core/returns.ts';
@@ -40,7 +41,7 @@ describe('returns', () => {
     const { s, r, fixed, byDefault } = original();
     const ret = buildReturnSession(s, [{ receiptId: r.id, lineId: fixed.id, amount: 90000 }, { receiptId: r.id, lineId: byDefault.id, amount: 9900 }], 'J', { name: 'x', date: '2026-12-07' });
     const [steak, milk] = ret.receipts[0]!.lines;
-    expect(steak!.assignment?.allocation).toEqual({ kind: 'shares', shares: [{ memberId: 'J', weight: 1 }, { memberId: 'R', weight: 2 }] });
+    expect(steak!.assignment?.allocation).toEqual({ kind: 'shares', shares: [{ memberId: 'R', weight: 2 }, { memberId: 'J', weight: 1 }] });
     expect(milk!.assignment?.allocation).toEqual({ kind: 'sole', memberId: 'J' });
     const st = settleSession(ret);
     expect(st.ok).toBe(true);
@@ -97,4 +98,41 @@ test('a return\'s summary speaks of refunds, without minus signs', async () => {
   expect(text).toContain('refundTotal NT$400');
   expect(text).toContain('👤 R｜refundShare NT$200｜refundReceived NT$400');
   expect(text).not.toMatch(/-NT\$|[ =]-\d/); // (the date has dashes)
+});
+
+describe('returns: cumulative rounding and checks on save', () => {
+  const twoWay = () => {
+    const line = newLine({ description: '雞蛋', amount: 10200, assignment: manual({ kind: 'equal', memberIds: ['R', 'J'] }) });
+    const r = newReceipt({ lines: [line], printedTotal: 10200, payment: { kind: 'single', memberId: 'R' }, reviewed: true });
+    return { s: newSession({ members: [member('R'), member('J')], receipts: [r] }), r, line };
+  };
+
+  test('two half refunds of an even NT$102 split give each person back NT$51 in all', () => {
+    const { s, r, line } = twoWay();
+    const pick = { receiptId: r.id, lineId: line.id, amount: 5100 };
+    const first = buildReturnSession(s, [pick], 'R', { name: 'x', date: '2026-12-07' });
+    const second = buildReturnSession(s, [pick], 'R', { name: 'y', date: '2026-12-08', earlier: [first] });
+    const a = settleSession(first).owed, b = settleSession(second).owed;
+    expect(['R', 'J'].map((id) => -(a.get(id)! + b.get(id)!))).toEqual([5100, 5100]);
+  });
+
+  test('saving a return that exceeds what the line has left is refused, also when edited later', async () => {
+    const { AppDB } = await import('../../src/storage/db.ts');
+    const { saveSession, RefundTooLargeError } = await import('../../src/storage/repo.ts');
+    const db = new AppDB(`test-${crypto.randomUUID()}`);
+    const { s, r, line } = twoWay();
+    await saveSession(db, s);
+    const full = { receiptId: r.id, lineId: line.id, amount: 10200 };
+    const first = buildReturnSession(s, [full], 'R', { name: 'x', date: '2026-12-07' });
+    const second = buildReturnSession(s, [full], 'R', { name: 'y', date: '2026-12-07' });
+    // Two saves at once: one goes through, the other is refused.
+    const results = await Promise.allSettled([saveSession(db, first), saveSession(db, second)]);
+    expect(results.map((x) => x.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect((results.find((x) => x.status === 'rejected') as PromiseRejectedResult).reason).toBeInstanceOf(RefundTooLargeError);
+    // Editing the saved refund up past the line's amount is refused too.
+    const saved = (await db.sessions.where('returnOf.sessionId').equals(s.id).first())!;
+    saved.receipts[0]!.lines[0]!.amount = -10300;
+    saved.receipts[0]!.printedTotal = -10300;
+    await expect(saveSession(db, saved)).rejects.toBeInstanceOf(RefundTooLargeError);
+  });
 });

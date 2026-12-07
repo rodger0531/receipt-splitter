@@ -62,6 +62,8 @@ export const zhTW: Record<MessageKey, string> = {
   'presets.defaultPayer': '預設付款人',
   'presets.removeConfirm': '刪除組合 {name}？',
 
+  'session.missing': '找不到這筆分帳：可能已經刪除，或連結不完整。',
+  'session.missingHome': '回首頁',
   'session.new': '新增分帳',
   'session.name': '名稱',
   'session.namePlaceholder': 'Costco {date}',
@@ -176,6 +178,7 @@ export const zhTW: Record<MessageKey, string> = {
   'assign.percentLeft': '還差 {n}%',
   'assign.fixedRest': '其餘 {amount} 由 {n} 人平分',
   'assign.fixedRestNone': '其餘 {amount}：點選成員來平分',
+  'assign.fixedCovered': '固定金額剛好等於這一項的金額',
   'assign.fixedOver': '固定金額超過品項金額 {amount}',
   'assign.sharesHelp': '例如 1 : 2 代表三分之一 / 三分之二',
   'assign.percentHelp': '加總需為 100%',
@@ -267,6 +270,7 @@ export const zhTW: Record<MessageKey, string> = {
   'capture.moveUp': '上移',
   'capture.moveDown': '下移',
   'capture.remove': '移除照片',
+  'capture.duplicateInvoice': '這張發票已經在這筆分帳裡，不會重複加入。',
   'capture.uncovered': '照片中另一張收據的標頭無法辨識，請確認它是否完整，或重新拍攝。',
   'capture.offlineFirst': '辨識引擎與模型第一次需下載（約 55 MB，建議使用 Wi‑Fi），之後可離線使用。',
 

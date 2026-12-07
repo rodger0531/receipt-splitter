@@ -1,8 +1,11 @@
 // Returns: refunds for lines of an earlier session, as a small session of their own. The original is never changed,
 // so transfers already marked paid there stay paid; the return settles the refund between the same people.
-import { allocate } from './allocation.ts';
+import { allocate, allocationRatios, validateAllocation } from './allocation.ts';
 import { newLine, newReceipt, newSession } from './factory.ts';
+import { SETTLEMENT_QUANTUM } from './money.ts';
+import { frac, mul } from './rational.ts';
 import { chargeables } from './session.ts';
+import { roundShares } from './settle.ts';
 import type { Allocation, Money, Receipt, ReceiptLine, Session } from './types.ts';
 
 /** One returned line: `amount` is the refund (positive), by default the line's net after its coupons. */
@@ -39,8 +42,33 @@ function gcd(a: bigint, b: bigint): bigint {
   return a < 0n ? -a : a;
 }
 
-/** A return session: the picked lines as credits split like the original, paid (as a refund) to `receiverId`. */
-export function buildReturnSession(original: Session, picks: readonly ReturnPick[], receiverId: string, opts: { name: string; date: string }): Session {
+/**
+ * Each person's part of a refund of `amount` on a line, given `before` refunded on it by earlier returns: what the
+ * line's split gives them for everything refunded so far, rounded, less what it gave them for the earlier refunds.
+ * Two NT$51 refunds of a NT$102 line split evenly then give back 26 + 25 and 25 + 26, not 26 to the same person
+ * twice. As whole-number weights; null when the split cannot be used (or rounding would take money back from someone).
+ */
+function cumulativeRefund(allocation: Allocation, net: Money, before: Money, amount: Money, order: readonly string[]): Allocation | null {
+  if (validateAllocation(allocation, net, order).length) return null;
+  const ratios = allocationRatios(allocation, net);
+  if (!ratios) return null;
+  const quantum = before % SETTLEMENT_QUANTUM === 0 && amount % SETTLEMENT_QUANTUM === 0 ? SETTLEMENT_QUANTUM : 1;
+  const rounded = (x: Money) => (x === 0 ? new Map<string, Money>() : roundShares(new Map([...ratios].map(([id, r]) => [id, mul(r, frac(x))])), x, quantum, order));
+  const [was, now] = [rounded(before), rounded(before + amount)];
+  const parts = order.map((memberId) => ({ memberId, weight: (now.get(memberId) ?? 0) - (was.get(memberId) ?? 0) })).filter((p) => p.weight !== 0);
+  if (!parts.length || parts.some((p) => p.weight < 0)) return null;
+  const g = parts.reduce((x, p) => Number(gcd(BigInt(x), BigInt(p.weight))), 0) || 1;
+  const shares = parts.map((p) => ({ memberId: p.memberId, weight: p.weight / g }));
+  return shares.length === 1 ? { kind: 'sole', memberId: shares[0]!.memberId } : { kind: 'shares', shares };
+}
+
+/**
+ * A return session: the picked lines as credits split like the original, paid (as a refund) to `receiverId`.
+ * `earlier`: returns already made from `original`, so each refund is rounded against what they gave back.
+ */
+export function buildReturnSession(original: Session, picks: readonly ReturnPick[], receiverId: string, opts: { name: string; date: string; earlier?: readonly Session[] }): Session {
+  const done = returnedLines(original, opts.earlier ?? []);
+  const order = original.members.map((m) => m.personId);
   // One refund receipt per original receipt, with its section and shop, so a food-court refund comes off food-court
   // spending (Insights) and each shop's refund off that shop.
   const receipts: Receipt[] = [];
@@ -50,7 +78,7 @@ export function buildReturnSession(original: Session, picks: readonly ReturnPick
       const c = chargeables(r, original.defaultMemberId).find((x) => x.id === p.lineId);
       const line = r.lines.find((l) => l.id === p.lineId);
       if (!c || !line || p.amount <= 0) continue;
-      const allocation = refundAllocation(c.allocation, c.net ?? p.amount);
+      const allocation = (c.allocation && c.net ? cumulativeRefund(c.allocation, c.net, done.get(line.id) ?? 0, p.amount, order) : null) ?? refundAllocation(c.allocation, c.net ?? p.amount);
       lines.push(
         newLine({
           description: line.description,

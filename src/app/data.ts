@@ -2,10 +2,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Session } from '../core/types.ts';
 import { db } from '../storage/db.ts';
-import { saveSession } from '../storage/repo.ts';
+import { RefundTooLargeError, saveSession } from '../storage/repo.ts';
+import { translate, useLang } from './i18n.ts';
 import { toast } from '../components/ui.tsx';
 
-export const useSession = (id: string) => useLiveQuery(() => db.sessions.get(id), [id]);
+/** The session; undefined while loading, null when there is none (deleted, or a broken link). */
+export const useSession = (id: string) => useLiveQuery(async () => (await db.sessions.get(id)) ?? null, [id]);
 export const usePeople = () => useLiveQuery(() => db.people.orderBy('name').toArray(), []);
 export const usePresets = () => useLiveQuery(() => db.presets.orderBy('name').toArray(), []);
 
@@ -26,7 +28,7 @@ export async function mutateSession(id: string, recipe: (s: Session) => void): P
       return true;
     });
   } catch (e) {
-    toast(e instanceof Error ? e.message : String(e));
+    toast(e instanceof RefundTooLargeError ? translate(useLang.getState().lang, 'return.tooMuch') : e instanceof Error ? e.message : String(e));
     return false;
   }
 }

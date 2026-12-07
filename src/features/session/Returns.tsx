@@ -3,11 +3,11 @@ import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { localDate } from '../../core/factory.ts';
 import { formatMoney } from '../../core/money.ts';
-import { buildReturnSession, invalidPicks, returnableLines, returnedLines } from '../../core/returns.ts';
+import { buildReturnSession, returnableLines, returnedLines } from '../../core/returns.ts';
 import { receiptTotal } from '../../core/session.ts';
 import type { Money, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
-import { saveSession } from '../../storage/repo.ts';
+import { RefundTooLargeError, saveSession } from '../../storage/repo.ts';
 import type { T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Button, Card, Icon, MemberChip, MoneyInput, Sheet, toast } from '../../components/ui.tsx';
@@ -42,11 +42,13 @@ export function ReturnSheet({ session, onClose, t }: { session: Session; onClose
     setSaving(true);
     try {
       const picks = lines.filter((l) => picked.has(l.line.id)).map((l) => ({ receiptId: l.receiptId, lineId: l.line.id, amount: picked.get(l.line.id)! }));
-      // Checked again against the returns saved by now: another tab may have refunded the same line meanwhile.
-      const saved = await db.sessions.where('returnOf.sessionId').equals(session.id).toArray();
-      if (invalidPicks(session, saved, picks).length) return toast(t('return.tooMuch'));
-      const ret = buildReturnSession(session, picks, receiver, { name: t('return.name', { name: session.name || t('session.new') }), date: localDate() });
-      await saveSession(db, ret);
+      const ret = buildReturnSession(session, picks, receiver, { name: t('return.name', { name: session.name || t('session.new') }), date: localDate(), earlier: returns ?? [] });
+      // The amounts are checked again as the return is saved (in the same transaction), against the returns saved by then.
+      try {
+        await saveSession(db, ret);
+      } catch (e) {
+        return toast(e instanceof RefundTooLargeError ? t('return.tooMuch') : t('common.error', { message: e instanceof Error ? e.message : String(e) }));
+      }
       onClose();
       navigate({ name: 'settle', id: ret.id });
     } finally {

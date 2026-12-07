@@ -9,8 +9,10 @@ import { PayerChips } from '../session/PayerChips.tsx';
 /**
  * `confirmed`: the user chose this payment (picked a payer, typed an amount, tapped confirm). Switching
  * between one payer and a split only rearranges what is there: a suggested payer stays a suggestion.
+ * `onChange` may get a function of the saved payment, applied to the latest data: each split amount changes only its
+ * own payer's part, so amounts typed in quick succession never overwrite each other.
  */
-export function PaymentEditor({ session, receipt, onChange }: { session: Session; receipt: Receipt; onChange: (p: Payment | null, confirmed: boolean) => void }) {
+export function PaymentEditor({ session, receipt, onChange }: { session: Session; receipt: Receipt; onChange: (p: Payment | null | ((saved: Payment | null) => Payment | null), confirmed: boolean) => void }) {
   const t = useT();
   const total = receiptStatus(receipt).computedTotal ?? 0;
   const p = receipt.payment;
@@ -54,7 +56,13 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
                 aria-label={m.name}
                 allowNull={false}
                 value={parts.find((x) => x.memberId === m.personId)?.amount ?? 0}
-                onCommit={(v) => onChange({ kind: 'split', parts: session.members.map((x) => ({ memberId: x.personId, amount: x.personId === m.personId ? (v ?? 0) : (parts.find((y) => y.memberId === x.personId)?.amount ?? 0) })) }, true)}
+                onCommit={(v) =>
+                  onChange((saved) => {
+                    const current = saved?.kind === 'split' ? saved.parts : parts;
+                    const rest = current.filter((x) => x.memberId !== m.personId);
+                    return { kind: 'split', parts: [...rest, { memberId: m.personId, amount: v ?? 0 }].sort((a, b) => session.members.findIndex((x) => x.personId === a.memberId) - session.members.findIndex((x) => x.personId === b.memberId)) };
+                  }, true)
+                }
               />
             </div>
           ))}

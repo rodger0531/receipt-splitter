@@ -2,11 +2,14 @@
 import { localDate, memberFromPerson, newId, newSession, nowIso } from '../core/factory.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
 import { priceRecords } from '../core/prices.ts';
+import { invalidPicks, type ReturnPick } from '../core/returns.ts';
 import { receiptStatus } from '../core/session.ts';
 import type { AppDB, DraftPhoto } from './db.ts';
 import { personSchema, presetSchema, sessionSchema } from './schemas.ts';
 
 export class RepoError extends Error {}
+/** A return would give back more than a line has left (after the other returns of it). */
+export class RefundTooLargeError extends RepoError {}
 
 const normInitials = (s: string) => s.trim().toUpperCase();
 
@@ -59,14 +62,34 @@ export async function saveSession(db: AppDB, s: Session): Promise<Session> {
   const session = { ...s, updatedAt: nowIso() };
   sessionSchema.parse(session);
   await db.transaction('rw', db.sessions, db.prices, db.settings, async () => {
+    // Checked here, in the same transaction as the write: two returns saved at once (two taps, two tabs) are checked
+    // one after the other, and so is an edit to a refund on its receipt.
+    if (session.returnOf) await checkRefunds(db, session);
     await db.sessions.put(session);
     await syncPrices(db, session);
   });
   return session;
 }
 
+/** A return's refunds, per original line, must fit what each line has left after the other returns of it. */
+async function checkRefunds(db: AppDB, ret: Session): Promise<void> {
+  const original = await db.sessions.get(ret.returnOf!.sessionId);
+  if (!original) return; // the trip was deleted: nothing left to check against
+  const others = (await db.sessions.where('returnOf.sessionId').equals(original.id).toArray()).filter((s) => s.id !== ret.id);
+  const picks = new Map<string, ReturnPick>();
+  for (const r of ret.receipts) {
+    for (const l of r.lines) {
+      if (!l.returnOf) continue;
+      const p = picks.get(l.returnOf.lineId) ?? { receiptId: l.returnOf.receiptId, lineId: l.returnOf.lineId, amount: 0 };
+      p.amount -= l.amount ?? 0;
+      picks.set(l.returnOf.lineId, p);
+    }
+  }
+  if (invalidPicks(original, others, [...picks.values()]).length) throw new RefundTooLargeError('refund exceeds what the item has left');
+}
+
 /** Receipts whose prices were cleared from the history: never recorded again, even when their session is saved. */
-const PRICES_CLEARED = 'pricesCleared';
+export const PRICES_CLEARED = 'pricesCleared';
 
 /**
  * Keep the price history in step with a saved session: its reviewed receipts' items, and nothing from receipts
@@ -79,10 +102,13 @@ export async function syncPrices(db: AppDB, s: Session): Promise<void> {
   await db.prices.bulkPut(priceRecords(s).filter((p) => !cleared.has(p.receiptId)));
 }
 
-/** Clear the price history for good: the receipts recorded so far stay out of it, whatever is saved later. */
+/**
+ * Clear the price history for good: the receipts recorded so far stay out of it, whatever is saved later. A receipt
+ * not reviewed yet (so not recorded) is recorded once it is.
+ */
 export async function clearPriceHistory(db: AppDB): Promise<void> {
   await db.transaction('rw', db.sessions, db.prices, db.settings, async () => {
-    await forgetPrices(db, (await db.sessions.toArray()).flatMap((s) => s.receipts.map((r) => r.id)));
+    await forgetPrices(db, [...new Set((await db.prices.toArray()).map((p) => p.receiptId))]);
     await db.prices.clear();
   });
 }
@@ -200,7 +226,8 @@ export const setSuggestedPayer = (db: AppDB, sessionId: string, personId: string
 export async function startQuickSession(db: AppDB, today = localDate()): Promise<Session | null> {
   const people = (await db.people.toArray()).filter((p) => !p.archived);
   if (!people.length) return null;
-  const last = (await listSessions(db))[0];
+  // The last trip, not a return made since (its payer is whoever got the refund).
+  const last = (await listSessions(db)).find((s) => !s.returnOf);
   const byId = new Map(people.map((p) => [p.id, p]));
   const fromLast = last?.members.map((m) => byId.get(m.personId)).filter((p): p is Person => !!p) ?? [];
   const sorted = [...people].sort((a, b) => a.initials.localeCompare(b.initials));

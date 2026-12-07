@@ -40,6 +40,25 @@ export function describeAllocation(a: Allocation, members: readonly Member[]): s
   return rest(a);
 }
 
+/**
+ * Share weights as typed ("1.5", "1") → a split. Decimals (up to two places) are scaled to whole-number weights
+ * (1.5 : 1 → 3 : 2), never dropped. Null when nobody has a share, or a value is not a number.
+ */
+export function sharesFromInput(weights: { memberId: string; text: string }[]): RemainderAllocation | null {
+  const typed = weights.filter((w) => w.text.trim() !== '');
+  if (typed.some((w) => !/^\d*\.?\d{0,2}$/.test(w.text.trim()))) return null;
+  // Hundredths, as integers: no float error.
+  const hundredths = typed.map((w) => {
+    const [int = '', dec = ''] = w.text.trim().split('.');
+    return { memberId: w.memberId, weight: Number(int || 0) * 100 + Number(dec.padEnd(2, '0')) };
+  }).filter((w) => w.weight > 0);
+  if (!hundredths.length) return null;
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const g = hundredths.reduce((x, w) => gcd(x, w.weight), 0);
+  const shares = hundredths.map((w) => ({ memberId: w.memberId, weight: w.weight / g }));
+  return shares.length === 1 ? { kind: 'sole', memberId: shares[0]!.memberId } : { kind: 'shares', shares };
+}
+
 /** Percentages (up to one decimal) → integer weights. Null unless they sum to exactly 100. */
 export function percentToShares(pcts: { memberId: string; percent: number }[]): RemainderAllocation | null {
   const tenths = pcts.filter((p) => p.percent > 0).map((p) => ({ memberId: p.memberId, weight: Math.round(p.percent * 10) }));

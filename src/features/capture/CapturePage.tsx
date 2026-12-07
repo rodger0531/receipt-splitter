@@ -19,7 +19,7 @@ import { acceptReceipts, addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, Icon, IconButton, toast } from '../../components/ui.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
-import { receiptTitle, StatusBadge } from '../common.tsx';
+import { receiptTitle, StatusBadge, MissingSession } from '../common.tsx';
 
 type Progress = { photo: number; photos: number; stage: ScanStage | 'loading' };
 const STAGES = ['prepare', 'layout', 'read', 'verify'] as const;
@@ -89,6 +89,9 @@ export function CapturePage({ id }: { id: string }) {
       for (const [photo, p] of list.entries()) for (const invoice of await invoicesIn(p)) invoices.push({ photo, invoice });
       if (ctrl.signal.aborted) return;
       const receipts = applyInvoices(res, read, invoices, list.map((p) => p.id), { merchant: (sellerId) => t('einvoice.merchant', { id: sellerId }), unlisted: t('einvoice.unlisted') });
+      // Invoices already in the session are not added again (acceptReceipts skips them): say so.
+      const saved = new Set((await db.sessions.get(id))?.receipts.map((r) => r.invoiceNumber).filter(Boolean));
+      if (receipts.some((r) => r.invoiceNumber && saved.has(r.invoiceNumber))) toast(t('capture.duplicateInvoice'));
       void setSetting(db, 'captureHelpSeen', true);
       // Clean scans (every receipt matches its printed total, nothing read without a header) go straight to assigning.
       setUncovered(res.uncoveredColumns);
@@ -160,6 +163,7 @@ export function CapturePage({ id }: { id: string }) {
     }
   };
 
+  if (session === null) return <MissingSession t={t} />;
   if (!session) return null;
   const busy = !!progress;
   return (

@@ -147,4 +147,19 @@ describe('invoices after a scan', () => {
     ]);
     expect(receiptStatus(r).state).toBe('matched');
   });
+
+  test('another shop\'s invoice beside a Costco receipt whose total is certain: both receipts, Costco untouched', () => {
+    const costco = newReceipt({ printedTotal: 99900, totalEvidence: [{ source: 'printed_total', value: 99900 }, { source: 'barcode', value: 99900 }], lines: costcoLines(99900) });
+    const out = applyInvoices(scan(['COSTCO WHOLESALE']), [costco], [{ photo: 0, invoice }], ['p0'], labels);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toBe(costco);
+    expect(costco.printedTotal).toBe(99900);
+    expect(out[1]).toMatchObject({ merchant: '統編 12345675', printedTotal: 105000, invoiceNumber: 'AB12345678' });
+  });
+
+  test('the same invoice in two photos is one receipt', () => {
+    const twoPhotos = { receipts: [], segments: [], uncoveredColumns: 0 } as unknown as ScanResult;
+    const out = applyInvoices(twoPhotos, [], [{ photo: 0, invoice }, { photo: 1, invoice }], ['p0', 'p1'], labels);
+    expect(out).toHaveLength(1);
+  });
 });

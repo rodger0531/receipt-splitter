@@ -13,7 +13,7 @@ import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Badge, Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, MoneyInput, Select } from '../../components/ui.tsx';
-import { receiptTitle, StatusBadge } from '../common.tsx';
+import { receiptTitle, StatusBadge, MissingSession } from '../common.tsx';
 import { LineCrop } from './LineCrop.tsx';
 import { PaymentEditor } from './PaymentEditor.tsx';
 
@@ -26,6 +26,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
   const shown = session?.receipts.find((r) => r.id === receiptId);
   const keys = [...new Set(shown?.lines.flatMap((l) => (l.kind === 'item' ? [itemKey(l, shown.merchant)] : [])).filter((k): k is string => !!k) ?? [])].sort();
   const prices = useLiveQuery(() => db.prices.where('key').anyOf(keys).toArray(), [keys.join('\n')]);
+  if (session === null) return <MissingSession t={t} />;
   if (!session) return null;
   const index = session.receipts.findIndex((r) => r.id === receiptId);
   const receipt = session.receipts[index];
@@ -271,8 +272,9 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
           void edit((r) => {
             // A payment the user did not choose (a mode switch over a suggested or derived payer) stays to be confirmed.
             const wasConfirmed = !!r.payment && !r.paymentAuto;
-            r.payment = p;
-            r.paymentAuto = p !== null && !confirmed && !(wasConfirmed && p.kind === 'split');
+            const next = typeof p === 'function' ? p(r.payment) : p;
+            r.payment = next;
+            r.paymentAuto = next !== null && !confirmed && !(wasConfirmed && next.kind === 'split');
           })
         }
       />

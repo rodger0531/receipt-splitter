@@ -14,7 +14,14 @@ export type Route =
   | { name: 'settle'; id: string };
 
 export function parseRoute(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const decode = (s: string) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s; // a malformed escape (a cut-off link): kept as text, so the page says it is missing
+    }
+  };
+  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decode);
   const [a, b, c, d] = parts;
   if (a === 'people') return { name: 'people' };
   if (a === 'settings') return { name: 'settings' };

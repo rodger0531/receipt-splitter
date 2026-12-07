@@ -39,6 +39,7 @@ export function invoiceToReceipt(inv: EInvoice, photoId: string, labels: Invoice
     printedTotal: minor(inv.total),
     totalEvidence: [{ source: 'einvoice', value: minor(inv.total) }],
     photos: [{ photoId, region: null }],
+    invoiceNumber: inv.number,
   });
 }
 
@@ -56,6 +57,16 @@ export function attachInvoice(r: Receipt, inv: EInvoice): void {
   }
   r.printedTotal = total;
   r.totalEvidence = [...r.totalEvidence.filter((e) => e.source !== 'einvoice'), { source: 'einvoice', value: total }];
+  r.invoiceNumber = inv.number;
+}
+
+/**
+ * A receipt whose own total is settled without the code: its lines add up to it and two independent readings (the
+ * total box, the barcode digits, payment less change) agree. A QR code with another total then belongs to something
+ * else in the photo (another shop's invoice beside it), not to this receipt.
+ */
+function totalIsCertain(r: Receipt): boolean {
+  return receiptStatus(r).state === 'matched' && new Set(r.totalEvidence.map((e) => e.source)).size >= 2;
 }
 
 /** Printed in a Costco receipt's header (as read by the layout pass). */
@@ -79,17 +90,21 @@ function looksLikeCostco(scan: ScanResult, x: ScanResult['receipts'][number], r:
  */
 export function applyInvoices(scan: ScanResult, receipts: Receipt[], invoices: { photo: number; invoice: EInvoice }[], photoIds: string[], labels: InvoiceLabels): Receipt[] {
   let out = [...receipts];
+  const seen = new Set<string>();
   for (const { photo, invoice } of invoices) {
+    // The same invoice in two photos (taken twice, or overlapping photos of a long receipt) is one purchase.
+    if (seen.has(invoice.number)) continue;
+    seen.add(invoice.number);
     const onPhoto = scan.receipts.map((x, i) => ({ x, r: receipts[i]! })).filter(({ x }) => x.photoIndexes.includes(photo));
     const costco = onPhoto.filter(({ x, r }) => looksLikeCostco(scan, x, r));
-    if (costco.length) {
-      const total = minor(invoice.total);
-      const target = costco.find(({ r }) => r.printedTotal === total || receiptStatus(r).computedTotal === total) ?? (costco.length === 1 ? costco[0] : undefined);
-      if (target) attachInvoice(target.r, invoice);
+    const total = minor(invoice.total);
+    const target = costco.find(({ r }) => r.printedTotal === total || receiptStatus(r).computedTotal === total) ?? (costco.length === 1 && !totalIsCertain(costco[0]!.r) ? costco[0] : undefined);
+    if (target) {
+      attachInvoice(target.r, invoice);
       continue;
     }
-    // Another shop: drop what was read from this photo alone, and use the codes.
-    const only = new Set(onPhoto.filter(({ x }) => x.photoIndexes.every((p) => p === photo)).map(({ r }) => r));
+    // Another shop's invoice: what was read from this photo alone, other than Costco receipts, is replaced by the codes.
+    const only = new Set(onPhoto.filter(({ x, r }) => !costco.some((c) => c.r === r) && x.photoIndexes.every((p) => p === photo)).map(({ r }) => r));
     out = [...out.filter((r) => !only.has(r)), invoiceToReceipt(invoice, photoIds[photo] ?? '', labels)];
   }
   return out;

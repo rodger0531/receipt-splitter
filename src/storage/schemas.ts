@@ -67,6 +67,7 @@ export const receiptSchema = z.object({
   warnings: z.array(z.string()),
   photos: z.array(z.object({ photoId: z.string(), region: bbox.nullable() })),
   reviewed: z.boolean(),
+  invoiceNumber: z.string().regex(/^[A-Z]{2}\d{8}$/).optional(),
 });
 
 export const sessionSchema = z.object({
@@ -95,7 +96,7 @@ export const skuNameSchema = z.object({ sku: z.string().min(1).max(20), name: z.
 
 export const priceRecordSchema = z.object({
   id,
-  key: z.string().min(1).max(210),
+  key: z.string().min(1).max(300), // n:<shop ≤ 60>:<name ≤ 200>, or a product number
   sku: z.string().max(20).nullable(),
   description: z.string().max(200),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

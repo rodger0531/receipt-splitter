@@ -44,7 +44,7 @@ export function HomePage() {
   const done = all.filter(({ p }) => p.settled);
   // The people a quick scan will use, as startQuickSession picks them: last session's, with current names and colours,
   // archived ones dropped.
-  const lastPeople = (sessions?.[0]?.members ?? []).map((m) => people?.find((p) => p.id === m.personId)).filter((p): p is Person => !!p && !p.archived);
+  const lastPeople = (sessions?.find((s) => !s.returnOf)?.members ?? []).map((m) => people?.find((p) => p.id === m.personId)).filter((p): p is Person => !!p && !p.archived);
 
   return (
     <Page

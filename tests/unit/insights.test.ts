@@ -33,3 +33,8 @@ describe('monthly spending', () => {
     expect(monthsEnding('2027-02', 4)).toEqual(['2026-11', '2026-12', '2027-01', '2027-02']);
   });
 });
+
+test('spending by place keeps cents', () => {
+  const s = newSession({ date: '2026-12-01', members, receipts: [receipt(4950)] });
+  expect(monthlySpending([s], '2026-12').places).toEqual([{ place: { kind: 'section', section: 'main' }, amount: 4950 }]);
+});
