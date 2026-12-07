@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { splitHistory, suggestFor, type Suggestion } from '../../core/learn.ts';
+import { db } from '../../storage/db.ts';
 import { allocate, allocationMembers, allocationRatios, validateAllocation } from '../../core/allocation.ts';
 import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
@@ -51,6 +54,8 @@ export function AssignPage({ id }: { id: string }) {
     setSelected(new Set());
   };
   const [brushPick, setBrush] = useState<string | null>(null);
+  // Every session, for splits from earlier trips (suggested, never applied on their own).
+  const sessions = useLiveQuery(() => db.sessions.toArray(), []);
   if (!session) return null;
   const brush = session.members.find((m) => m.personId === brushPick) ?? session.members[0];
   const order = session.members.map((m) => m.personId);
@@ -63,6 +68,26 @@ export function AssignPage({ id }: { id: string }) {
   };
 
   const all = session.receipts.map((r, i) => ({ r, i, cs: chargeables(r, session.defaultMemberId) }));
+  // How each still-open item was split last time (when everyone in that split is here), and accepting them.
+  const history = sessions ? splitHistory(sessions, id) : new Map();
+  const suggestionOf = (c: Chargeable): Suggestion | null => {
+    if (c.origin === 'manual' || c.net === 0) return null;
+    const line = session.receipts.find((r) => r.id === c.receiptId)?.lines.find((l) => l.id === c.id);
+    return line?.kind === 'item' ? suggestFor(history, line, order) : null;
+  };
+  const suggestions = new Map(all.flatMap(({ cs }) => cs.flatMap((c) => {
+    const sg = suggestionOf(c);
+    return sg ? [[c.id, { c, sg }] as const] : [];
+  })));
+  const acceptSuggestions = (ids: string[]) => {
+    void mutateSession(id, (s) => {
+      for (const cid of ids) {
+        const hit = suggestions.get(cid);
+        if (hit) setAssignment(s, hit.c, hit.sg.allocation);
+      }
+    });
+    if (ids.length > 1) toast(t('assign.suggest.applied', { n: ids.length }));
+  };
   const visible = (c: Chargeable) =>
     filter === 'all' ? true : filter === 'unassigned' ? isUnpicked(c) : !!c.allocation && allocationMembers(c.allocation).includes(filter);
 
@@ -149,6 +174,15 @@ export function AssignPage({ id }: { id: string }) {
           <Icon name="next" size={14} />
         </button>
       )}
+      {suggestions.size > 0 && !selecting && (
+        <div className="flex items-center gap-2 rounded-control bg-accent-soft p-3 text-sm text-accent-deep ring-1 ring-accent-line">
+          <Icon name="history" size={16} />
+          <span className="flex-1">{t('assign.suggest.banner', { n: suggestions.size })}</span>
+          <Button variant="primary" size="sm" pill onClick={() => acceptSuggestions([...suggestions.keys()])}>
+            {t('assign.suggest.applyAll')}
+          </Button>
+        </div>
+      )}
       {mode === 'person' && brush && (
         <>
           {/* Pick who the taps are for; each shows what they owe so far. */}
@@ -217,7 +251,7 @@ export function AssignPage({ id }: { id: string }) {
               {mode === 'person' && brush ? (
                 <ul className="flex flex-col overflow-hidden rounded-card bg-card shadow-sm ring-1 ring-line">
                   {cs.filter(visible).map((c) => (
-                    <BrushRow key={c.id} c={c} session={session} brush={brush} t={t} onTap={() => void tapBrush(c, brush.personId)} />
+                    <BrushRow key={c.id} c={c} session={session} brush={brush} t={t} suggestion={suggestions.get(c.id)?.sg} onTap={() => void tapBrush(c, brush.personId)} />
                   ))}
                 </ul>
               ) : cs.filter(visible).map((c) => (
@@ -226,6 +260,8 @@ export function AssignPage({ id }: { id: string }) {
                   c={c}
                   session={session}
                   t={t}
+                  suggestion={suggestions.get(c.id)?.sg}
+                  onAccept={() => acceptSuggestions([c.id])}
                   selecting={selecting}
                   selected={selected.has(c.id)}
                   onSelect={() => {
@@ -309,10 +345,13 @@ export function AssignPage({ id }: { id: string }) {
   );
 }
 
-function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onAll, onCustom }: {
+function ChargeRow({ c, session, t, suggestion, onAccept, selecting, selected, onSelect, onToggle, onAll, onCustom }: {
   c: Chargeable;
   session: Session;
   t: T;
+  /** How this item was split last time: its people get dashed chips, and the line under the name offers it. */
+  suggestion?: Suggestion;
+  onAccept: () => void;
   selecting: boolean;
   selected: boolean;
   onSelect: () => void;
@@ -343,6 +382,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
   // A line one person takes is tinted with their colour; an unassigned one is warm, with a dashed outline.
   const owner = allocation?.kind === 'sole' ? session.members.find((m) => m.personId === allocation.memberId) : undefined;
   const tint = owner ? { backgroundColor: `color-mix(in srgb, ${owner.color} 9%, var(--color-card))` } : undefined;
+  const suggestedIds = new Set(suggestion ? allocationMembers(suggestion.allocation) : []);
   return (
     <Card
       compact
@@ -355,14 +395,14 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
         {selecting && <input type="checkbox" className="h-6 w-6" checked={selected} onChange={onSelect} aria-label={c.label} />}
         <div className="min-w-0 flex-1">
           <div className="truncate text-[15px] font-medium">{c.label || '—'}</div>
-          <SplitText c={c} session={session} t={t} />
+          {suggestion && !selecting ? <SuggestionText suggestion={suggestion} session={session} t={t} onAccept={onAccept} /> : <SplitText c={c} session={session} t={t} />}
         </div>
         <span className="text-[15px] font-medium tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
       </div>
       {!selecting && !voided && (
         <div className="flex flex-wrap items-center gap-2">
           {session.members.map((m) => (
-            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} share={shareOf(m.personId)} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
+            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} share={shareOf(m.personId)} dashed={suggestion ? suggestedIds.has(m.personId) : c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
           ))}
           {/* A toggle: pressed while everyone is on the line, and tapping it then clears the line. */}
           <button type="button" onClick={onAll} aria-pressed={allIn} aria-label={t('assign.everyone')} title={t('assign.everyone')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${allIn ? 'border-pressed bg-pressed text-on-fill' : 'border-line-strong bg-card text-secondary'}`}>
@@ -378,7 +418,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
 }
 
 /** A line in by-person mode: one tap puts the picked person on it, or takes them off. */
-function BrushRow({ c, session, brush, t, onTap }: { c: Chargeable; session: Session; brush: Member; t: T; onTap: () => void }) {
+function BrushRow({ c, session, brush, t, suggestion, onTap }: { c: Chargeable; session: Session; brush: Member; t: T; suggestion?: Suggestion; onTap: () => void }) {
   const picked = c.origin === 'manual' && c.allocation ? allocationMembers(c.allocation) : [];
   const mine = picked.includes(brush.personId);
   const voided = c.net === 0 && c.lineIds.length > 1;
@@ -410,11 +450,26 @@ function BrushRow({ c, session, brush, t, onTap }: { c: Chargeable; session: Ses
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-medium">{c.label || '—'}</span>
-          <SplitText c={c} session={session} t={t} />
+          {suggestion ? <SuggestionText suggestion={suggestion} session={session} t={t} /> : <SplitText c={c} session={session} t={t} />}
         </span>
         <span className="text-[15px] font-medium tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
       </button>
     </li>
+  );
+}
+
+/** How the item was split before, in place of the split line (same height). With `onAccept`, a button that applies it. */
+function SuggestionText({ suggestion, session, t, onAccept }: { suggestion: Suggestion; session: Session; t: T; onAccept?: () => void }) {
+  const a = suggestion.allocation;
+  const ini = (id: string) => session.members.find((m) => m.personId === id)?.initials ?? '?';
+  const who = a.kind === 'sole' ? (session.members.find((m) => m.personId === a.memberId)?.name ?? '?') : a.kind === 'equal' ? t('assign.suggest.equal', { names: a.memberIds.map(ini).join('·') }) : describeAllocation(a, session.members);
+  const text = t('assign.suggest.line', { who, when: suggestion.times > 1 ? t('assign.suggest.times', { n: suggestion.times }) : t('assign.suggest.last') });
+  if (!onAccept) return <span className="block truncate text-xs font-medium text-accent-deep">{text}</span>;
+  return (
+    <button type="button" onClick={onAccept} className="flex max-w-full items-center gap-1 text-left text-xs font-medium text-accent-deep focus-visible:outline-2 focus-visible:outline-focus">
+      <span className="truncate">{text}</span>
+      <span className="shrink-0 underline underline-offset-2">· {t('assign.suggest.apply')}</span>
+    </button>
   );
 }
 
