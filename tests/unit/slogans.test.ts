@@ -1,6 +1,13 @@
 // Home's slogan: one of the list, never the same one twice in a row.
 import { beforeEach, describe, expect, test } from 'vitest';
-import { nextSlogan, SLOGANS } from '../../src/app/slogans.ts';
+import { pickSlogan, rememberSlogan, SLOGANS } from '../../src/app/slogans.ts';
+
+/** A visit: pick, then (once shown) remember. */
+const visit = (random: () => number) => {
+  const s = pickSlogan(random);
+  rememberSlogan(s);
+  return s;
+};
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -19,15 +26,21 @@ describe('slogans', () => {
     expect(SLOGANS.some((s) => s.startsWith('*'))).toBe(false);
   });
   test('never the same twice in a row, also across launches (remembered on the device)', () => {
-    let last = nextSlogan(() => 0);
+    let last = visit(() => 0);
     for (let i = 0; i < 200; i++) {
-      const next = nextSlogan(Math.random);
+      const next = visit(Math.random);
       expect(SLOGANS).toContain(next);
       expect(next).not.toBe(last);
       last = next;
     }
     // Even when the random draw would land on the last one.
     store.set('slogan', SLOGANS[0]);
-    expect(nextSlogan(() => 0)).toBe(SLOGANS[1]);
+    expect(pickSlogan(() => 0)).toBe(SLOGANS[1]);
+  });
+  test('picking alone changes nothing: a repeated render picks again from the same last slogan', () => {
+    store.set('slogan', SLOGANS[3]);
+    pickSlogan(() => 0.5);
+    pickSlogan(() => 0.9);
+    expect(store.get('slogan')).toBe(SLOGANS[3]);
   });
 });

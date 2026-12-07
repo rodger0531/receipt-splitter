@@ -6,9 +6,10 @@
  * Each becomes a Tailwind colour: --color-card → bg-card, text-card, ring-card, ….
  */
 @theme {
-  /* The OnlyFunds wordmark: a lighter "Only", a deeper, bolder "Funds" (a logo, so exempt from text contrast). */
-  --color-brand-light: #29b6f6;
-  --color-brand: #0091d5;
+  /* The OnlyFunds wordmark, in the app's teal: "Only" one shade lighter than the bolder "Funds", both readable as
+     text (5.0:1 and 8.7:1 on the page). */
+  --color-brand-light: var(--color-teal-700);
+  --color-brand: var(--color-teal-900);
   /* Surfaces */
   --color-page: oklch(97.6% 0.009 292); /* the app background, behind cards: a soft lavender grey */
   --color-card: var(--color-white); /* cards, sheets, inputs, bars */
@@ -90,9 +91,9 @@
  * from the Settings choice or the phone's setting. Only token values change here; components stay as they are.
  */
 :root[data-mode="dark"] {
-  /* On a dark ground the bold half stays the brighter one. */
-  --color-brand: #3cc0f7;
-  --color-brand-light: #8fd8f8;
+  /* On a dark ground the bold half is the brighter one (10.8:1 and 16:1). */
+  --color-brand: var(--color-teal-200);
+  --color-brand-light: var(--color-teal-400);
   color-scheme: dark;
   --member-lift: 38%;
 

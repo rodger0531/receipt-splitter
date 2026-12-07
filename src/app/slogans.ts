@@ -34,13 +34,14 @@ export const SLOGANS = [
 const LAST = 'slogan';
 
 /**
- * A random slogan, never the one shown last time (remembered on this device, so also across app launches). `random`
- * returns [0, 1), as Math.random.
+ * A random slogan, never the one shown last time (remembered on this device, so also across app launches). Only
+ * reads: safe to call while rendering. `random` returns [0, 1), as Math.random.
  */
-export function nextSlogan(random: () => number = Math.random): string {
+export function pickSlogan(random: () => number = Math.random): string {
   const last = readPref(LAST);
   const choices = SLOGANS.filter((s) => s !== last);
-  const pick = choices[Math.floor(random() * choices.length)] ?? SLOGANS[0];
-  writePref(LAST, pick);
-  return pick;
+  return choices[Math.floor(random() * choices.length)] ?? SLOGANS[0];
 }
+
+/** Remember the slogan shown, once it is on screen (so the next pick avoids it). */
+export const rememberSlogan = (slogan: string) => writePref(LAST, slogan);

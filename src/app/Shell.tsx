@@ -197,7 +197,7 @@ export function StatusBar() {
   );
 }
 
-/** The app's name as a wordmark: "Only" light, "Funds" bold, close together, in two blues. Reads as one word. */
+/** The app's name as a wordmark: "Only" light, "Funds" bold, close together, in two shades of the app's teal. */
 export function Wordmark() {
   return (
     <span className="tracking-tight">
