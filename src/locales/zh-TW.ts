@@ -1,7 +1,7 @@
 import type { MessageKey } from './en.ts';
 
 export const zhTW: Record<MessageKey, string> = {
-  'app.title': '分帳',
+  'app.title': '錢任',
   'common.save': '儲存',
   'common.cancel': '取消',
   'common.delete': '刪除',

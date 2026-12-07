@@ -11,10 +11,13 @@ import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Badge, Button, Icon, IconButton, MemberChip, toast } from '../../components/ui.tsx';
+import { nextSlogan } from '../../app/slogans.ts';
 import { nextLabel, sessionTotal, Steps } from '../common.tsx';
 
 export function HomePage() {
   const t = useT();
+  // A different slogan each time Home shows (picked once per visit, not on every render).
+  const [slogan] = useState(() => nextSlogan());
   const sessions = useLiveQuery(() => listSessions(db), []);
   const people = useLiveQuery(() => db.people.toArray(), []);
   const hasPeople = people?.some((p) => !p.archived);
@@ -49,6 +52,7 @@ export function HomePage() {
   return (
     <Page
       title={t('app.title')}
+      subtitle={slogan}
       actions={
         <>
           <Button variant="ghost" onClick={() => navigate({ name: 'people' })}>

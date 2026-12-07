@@ -12,7 +12,7 @@ export type Crumb = { label: string; to?: Route };
  * the pages above it, each a link, over the page's title in large type. Once the title scrolls away, the bar keeps
  * the back button and the title (the trail scrolls away with it). `back` defaults to the last page of the trail.
  */
-export function Page({ title, back, trail, actions, children }: { title: string; back?: Route; trail?: Crumb[]; actions?: ReactNode; children: ReactNode }) {
+export function Page({ title, subtitle, back, trail, actions, children }: { title: string; /** A line under a page's title in the bar (Home's slogan). */ subtitle?: string; back?: Route; trail?: Crumb[]; actions?: ReactNode; children: ReactNode }) {
   const t = useT();
   const up = back ?? [...(trail ?? [])].reverse().find((c) => c.to)?.to;
   const backButton = up && <IconButton icon="back" label={t('common.back')} onClick={() => navigate(up)} />;
@@ -49,7 +49,15 @@ export function Page({ title, back, trail, actions, children }: { title: string;
       ) : (
         <header className={bar}>
           {backButton}
-          <h1 className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">{title}</h1>
+          {subtitle ? (
+            <div className="min-w-0 flex-1 px-2">
+              <h1 className="truncate text-lg font-semibold leading-snug">{title}</h1>
+              {/* One line on most phones; on the narrowest it wraps rather than cutting the slogan off. */}
+              <p className="text-xs leading-snug text-secondary">{subtitle}</p>
+            </div>
+          ) : (
+            <h1 className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">{title}</h1>
+          )}
           {actions}
         </header>
       )}

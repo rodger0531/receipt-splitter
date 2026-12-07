@@ -1,4 +1,4 @@
-# 分帳 Receipt Splitter
+# 錢任 Receipt Splitter
 
 A local-first PWA for splitting Costco Taiwan receipts. You photograph the receipts from one outing (main checkout, food court and pharmacy). The phone reads them with on-device OCR, you assign lines to people with taps, and you get one settlement for the whole session.
 

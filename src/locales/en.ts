@@ -1,6 +1,6 @@
 // Source of truth for message keys; zh-TW must provide every key.
 export const en = {
-  'app.title': 'Receipt Splitter',
+  'app.title': '錢任',
   'common.save': 'Save',
   'common.cancel': 'Cancel',
   'common.delete': 'Delete',
