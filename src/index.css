@@ -10,6 +10,21 @@
      text (5.0:1 and 8.7:1 on the page). */
   --color-brand-light: var(--color-teal-700);
   --color-brand: var(--color-teal-900);
+  /* The splash's 已結清 PAID stamp: rubber-stamp red, not an error. */
+  --color-stamp: var(--color-red-600);
+  /* The splash: the stamp lands (big to a little squash to its size), the receipt jolts as it hits. */
+  --animate-stamp: stamp 280ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
+  --animate-jolt: jolt 260ms ease-out 170ms both;
+  @keyframes stamp {
+    0% { opacity: 0; transform: scale(2.4); }
+    60% { opacity: 1; transform: scale(0.94); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+  @keyframes jolt {
+    0%, 100% { transform: none; }
+    25% { transform: translateY(5px) rotate(-0.8deg); }
+    55% { transform: translateY(-1px) rotate(0.4deg); }
+  }
   /* Surfaces */
   --color-page: oklch(97.6% 0.009 292); /* the app background, behind cards: a soft lavender grey */
   --color-card: var(--color-white); /* cards, sheets, inputs, bars */
@@ -94,6 +109,7 @@
   /* On a dark ground the bold half is the brighter one (10.8:1 and 16:1). */
   --color-brand: var(--color-teal-200);
   --color-brand-light: var(--color-teal-400);
+  --color-stamp: var(--color-red-400);
   color-scheme: dark;
   --member-lift: 38%;
 

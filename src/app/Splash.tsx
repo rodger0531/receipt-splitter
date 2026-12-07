@@ -1,11 +1,13 @@
-// The opening screen: OnlyFunds on a receipt, shown for a moment when the site is opened, then faded into the page.
+// The opening screen: OnlyFunds on a receipt, shown for a moment when the site is opened. Then a red 已結清 PAID stamp
+// lands on it (the receipt jolts), and the receipt slides down off the screen: settled, like a trip at its end.
 // A tap, Enter or any key skips it. It never waits for anything loading behind it (the OCR engine, the database).
 import { useEffect, useRef, useState } from 'react';
 import { Wordmark } from './Shell.tsx';
 
-/** How long the receipt stays, and how long it takes to fade out (none when the phone asks for reduced motion). */
-export const SPLASH_MS = 1200;
-const FADE_MS = 300;
+/** When the stamp lands, when the stamped receipt starts to slide away, and how long the slide takes. */
+export const STAMP_MS = 1000;
+const LEAVE_MS = 1700;
+const SLIDE_MS = 450;
 
 const SHOWN = 'splashShown';
 
@@ -29,37 +31,49 @@ function markShown() {
   }
 }
 
+type Phase = 'shown' | 'stamped' | 'leaving';
+
 export function Splash({ onDone }: { onDone: () => void }) {
-  const [leaving, setLeaving] = useState(false);
+  const [phase, setPhase] = useState<Phase>('shown');
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     markShown();
     // Focused, so a screen reader announces it and Enter skips it.
     button.current?.focus({ preventScroll: true });
+    // With reduced motion the stamp just appears, and the receipt goes without sliding.
     const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const fade = setTimeout(() => setLeaving(true), SPLASH_MS);
-    const done = setTimeout(onDone, SPLASH_MS + (still ? 0 : FADE_MS));
+    const stamp = setTimeout(() => setPhase('stamped'), STAMP_MS);
+    const leave = setTimeout(() => setPhase('leaving'), LEAVE_MS);
+    const done = setTimeout(onDone, LEAVE_MS + (still ? 0 : SLIDE_MS));
     const skip = () => onDone();
     window.addEventListener('keydown', skip);
     return () => {
-      clearTimeout(fade);
+      clearTimeout(stamp);
+      clearTimeout(leave);
       clearTimeout(done);
       window.removeEventListener('keydown', skip);
     };
   }, [onDone]);
 
+  const stamped = phase !== 'shown';
+  const leaving = phase === 'leaving';
   const leader = <span aria-hidden className="mb-1 flex-1 border-b-2 border-dotted border-line-strong" />;
   return (
     // One full-screen button over the page, which loads underneath: what it says is its name, and pressing it skips it.
+    // As the receipt slides away, its background clears to show the page.
     <button
       ref={button}
       type="button"
       aria-label="OnlyFunds：沒有情色，只有金額。No nudity. Just numbers.（點一下略過）"
       data-testid="splash"
       onClick={onDone}
-      className={`fixed inset-0 z-50 flex cursor-default items-center justify-center bg-page px-10 outline-none transition-opacity duration-300 motion-reduce:transition-none ${leaving ? 'opacity-0' : 'opacity-100'}`}
+      className={`fixed inset-0 z-50 flex cursor-default items-center justify-center overflow-hidden px-10 outline-none transition-colors duration-[450ms] ease-in motion-reduce:transition-none ${leaving ? 'bg-transparent' : 'bg-page'}`}
     >
-      <span aria-hidden className="flex w-[300px] max-w-full flex-col text-left">
+      {/* The receipt: jolts when the stamp hits, then drops off the bottom with a slight tilt (a small lift first). */}
+      <span
+        aria-hidden
+        className={`relative flex w-[300px] max-w-full flex-col text-left transition-[translate,rotate] duration-[450ms] ease-[cubic-bezier(0.45,-0.3,0.8,0.4)] motion-reduce:animate-none motion-reduce:transition-none ${stamped ? 'animate-jolt' : ''} ${leaving ? 'translate-y-[110vh] rotate-6' : ''}`}
+      >
         <span className="flex flex-col gap-[18px] rounded-t-md bg-card px-6 pb-6 pt-8 shadow-[0_20px_40px_rgba(15,23,42,0.08)]">
           <span className="block text-center text-[38px] leading-tight">
             <Wordmark />
@@ -87,6 +101,16 @@ export function Splash({ onDone }: { onDone: () => void }) {
         <svg className="block h-3.5 w-full text-card" viewBox="0 0 300 14" preserveAspectRatio="none">
           <path d={`M0 0h300v2l${'-12.5 12-12.5-12'.repeat(12)}L0 2z`} fill="currentColor" />
         </svg>
+        {/* The stamp, over the dotted leaders so both amounts stay readable: a double-ruled red box, tilted as a hand would press it. */}
+        {stamped && (
+          <span
+            data-testid="splash-stamp"
+            className="absolute left-[78px] top-[104px] flex -rotate-12 flex-col items-center rounded-lg border-[3px] border-stamp px-3 pb-1 pt-0.5 text-stamp outline-2 outline-offset-2 outline-stamp animate-stamp motion-reduce:animate-none"
+          >
+            <span className="pl-[0.15em] text-[28px] font-black leading-tight tracking-[0.15em]">已結清</span>
+            <span className="pl-[0.4em] text-xs font-bold tracking-[0.4em]">PAID</span>
+          </span>
+        )}
       </span>
     </button>
   );

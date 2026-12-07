@@ -461,12 +461,14 @@ test('breadcrumbs: where each page is, every level a link; Home alone has no ›
   await expect(where).toBeVisible();
 });
 
-test('splash: once per visit, announced and focused, skipped by a tap or any key, no fade with reduced motion', async ({ page, context }) => {
+test('splash: once per visit, announced and focused, stamped PAID, skipped by a tap or any key, still with reduced motion', async ({ page, context }) => {
   await page.goto('./');
   const splash = page.getByTestId('splash');
   await expect(splash).toHaveAccessibleName(/OnlyFunds：沒有情色，只有金額。No nudity\. Just numbers\./);
   await expect(splash).toBeFocused();
-  await expect(splash).toHaveCount(0, { timeout: 3000 }); // about 1.5 s
+  // The stamp lands, then the receipt slides away: about 2.2 s in all.
+  await expect(page.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
+  await expect(splash).toHaveCount(0, { timeout: 3000 });
   await page.getByRole('button', { name: '設定' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
   await expect(splash).toHaveCount(0);
@@ -479,13 +481,17 @@ test('splash: once per visit, announced and focused, skipped by a tap or any key
   await second.goto('./');
   await second.getByTestId('splash').click();
   await expect(second.getByTestId('splash')).toHaveCount(0);
-  // Any key skips it; with reduced motion it has no fade.
+  // Any key skips it; with reduced motion the stamp just appears, and nothing fades or slides.
   const third = await context.newPage();
   await third.emulateMedia({ reducedMotion: 'reduce' });
   await third.goto('./');
   const still = third.getByTestId('splash');
   await expect(still).toBeVisible();
   expect(await still.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('none');
+  const stamp = third.getByTestId('splash-stamp');
+  await expect(stamp).toBeVisible({ timeout: 3000 });
+  expect(await stamp.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
+  expect(await stamp.evaluate((el) => getComputedStyle(el.parentElement!).transitionProperty)).toBe('none');
   await third.keyboard.press('x');
   await expect(still).toHaveCount(0);
 });
