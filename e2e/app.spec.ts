@@ -178,8 +178,8 @@ test('quick start: photo from the home screen → scanned, added, assign → sha
   await page.getByRole('button', { name: /新增 R、J、C/ }).click();
   await expect(page.getByText('家用', { exact: true })).toBeVisible();
   await page.goto('./');
-  // One tap on 拍照分帳 opens the picker; choosing the photo starts everything else.
-  await page.locator('label', { hasText: '拍照分帳' }).locator('input[type=file]').setInputFiles(receiptImage);
+  // One tap on 選擇照片 in the 拍照分帳 card opens the picker; choosing the photo starts everything else.
+  await page.locator('label', { hasText: '選擇照片' }).locator('input[type=file]').setInputFiles(receiptImage);
   // A clean scan (total matches) is added automatically and lands on Assign.
   await expect(page.getByRole('heading', { name: '分配' })).toBeVisible({ timeout: 200_000 });
   await expect(page.getByText('超能量電池').first()).toBeVisible();

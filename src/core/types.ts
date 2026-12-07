@@ -80,4 +80,6 @@ export type Session = {
   members: Member[]; // snapshot, order = stable tie-break order
   defaultMemberId: string | null;
   receipts: Receipt[];
+  /** Transfers marked as paid on Settle; a mark counts only while the same transfer (people and amount) is still due. */
+  paidTransfers?: { from: string; to: string; amount: Money }[];
 };

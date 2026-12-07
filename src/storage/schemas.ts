@@ -79,6 +79,7 @@ export const sessionSchema = z.object({
   members: z.array(z.object({ personId: id, name: z.string(), initials: z.string(), color: z.string() })),
   defaultMemberId: id.nullable(),
   receipts: z.array(receiptSchema),
+  paidTransfers: z.array(z.object({ from: id, to: id, amount: money })).optional(),
 }).superRefine((s, ctx) => {
   // A member listed twice would be charged twice (and someone else skipped); a receipt twice, counted twice.
   const dup = (ids: string[]) => ids.find((x, i) => ids.indexOf(x) !== i);

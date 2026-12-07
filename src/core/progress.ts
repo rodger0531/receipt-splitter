@@ -1,0 +1,64 @@
+// Where a session stands: the four steps (scan → check → assign → settle), what to do next, and which transfers are paid.
+import { chargeables, computeOwed, receiptStatus } from './session.ts';
+import { settleSession, type Transfer } from './settle.ts';
+import type { Receipt, Session } from './types.ts';
+
+export type Step = 'scan' | 'review' | 'assign' | 'settle';
+
+export type SessionProgress = {
+  receipts: number;
+  /** Receipts with nothing left to check: every amount known, the total agrees, every flagged reading confirmed. */
+  checked: number;
+  /** The first receipt that still needs checking. */
+  toCheck: Receipt | null;
+  /** Lines that cost something, and how many someone picked (default-member lines are still open, as on Assign). */
+  lines: number;
+  picked: number;
+  /** Lines nobody pays for (no pick and no default member): these block settling. */
+  unassigned: number;
+  /** The one obvious next step. */
+  next: Step;
+  /** The settlement can be shown and shared. */
+  settled: boolean;
+  transfers: Transfer[];
+  paid: number;
+};
+
+/** A receipt still holds something to check before it can be trusted for settling (the payer is asked for on Settle). */
+export function needsCheck(r: Receipt): boolean {
+  const st = receiptStatus(r);
+  return st.unknownLines.length > 0 || st.unconfirmedLines.length > 0 || st.state === 'mismatch';
+}
+
+const sameTransfer = (a: Transfer, b: Transfer) => a.from === b.from && a.to === b.to && a.amount === b.amount;
+
+/** Marked as paid on Settle. A mark only counts while the transfer is still exactly the same (same people, same amount). */
+export const isTransferPaid = (s: Session, tr: Transfer): boolean => (s.paidTransfers ?? []).some((p) => sameTransfer(p, tr));
+
+/** Mark or unmark a transfer as paid; marks for transfers that no longer exist are dropped. */
+export function setTransferPaid(s: Session, current: readonly Transfer[], tr: Transfer, paid: boolean): void {
+  const kept = (s.paidTransfers ?? []).filter((p) => current.some((c) => sameTransfer(c, p)) && !sameTransfer(p, tr));
+  s.paidTransfers = paid ? [...kept, { from: tr.from, to: tr.to, amount: tr.amount }] : kept;
+}
+
+export function sessionProgress(s: Session): SessionProgress {
+  const toCheck = s.receipts.filter(needsCheck);
+  const cs = s.receipts.flatMap((r) => chargeables(r, s.defaultMemberId)).filter((c) => c.net !== 0);
+  const picked = cs.filter((c) => c.origin === 'manual').length;
+  const unassigned = computeOwed(s).problems.filter((p) => p.message === 'unassigned').length;
+  const st = settleSession(s);
+  const transfers = st.ok ? st.transfers : [];
+  const next: Step = s.receipts.length === 0 ? 'scan' : toCheck.length ? 'review' : unassigned ? 'assign' : 'settle';
+  return {
+    receipts: s.receipts.length,
+    checked: s.receipts.length - toCheck.length,
+    toCheck: toCheck[0] ?? null,
+    lines: cs.length,
+    picked,
+    unassigned,
+    next,
+    settled: st.ok,
+    transfers,
+    paid: transfers.filter((tr) => isTransferPaid(s, tr)).length,
+  };
+}

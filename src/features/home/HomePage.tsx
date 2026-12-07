@@ -1,15 +1,17 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { formatMoney } from '../../core/money.ts';
+import { sessionProgress } from '../../core/progress.ts';
+import type { Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { getSetting, listSessions, startQuickSession } from '../../storage/repo.ts';
 import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { useState } from 'react';
-import { useT } from '../../app/i18n.ts';
+import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, Icon, IconButton, toast } from '../../components/ui.tsx';
-import { sessionTotal } from '../common.tsx';
+import { Badge, Button, Icon, IconButton, MemberChip, toast } from '../../components/ui.tsx';
+import { nextLabel, sessionTotal, Steps } from '../common.tsx';
 
 export function HomePage() {
   const t = useT();
@@ -35,6 +37,12 @@ export function HomePage() {
     return (await db.sessions.count()) > 0 && (!last || Date.now() - Date.parse(last) > 30 * 86_400_000);
   }, []);
 
+  // Sessions with something left to do come first; settled ones are history.
+  const all = sessions?.map((s) => ({ s, p: sessionProgress(s) })) ?? [];
+  const open = all.filter(({ p }) => !p.settled);
+  const done = all.filter(({ p }) => p.settled);
+  const last = sessions?.[0];
+
   return (
     <Page
       title={t('app.title')}
@@ -52,50 +60,113 @@ export function HomePage() {
           {t('home.quickScanSetup')}
         </Button>
       ) : (
-        <PhotoPicker className="min-h-16 w-full flex-col bg-accent text-on-fill" onFiles={(f) => void quickScan(f)} disabled={busy || hasPeople === undefined}>
-          <span className="inline-flex items-center gap-2 text-lg">
-            <Icon name="camera" size={20} />
-            {busy ? t('home.preparing') : t('home.quickScan')}
-          </span>
-          <span className="text-xs font-normal opacity-90">{t('home.quickScanHelp')}</span>
-        </PhotoPicker>
+        <section className="flex flex-col gap-4 rounded-card bg-accent p-5 text-on-fill">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-on-fill/15">
+              <Icon name="camera" size={22} />
+            </span>
+            <div className="flex min-w-0 flex-col gap-1">
+              <h2 className="text-xl font-bold">{busy ? t('home.preparing') : t('home.quickScan')}</h2>
+              {last?.members.length ? (
+                <span className="flex flex-wrap items-center gap-1.5 text-sm opacity-90">
+                  {t('home.lastPeople')}
+                  {/* A thin light ring keeps a teal (or dark) member colour visible on the teal card. */}
+                  {last.members.map((m) => (
+                    <span key={m.personId} className="inline-flex rounded-full ring-2 ring-on-fill/70">
+                      <MemberChip member={m} size="sm" active />
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span className="text-sm opacity-90">{t('home.quickScanHelp')}</span>
+              )}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <PhotoPicker camera className="bg-on-fill font-semibold text-accent-strong" onFiles={(f) => void quickScan(f)} disabled={busy || hasPeople === undefined}>
+              {t('capture.camera')}
+            </PhotoPicker>
+            <PhotoPicker className="ring-1 ring-on-fill/60" onFiles={(f) => void quickScan(f)} disabled={busy || hasPeople === undefined}>
+              {t('capture.gallery')}
+            </PhotoPicker>
+          </div>
+        </section>
       )}
       <Button variant="ghost" className="w-full" onClick={() => navigate({ name: 'newSession' })}>
         <Icon name="plus" size={16} />
         {t('home.manualSession')}
       </Button>
-      <h2 className="px-1 pt-2 text-sm font-semibold text-muted">{t('home.sessions')}</h2>
+
       {sessions?.length === 0 && <p className="px-1 text-sm text-muted">{t('home.empty')}</p>}
-      <ul className="flex flex-col gap-2">
-        {sessions?.map((s) => {
-          const total = sessionTotal(s);
-          const reviewed = s.receipts.length > 0 && s.receipts.every((r) => r.reviewed);
-          return (
-            <li key={s.id}>
-              <button className="w-full text-left" onClick={() => navigate({ name: 'session', id: s.id })}>
-                <Card className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="truncate font-medium">{s.name || s.date}</div>
-                    <div className="text-xs text-muted">
-                      {s.date} · {t('home.receipts', { n: s.receipts.length })} · {s.members.map((m) => m.initials).join(' ')}
+
+      {open.length > 0 && (
+        <>
+          <h2 className="px-1 pt-2 text-sm font-semibold text-muted">{t('home.inProgress')}</h2>
+          <ul className="flex flex-col gap-2">
+            {open.map(({ s, p }) => (
+              <li key={s.id}>
+                <button className="flex w-full flex-col gap-3 rounded-card bg-card p-4 text-left shadow-sm ring-1 ring-line" onClick={() => navigate({ name: 'session', id: s.id })}>
+                  <SessionHeading s={s} t={t} />
+                  <Steps progress={p} t={t} compact />
+                  <span className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-accent-tint px-3 text-sm font-semibold text-accent-deep">
+                    {t('home.continue', { action: nextLabel(p, t) })}
+                    <Icon name="next" size={14} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {done.length > 0 && (
+        <>
+          <h2 className="px-1 pt-2 text-sm font-semibold text-muted">{t('home.sessions')}</h2>
+          <ul className="flex flex-col overflow-hidden rounded-card bg-card shadow-sm ring-1 ring-line">
+            {done.map(({ s, p }) => {
+              const unpaid = p.transfers.length - p.paid;
+              const name = (id: string) => s.members.find((m) => m.personId === id)?.initials ?? '?';
+              return (
+                <li key={s.id} className="border-b border-line-soft last:border-b-0">
+                  <button className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => navigate({ name: 'settle', id: s.id })}>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium">{s.name || s.date}</div>
+                      <div className="truncate text-xs text-muted tabular-nums">
+                        {p.transfers.length
+                          ? p.transfers.map((tr) => `${name(tr.from)} → ${name(tr.to)} ${formatMoney(tr.amount)}`).join(' · ')
+                          : `${s.date ?? ''} · ${t('home.receipts', { n: s.receipts.length })}`}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <span className="tabular-nums">{total === null ? '—' : formatMoney(total)}</span>
-                    <Badge tone={reviewed ? 'green' : 'slate'}>{reviewed ? t('status.reviewed') : t('status.draft')}</Badge>
-                  </div>
-                </Card>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+                    {unpaid > 0 ? <Badge tone="amber">{t('home.unpaid', { n: unpaid })}</Badge> : <Badge tone="green">{t('home.allPaid')}</Badge>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
       {needsBackup && (
-        <div className="flex items-center justify-between gap-2 mt-2 rounded-control bg-warn-soft p-3 text-sm text-warn-deep ring-1 ring-warn-line">
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-control bg-warn-soft p-3 text-sm text-warn-deep ring-1 ring-warn-line">
           <span>{t('home.backupReminder')}</span>
           <Button onClick={() => navigate({ name: 'settings' })}>{t('home.backupNow')}</Button>
         </div>
       )}
     </Page>
+  );
+}
+
+function SessionHeading({ s, t }: { s: Session; t: T }) {
+  const total = sessionTotal(s);
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <div className="truncate font-semibold">{s.name || s.date}</div>
+        <div className="text-xs text-muted">
+          {s.date} · {t('home.receipts', { n: s.receipts.length })} · {s.members.map((m) => m.initials).join(' ')}
+        </div>
+      </div>
+      {s.receipts.length > 0 && <span className="font-semibold tabular-nums">{total === null ? '—' : formatMoney(total)}</span>}
+    </div>
   );
 }

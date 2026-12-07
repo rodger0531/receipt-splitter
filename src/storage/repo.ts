@@ -72,6 +72,7 @@ export async function duplicateSession(db: AppDB, id: string): Promise<Session> 
   copy.id = newId();
   copy.name = `${s.name.slice(0, 80 - ' (copy)'.length)} (copy)`; // stay within the 80-character limit
   copy.createdAt = copy.updatedAt = now;
+  delete copy.paidTransfers; // a copy is a new trip: nothing paid yet
   for (const r of copy.receipts) {
     r.id = newId();
     r.photos = [];

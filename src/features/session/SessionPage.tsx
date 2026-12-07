@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { memberFromPerson, newReceipt } from '../../core/factory.ts';
 import { formatMoney } from '../../core/money.ts';
-import { computeOwed, receiptStatus } from '../../core/session.ts';
+import { needsCheck, sessionProgress } from '../../core/progress.ts';
+import { nextReviewAction, receiptStatus } from '../../core/session.ts';
 import type { Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { deleteSession, duplicateSession, unscannedPhotos } from '../../storage/repo.ts';
@@ -13,7 +14,7 @@ import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
-import { memberInUse, receiptTitle, sessionTotal, StatusBadge } from '../common.tsx';
+import { memberInUse, nextLabel, receiptTitle, sessionTotal, StatusBadge, Steps } from '../common.tsx';
 import { PayerChips } from './PayerChips.tsx';
 
 export function SessionPage({ id }: { id: string }) {
@@ -26,7 +27,7 @@ export function SessionPage({ id }: { id: string }) {
   if (session === undefined) return null;
   if (session === null) return <Page title="—" back={{ name: 'home' }}>{null}</Page>;
   const total = sessionTotal(session);
-  const problems = computeOwed(session).problems;
+  const progress = sessionProgress(session);
 
   const scanPhotos = async (files: File[]) => {
     for (const name of await addPhotos(id, files)) toast(t('capture.decodeFailed', { name }));
@@ -38,8 +39,10 @@ export function SessionPage({ id }: { id: string }) {
     await mutateSession(id, (s) => void s.receipts.push(r));
     navigate({ name: 'receipt', id, receiptId: r.id });
   };
-  // One obvious next step: scan → assign → settle.
-  const next = session.receipts.length === 0 ? 'scan' : problems.length ? 'assign' : 'settle';
+  // One obvious next step, named on the main button: scan → check a receipt → assign → settle.
+  const next = progress.next;
+  const goNext = () =>
+    next === 'review' && progress.toCheck ? navigate({ name: 'receipt', id, receiptId: progress.toCheck.id }) : navigate({ name: next === 'assign' ? 'assign' : 'settle', id });
 
   return (
     <Page
@@ -59,6 +62,8 @@ export function SessionPage({ id }: { id: string }) {
         <span className="text-sm text-link">{t('common.edit')}</span>
       </button>
 
+      {session.receipts.length > 0 && <Steps progress={progress} t={t} />}
+
       <div className="flex items-baseline justify-between px-1 pt-1">
         <h2 className="text-sm font-semibold text-muted">{t('session.receipts')}</h2>
         <span className="tabular-nums text-sm">{total === null || !session.receipts.length ? '' : `${t('common.total')} ${formatMoney(total)}`}</span>
@@ -66,8 +71,9 @@ export function SessionPage({ id }: { id: string }) {
       {session.receipts.length === 0 && <p className="px-1 text-sm text-muted">{t('session.noReceipts')}</p>}
       {session.receipts.map((r, i) => {
         const st = receiptStatus(r);
+        const check = needsCheck(r) ? nextReviewAction(r) : null;
         return (
-          <Card key={r.id} className="flex flex-col gap-2">
+          <Card key={r.id} tone={check ? 'warn' : 'plain'} className="flex flex-col gap-2">
             <button className="flex items-center justify-between gap-2 text-left" onClick={() => navigate({ name: 'receipt', id, receiptId: r.id })}>
               <div>
                 <div className="font-medium">{receiptTitle(r, i, t)}</div>
@@ -78,6 +84,22 @@ export function SessionPage({ id }: { id: string }) {
                 <StatusBadge status={st} reviewed={r.reviewed} t={t} />
               </div>
             </button>
+            {/* What holds this receipt up, with the way to it: the same words as on the receipt page. */}
+            {check && check.kind !== 'payer' && check.kind !== 'done' && (
+              <button
+                className="flex min-h-11 items-center justify-between gap-2 rounded-control bg-card px-3 text-left text-sm font-semibold text-warn-deep ring-1 ring-warn-line"
+                onClick={() => navigate({ name: 'receipt', id, receiptId: r.id })}
+              >
+                <span>
+                  {check.kind === 'unknown'
+                    ? t('receipt.next.unknown', { n: check.count })
+                    : check.kind === 'check'
+                      ? t('receipt.next.check', { n: check.count })
+                      : t('receipt.next.difference', { amount: formatMoney(check.difference, { sign: true }) })}
+                </span>
+                <Icon name="next" size={14} />
+              </button>
+            )}
             {r.payment?.kind === 'split' ? (
               <div className="text-sm text-secondary">
                 {t('session.payer')}: {r.payment.parts.filter((p) => p.amount !== 0).map((p) => `${session.members.find((m) => m.personId === p.memberId)?.initials ?? '?'} ${formatMoney(p.amount)}`).join(' + ')}
@@ -115,25 +137,6 @@ export function SessionPage({ id }: { id: string }) {
         </Card>
       )}
 
-      {next === 'scan' ? (
-        <PhotoPicker className="min-h-14 w-full bg-accent text-lg text-on-fill" onFiles={(f) => void scanPhotos(f)}>
-          <Icon name="camera" size={20} />
-          {t('session.scan')}
-        </PhotoPicker>
-      ) : (
-        <>
-          {/* Ready to settle, but the split can still change: Assign sits just above, outlined, so 結算 stays the main step. */}
-          {next === 'settle' && (
-            <Button variant="secondary" size="lg" className="w-full" onClick={() => navigate({ name: 'assign', id })}>
-              {t('session.assign')}
-            </Button>
-          )}
-          <Button variant="primary" size="xl" className="w-full" onClick={() => navigate({ name: next, id })}>
-            {next === 'assign' ? t('session.assign') : t('session.settle')}
-            <Icon name="next" size={16} />
-          </Button>
-        </>
-      )}
       <div className="flex flex-wrap justify-center gap-1">
         {next !== 'scan' && (
           <PhotoPicker className="min-h-11 px-3 text-sm text-link" onFiles={(f) => void scanPhotos(f)}>
@@ -144,6 +147,29 @@ export function SessionPage({ id }: { id: string }) {
         <Button variant="ghost" onClick={() => void addManual()}>
           {t('session.addManual')}
         </Button>
+      </div>
+
+      {/* The next step stays in reach at the bottom, however long the receipt list. */}
+      <div className="sticky bottom-0 z-10 -mx-3 mt-auto flex flex-col gap-2 bg-page/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
+        {next === 'scan' ? (
+          <PhotoPicker className="min-h-14 w-full bg-accent text-lg text-on-fill" onFiles={(f) => void scanPhotos(f)}>
+            <Icon name="camera" size={20} />
+            {t('session.scan')}
+          </PhotoPicker>
+        ) : (
+          <>
+            {/* Lines can be assigned before every receipt is checked, and changed once ready to settle. */}
+            {next !== 'assign' && (
+              <Button variant="secondary" size="lg" className="w-full" onClick={() => navigate({ name: 'assign', id })}>
+                {t('session.assign')}
+              </Button>
+            )}
+            <Button variant="primary" size="xl" className="w-full" onClick={goNext}>
+              {nextLabel(progress, t)}
+              <Icon name="next" size={16} />
+            </Button>
+          </>
+        )}
       </div>
 
       {details && <DetailsSheet session={session} onClose={() => setDetails(false)} />}
