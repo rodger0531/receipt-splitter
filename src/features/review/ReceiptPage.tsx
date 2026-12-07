@@ -59,23 +59,44 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
     scrollTo(`line-${lineId}`);
   };
   const action = nextReviewAction(receipt, lines.map((l) => l.id));
+  // A line to settle in place: a flagged reading, or an unread amount that has a reading to offer.
+  const focusLine = action && (action.kind === 'check' || action.kind === 'unknown') ? receipt.lines.find((l) => l.id === action.lineId) : undefined;
+  const focus = focusLine && (action!.kind === 'check' || focusLine.review.alternatives.length > 0) ? focusLine : undefined;
 
   return (
     <Page title={receiptTitle(receipt, index, t)} back={{ name: 'session', id }}>
-      {/* One next step, with a jump to it: what holds this receipt up. */}
-      {action && (
+      {/* A flagged reading is settled right here, one line at a time: its slice of the photo and the readings side by side. */}
+      {focus && (action?.kind === 'check' || action?.kind === 'unknown') && (
+        <FocusCheck
+          line={focus}
+          receipt={receipt}
+          title={action.kind === 'check' ? t('receipt.checkProgress', { n: action.count }) : t('receipt.next.unknown', { n: action.count })}
+          suspect={action.kind === 'check' && action.suspect?.lineId === action.lineId ? action.suspect.amount : null}
+          onPick={(amount) =>
+            void editLine(action.lineId, (l) => {
+              if (amount !== l.amount) {
+                l.review.alternatives = [l.amount, ...l.review.alternatives.filter((a) => a !== amount)].filter((a): a is number => a !== null);
+                l.amount = amount;
+              }
+              l.review.confirmed = true;
+            })
+          }
+          onEdit={() => goToLine(action.lineId)}
+          t={t}
+        />
+      )}
+      {/* Otherwise one next step, with a jump to it: what holds this receipt up. */}
+      {action && !focus && (
         <Card tone={action.kind === 'done' ? 'done' : 'warn'} className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2" role="status">
             <span className={`text-sm font-medium ${action.kind === 'done' ? 'text-accent-deep' : 'text-warn-deep'}`}>
               {action.kind === 'unknown'
                 ? t('receipt.next.unknown', { n: action.count })
-                : action.kind === 'check'
-                  ? t('receipt.next.check', { n: action.count })
-                  : action.kind === 'difference'
-                    ? t('receipt.next.difference', { amount: formatMoney(action.difference, { sign: true }) })
-                    : action.kind === 'payer'
-                      ? t('receipt.next.payer')
-                      : t('receipt.next.done')}
+                : action.kind === 'difference'
+                  ? t('receipt.next.difference', { amount: formatMoney(action.difference, { sign: true }) })
+                  : action.kind === 'payer'
+                    ? t('receipt.next.payer')
+                    : t('receipt.next.done')}
             </span>
             {action.kind === 'done' ? (
               <Button variant="primary" className="shrink-0" onClick={() => void edit((r) => void (r.reviewed = true))}>
@@ -86,7 +107,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
               <Button
                 className="shrink-0"
                 onClick={() =>
-                  action.kind === 'unknown' || action.kind === 'check'
+                  action.kind === 'unknown'
                     ? goToLine(action.lineId)
                     : action.kind === 'difference'
                       ? action.suspect
@@ -99,7 +120,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
               </Button>
             )}
           </div>
-          {(action.kind === 'difference' || (action.kind === 'check' && action.suspect)) && (
+          {action.kind === 'difference' && (
             <div className="flex items-center justify-between gap-2 text-sm text-warn-deep">
               {action.suspect ? (
                 <>
@@ -273,7 +294,16 @@ function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
           {t('receipt.difference')} {formatMoney(st.difference, { sign: true })}
         </div>
       )}
-      {receipt.totalEvidence.length > 0 && <div className="text-xs text-secondary">{t('receipt.evidence', { sources: receipt.totalEvidence.map((e) => t(`receipt.evidence.${e.source}`)).join(', ') })}</div>}
+      {/* Each independent reading of the total, with its value: agreeing ones in green. */}
+      {receipt.totalEvidence.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {receipt.totalEvidence.map((e, i) => (
+            <Badge key={`${e.source}-${i}`} tone={e.value === receipt.printedTotal ? 'green' : 'amber'}>
+              {t(`receipt.evidence.${e.source}`)} {formatMoney(e.value)}
+            </Badge>
+          ))}
+        </div>
+      )}
       {receipt.checks.map((c) => (
         <div key={c.name} className={`text-xs ${c.printed === c.found ? 'text-secondary' : 'text-danger-strong'}`}>
           <Icon name={c.printed === c.found ? 'check' : 'close'} size={12} />{' '}
@@ -451,6 +481,53 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
           </div>
         </div>
       )}
+    </Card>
+  );
+}
+
+/** The flagged line to check now: the photo slice, then each reading as a big button (tap = that amount, confirmed). */
+function FocusCheck({ line, receipt, title, suspect, onPick, onEdit, t }: {
+  line: ReceiptLine;
+  receipt: Receipt;
+  title: string;
+  /** A reading that closes the difference to the printed total exactly. */
+  suspect: number | null;
+  onPick: (amount: number) => void;
+  onEdit: () => void;
+  t: T;
+}) {
+  const photoId = line.source ? receipt.photos[line.source.photoIndex]?.photoId : undefined;
+  const readings = [line.amount, ...line.review.alternatives].filter((a, i, all): a is number => a !== null && all.indexOf(a) === i);
+  return (
+    <Card highlight="warn" className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-2" role="status">
+        <span className="text-sm font-semibold text-warn-deep">{title}</span>
+        <Button variant="ghost" size="sm" onClick={onEdit}>
+          {t('common.edit')}
+        </Button>
+      </div>
+      <div className="min-w-0">
+        <div className="truncate font-semibold">{line.description || '—'}</div>
+        {line.sku && <div className="text-xs text-muted">#{line.sku}</div>}
+      </div>
+      {photoId && line.source?.bbox && <LineCrop photoId={photoId} bbox={line.source.bbox} />}
+      {(readings.length > 1 || line.amount === null) && <p className="text-sm text-secondary">{t('receipt.alternativesHelp')}</p>}
+      <div className={`grid gap-2 ${readings.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        {readings.map((amount) => {
+          const closes = amount === suspect;
+          return (
+            <button
+              key={amount}
+              type="button"
+              onClick={() => onPick(amount)}
+              className={`flex min-h-16 flex-col items-center justify-center gap-0.5 rounded-control px-2 ring-2 focus-visible:outline-2 focus-visible:outline-focus ${closes ? 'bg-accent-soft text-accent-deep ring-accent' : 'bg-card ring-line-strong'}`}
+            >
+              <span className="text-xl font-bold tabular-nums">{formatMoney(amount)}</span>
+              <span className="text-xs font-medium">{closes ? t('receipt.closesGap') : amount === line.amount ? (readings.length > 1 ? t('receipt.asRead') : t('line.confirm')) : t('line.alternatives').replace(/[：:]$/, '')}</span>
+            </button>
+          );
+        })}
+      </div>
     </Card>
   );
 }

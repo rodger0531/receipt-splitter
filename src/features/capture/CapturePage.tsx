@@ -19,6 +19,7 @@ import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { receiptTitle, StatusBadge } from '../common.tsx';
 
 type Progress = { photo: number; photos: number; stage: ScanStage | 'loading' };
+const STAGES = ['prepare', 'layout', 'read', 'verify'] as const;
 
 function Thumb({ blob, label }: { blob: Blob; label: string }) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob]);
@@ -169,17 +170,29 @@ export function CapturePage({ id }: { id: string }) {
         <Card>
           <h2 className="mb-2 text-sm font-semibold">{t('capture.photos', { n: photos.length })}</h2>
           <ol className="flex flex-col gap-2">
-            {photos.map((p, i) => (
+            {photos.map((p, i) => {
+              // While scanning, each photo says where it is: read, being read (and at which stage), or waiting.
+              const state = !progress ? null : progress.stage === 'loading' || i > progress.photo ? 'waiting' : i < progress.photo ? 'done' : 'current';
+              return (
               <li key={p.id} className="flex items-center gap-3">
                 <span className="w-5 text-center text-sm text-muted">{i + 1}</span>
-                <Thumb blob={p.blob} label={`${i + 1}`} />
-                <div className="ml-auto flex gap-1">
+                <span className={`rounded-lg ${state === 'current' ? 'ring-2 ring-accent ring-offset-2 ring-offset-card' : state === 'waiting' ? 'opacity-50' : ''}`}>
+                  <Thumb blob={p.blob} label={`${i + 1}`} />
+                </span>
+                {state && (
+                  <span className={`flex items-center gap-1 text-sm ${state === 'current' ? 'font-semibold text-link' : 'text-muted'}`}>
+                    {state === 'done' && <Icon name="check" size={14} />}
+                    {state === 'done' ? t('capture.donePhoto') : state === 'current' ? t(`capture.stage.${progress!.stage}`) : t('capture.waiting')}
+                  </span>
+                )}
+                {!busy && <div className="ml-auto flex gap-1">
                   <IconButton icon="up" variant="secondary" label={t('capture.moveUp')} disabled={busy} onClick={() => move(i, -1)} />
                   <IconButton icon="down" variant="secondary" label={t('capture.moveDown')} disabled={busy} onClick={() => move(i, 1)} />
                   <IconButton icon="close" variant="danger" label={t('capture.remove')} disabled={busy} onClick={() => void remove(p.id)} />
-                </div>
+                </div>}
               </li>
-            ))}
+              );
+            })}
           </ol>
           {!busy && !results && (
             <Button variant="primary" className="mt-3 w-full" onClick={() => void scan(photos)}>
@@ -194,7 +207,18 @@ export function CapturePage({ id }: { id: string }) {
           <div role="status" aria-live="polite" className="text-sm">
             {t('capture.scanning', { photo: Math.min(progress.photo + 1, progress.photos), photos: progress.photos, stage: t(`capture.stage.${progress.stage}`) })}
           </div>
-          <progress className="w-full" max={progress.photos * 4} value={progress.photo * 4 + ['loading', 'prepare', 'layout', 'read', 'verify'].indexOf(progress.stage)} />
+          {/* The four stages of the photo being read: done, under way, to come. */}
+          <ol className="grid grid-cols-4 gap-1.5" aria-hidden>
+            {STAGES.map((stage, i) => {
+              const at = STAGES.indexOf(progress.stage as (typeof STAGES)[number]);
+              return (
+                <li key={stage} className="flex flex-col gap-1.5">
+                  <span className={`h-1.5 rounded-full ${i < at ? 'bg-accent' : i === at ? 'animate-pulse bg-accent' : 'bg-line'}`} />
+                  <span className={`text-xs ${i === at ? 'font-semibold text-ink' : 'text-secondary'}`}>{t(`capture.stage.${stage}`)}</span>
+                </li>
+              );
+            })}
+          </ol>
           <Button variant="danger" onClick={cancel}>
             {t('capture.cancel')}
           </Button>
