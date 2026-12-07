@@ -156,6 +156,8 @@ export const zhTW: Record<MessageKey, string> = {
   'assign.filter.all': '全部',
   'assign.filter.unassigned': '未分配',
   'assign.unassigned': '未分配',
+  'assign.progress': '已分配 {done} / {total} 項',
+  'assign.allDone': '全部分配完成',
   'assign.selectMode': '多選',
   'assign.selected': '已選 {n} 項',
   'assign.applyTo': '分配給',

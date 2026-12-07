@@ -48,7 +48,7 @@ export function HomePage() {
       }
     >
       {hasPeople === false ? (
-        <Button variant="primary" className="w-full text-base" onClick={() => navigate({ name: 'people' })}>
+        <Button variant="primary" size="lg" className="w-full" onClick={() => navigate({ name: 'people' })}>
           {t('home.quickScanSetup')}
         </Button>
       ) : (
@@ -91,7 +91,7 @@ export function HomePage() {
         })}
       </ul>
       {needsBackup && (
-        <div className="flex items-center justify-between gap-2 mt-2 rounded-xl bg-warn-soft p-3 text-sm text-warn-deep ring-1 ring-warn-line">
+        <div className="flex items-center justify-between gap-2 mt-2 rounded-control bg-warn-soft p-3 text-sm text-warn-deep ring-1 ring-warn-line">
           <span>{t('home.backupReminder')}</span>
           <Button onClick={() => navigate({ name: 'settings' })}>{t('home.backupNow')}</Button>
         </div>

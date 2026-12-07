@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 /** Photo picker: a <label> around a hidden input, so the tap itself opens the camera/gallery. */
 export function PhotoPicker({ children, className, camera, onFiles, disabled }: { children: ReactNode; className: string; camera?: boolean; onFiles: (f: File[]) => void; disabled?: boolean }) {
   return (
-    <label className={`inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl font-medium ${disabled ? 'pointer-events-none opacity-50' : ''} ${className}`}>
+    <label className={`inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-control font-medium ${disabled ? 'pointer-events-none opacity-50' : ''} ${className}`}>
       {children}
       <input
         type="file"

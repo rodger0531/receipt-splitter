@@ -261,7 +261,7 @@ function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
   const st = receiptStatus(receipt);
   const tone = st.state === 'matched' ? 'bg-accent-soft ring-accent-line' : st.state === 'unverified' ? 'bg-warn-soft ring-warn-line' : 'bg-danger-soft ring-danger-line';
   return (
-    <div className={`flex flex-col gap-1 rounded-xl p-3 text-sm ring-1 ${tone}`} role="status">
+    <div className={`flex flex-col gap-1 rounded-control p-3 text-sm ring-1 ${tone}`} role="status">
       <div className="flex items-center justify-between">
         <StatusBadge status={st} reviewed={receipt.reviewed} t={t} />
         <span className="tabular-nums">
@@ -310,7 +310,7 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
   const linked = line.appliesTo ? items.find((i) => i.id === line.appliesTo) : null;
   const photoId = line.source ? receipt.photos[line.source.photoIndex]?.photoId : undefined;
   return (
-    <Card tone={line.kind !== 'item' ? 'inset' : 'plain'} highlight={needsCheck ? 'warn' : undefined} className="p-3">
+    <Card tone={line.kind !== 'item' ? 'inset' : 'plain'} highlight={needsCheck ? 'warn' : undefined} compact>
       <div className="flex items-center gap-2">
       <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onToggle} aria-expanded={open}>
         <div className="min-w-0 flex-1">
@@ -335,7 +335,7 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
       </button>
       {/* Confirm without expanding when the reading looks right. */}
       {needsCheck && !open && line.amount !== null && (
-        <Button variant="secondary" className="shrink-0 px-3" aria-label={`${t('line.confirm')}: ${line.description}`} onClick={() => editLine((l) => void (l.review.confirmed = true))}>
+        <Button variant="secondary" size="narrow" className="shrink-0" aria-label={`${t('line.confirm')}: ${line.description}`} onClick={() => editLine((l) => void (l.review.confirmed = true))}>
           <Icon name="check" size={16} />
         </Button>
       )}

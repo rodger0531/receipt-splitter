@@ -49,7 +49,7 @@ export function SessionPage({ id }: { id: string }) {
         <IconButton icon="more" label={t('common.more')} onClick={() => setMenu(true)} />
       }
     >
-      <button className="flex w-full items-center gap-2 rounded-2xl bg-card p-3 text-left ring-1 ring-line" onClick={() => setDetails(true)} aria-label={t('session.details')}>
+      <button className="flex w-full items-center gap-2 rounded-card bg-card p-3 text-left ring-1 ring-line" onClick={() => setDetails(true)} aria-label={t('session.details')}>
         <span className="text-sm text-secondary">{session.date}</span>
         <span className="flex flex-1 flex-wrap gap-1">
           {session.members.map((m) => (
@@ -121,7 +121,7 @@ export function SessionPage({ id }: { id: string }) {
           {t('session.scan')}
         </PhotoPicker>
       ) : (
-        <Button variant="primary" className="min-h-14 w-full text-lg" onClick={() => navigate({ name: next, id })}>
+        <Button variant="primary" size="xl" className="w-full" onClick={() => navigate({ name: next, id })}>
           {next === 'assign' ? t('session.assign') : t('session.settle')}
           <Icon name="next" size={16} />
         </Button>

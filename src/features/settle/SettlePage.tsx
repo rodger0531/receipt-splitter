@@ -201,7 +201,7 @@ export function SettlePage({ id }: { id: string }) {
             {st.transfers.length === 0 && <p className="text-sm text-muted">{t('settle.nothing')}</p>}
             <ul className="flex flex-col gap-2">
               {st.transfers.map((tr) => (
-                <li key={`${tr.from}-${tr.to}`} className="flex items-center justify-between rounded-xl bg-inset p-3 text-base">
+                <li key={`${tr.from}-${tr.to}`} className="flex items-center justify-between rounded-control bg-inset p-3 text-base">
                   <span>
                     {name(tr.from)} → {name(tr.to)}
                   </span>
@@ -216,22 +216,22 @@ export function SettlePage({ id }: { id: string }) {
               <h2 className="font-semibold">{t('summary.preview')}</h2>
               <div className="flex gap-1" role="tablist" aria-label={t('summary.preview')}>
                 {(['transfers', 'full'] as const).map((d) => (
-                  <Button key={d} role="tab" aria-selected={detail === d} variant={detail === d ? 'primary' : 'secondary'} className="min-h-9 px-3" onClick={() => void setSetting(db, 'summaryDetail', d)}>
+                  <Button key={d} role="tab" aria-selected={detail === d} variant={detail === d ? 'primary' : 'secondary'} size="sm" onClick={() => void setSetting(db, 'summaryDetail', d)}>
                     {t(`summary.detail.${d}`)}
                   </Button>
                 ))}
               </div>
             </div>
-            <pre className="whitespace-pre-wrap rounded-xl bg-inset p-3 font-sans text-sm leading-relaxed">{summary}</pre>
+            <pre className="whitespace-pre-wrap rounded-control bg-inset p-3 font-sans text-sm leading-relaxed">{summary}</pre>
           </Card>
-          <details className="rounded-2xl bg-card p-4 ring-1 ring-line">
+          <details className="rounded-card bg-card p-4 ring-1 ring-line">
             <summary className="font-semibold">{t('settle.moreExports')}</summary>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <Button onClick={() => download(`${file}.csv`, settlementCsv(session, st), 'text/csv;charset=utf-8')}>{t('settle.csv')}</Button>
               <Button onClick={() => download(`${file}.json`, JSON.stringify(settlementJson(session, st), null, 2))}>{t('settle.json')}</Button>
             </div>
           </details>
-          <details className="rounded-2xl bg-card p-4 ring-1 ring-line">
+          <details className="rounded-card bg-card p-4 ring-1 ring-line">
             <summary className="font-semibold">{t('settle.perReceipt')}</summary>
             {session.receipts.map((r, i) => (
               <div key={r.id} className="mt-3">
@@ -252,16 +252,18 @@ export function SettlePage({ id }: { id: string }) {
             <p className="mt-3 text-xs text-muted">{t('settle.exact')}</p>
           </details>
           {/* The one action that matters at the end: share the summary to the group chat. */}
-          <div className="h-20" aria-hidden />
-          <div className="fixed inset-x-0 bottom-0 z-10 mx-auto grid max-w-lg grid-cols-2 gap-2 border-t border-line bg-card/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
-            {canShare ? (
-              <Button variant="primary" className="min-h-12 text-base" onClick={() => void share()}>
-                {t('common.share')}
+          <div className="h-24" aria-hidden />
+          <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 mx-auto max-w-lg px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="pointer-events-auto grid grid-cols-2 gap-2 rounded-card bg-card/95 p-2 shadow-lg ring-1 ring-line backdrop-blur">
+              {canShare ? (
+                <Button variant="primary" pill size="lg" onClick={() => void share()}>
+                  {t('common.share')}
+                </Button>
+              ) : null}
+              <Button variant={canShare ? 'secondary' : 'primary'} pill size="lg" className={canShare ? '' : 'col-span-2'} onClick={() => void copy()}>
+                {t('settle.copyText')}
               </Button>
-            ) : null}
-            <Button variant={canShare ? 'secondary' : 'primary'} className={`min-h-12 text-base ${canShare ? '' : 'col-span-2'}`} onClick={() => void copy()}>
-              {t('settle.copyText')}
-            </Button>
+            </div>
           </div>
         </>
       )}

@@ -148,7 +148,7 @@ export function CapturePage({ id }: { id: string }) {
   const busy = !!progress;
   return (
     <Page title={t('capture.title')} back={{ name: 'session', id }}>
-      <details open={helpSeen === false} className="rounded-2xl bg-card p-4 text-sm text-secondary ring-1 ring-line">
+      <details open={helpSeen === false} className="rounded-card bg-card p-4 text-sm text-secondary ring-1 ring-line">
         <summary className="cursor-pointer font-medium text-ink-soft">{t('capture.howTo')}</summary>
         <p className="mt-2">{t('capture.help')}</p>
         <p className="mt-1 text-xs">
@@ -205,7 +205,7 @@ export function CapturePage({ id }: { id: string }) {
         <Card className="flex flex-col gap-2">
           <h2 className="font-semibold">{results.length ? t('capture.found', { n: results.length }) : t('capture.none')}</h2>
           {results.map((r, i) => (
-            <div key={r.id} className="flex items-center justify-between rounded-xl bg-inset p-3">
+            <div key={r.id} className="flex items-center justify-between rounded-control bg-inset p-3">
               <div>
                 <div className="font-medium">{receiptTitle(r, session.receipts.length + i, t)}</div>
                 <div className="text-xs text-muted">{t('receipt.lines', { n: r.lines.length })}</div>

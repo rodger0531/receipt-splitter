@@ -18,7 +18,7 @@ export function PayerChips({ session, receipt, onPick }: { session: Session; rec
       {payer && receipt.paymentAuto && (
         <span className="flex items-center gap-2">
           <Badge tone="amber">{t('payment.suggested')}</Badge>
-          <Button variant="primary" className="min-h-9 px-3" onClick={() => onPick(payer)}>
+          <Button variant="primary" size="sm" onClick={() => onPick(payer)}>
             {t('payment.confirm')}
           </Button>
         </span>

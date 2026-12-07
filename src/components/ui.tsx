@@ -1,5 +1,5 @@
 // Small accessible building blocks (≥44 px touch targets).
-import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { config } from '@fortawesome/fontawesome-svg-core';
 import '@fortawesome/fontawesome-svg-core/styles.css';
 import { faArrowDown, faArrowRight, faArrowUp, faCamera, faCheck, faChevronDown, faChevronLeft, faEllipsis, faGear, faImage, faLock, faPlus, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons';
@@ -22,8 +22,20 @@ const variantStyles: Record<Variant, string> = {
 };
 const buttonBase = 'inline-flex items-center justify-center transition focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed';
 
-export function Button({ variant = 'secondary', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
-  return <button type="button" className={cx(buttonBase, 'min-h-11 gap-2 rounded-xl px-4 text-sm font-medium', variantStyles[variant], className)} {...p} />;
+const buttonSizes = {
+  sm: 'min-h-9 px-3 text-sm',
+  md: 'min-h-11 px-4 text-sm',
+  narrow: 'min-h-11 px-3 text-sm', // an icon button in a row
+  lg: 'min-h-12 px-4 text-base',
+  xl: 'min-h-14 px-4 text-lg',
+} as const;
+
+/**
+ * Size, shape (`pill` rounds the ends fully: the main action of a bar) and colour are props, never className:
+ * two classes for one property resolve by stylesheet order, which differs between the dev server and the build.
+ */
+export function Button({ variant = 'secondary', size = 'md', pill, className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: keyof typeof buttonSizes; pill?: boolean }) {
+  return <button type="button" className={cx(buttonBase, 'gap-2 font-medium', buttonSizes[size], pill ? 'rounded-full' : 'rounded-control', variantStyles[variant], className)} {...p} />;
 }
 
 // Font Awesome (free, solid) icons. Only the ones listed here are bundled; the CSS is imported once, not injected at runtime.
@@ -53,7 +65,7 @@ export function Icon({ name, size = 24, className }: { name: IconName; size?: nu
 /** A square icon-only button: 48 px (44 px when `small`), named for screen readers by `label`. */
 export function IconButton({ icon, label, variant = 'ghost', small, className, ...p }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { icon: IconName; label: string; variant?: Variant; small?: boolean }) {
   return (
-    <button type="button" aria-label={label} title={label} className={cx(buttonBase, 'shrink-0 rounded-xl', small ? 'h-11 w-11' : 'h-12 w-12', variantStyles[variant], className)} {...p}>
+    <button type="button" aria-label={label} title={label} className={cx(buttonBase, 'shrink-0 rounded-control', small ? 'h-11 w-11' : 'h-12 w-12', variantStyles[variant], className)} {...p}>
       <Icon name={icon} size={small ? 20 : 24} />
     </button>
   );
@@ -87,7 +99,7 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
   );
 }
 
-export const inputClass = 'min-h-11 w-full rounded-xl border border-line-strong bg-card px-3 text-base focus:border-focus focus:outline-none';
+export const inputClass = 'min-h-11 w-full rounded-control border border-line-strong bg-card px-3 text-base focus:border-focus focus:outline-none';
 /** Date input: iOS Safari sizes it to its content (even when empty), wider than a half-width column, so let it shrink to the column. */
 export const dateInputClass = `${inputClass} min-w-0 max-w-full appearance-none text-left`;
 
@@ -175,7 +187,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} onClose={onClose} className="mx-auto mb-0 mt-auto w-full max-w-lg rounded-t-2xl bg-card p-0 backdrop:bg-scrim/40" aria-label={title}>
+    <dialog ref={ref} onClose={onClose} className="mx-auto mb-0 mt-auto w-full max-w-lg rounded-t-card bg-card p-0 backdrop:bg-scrim/40" aria-label={title}>
       {open && (
         <div className="flex max-h-[85dvh] flex-col">
           <div className="flex items-center justify-between border-b border-line px-4 py-2">
@@ -228,7 +240,7 @@ export function ToastHost() {
   const msg = useToastStore((s) => s.msg);
   return (
     <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex justify-center px-4">
-      {msg && <div className="rounded-xl bg-inverse px-4 py-3 text-sm text-on-fill shadow-lg">{msg}</div>}
+      {msg && <div className="rounded-control bg-inverse px-4 py-3 text-sm text-on-fill shadow-lg">{msg}</div>}
     </div>
   );
 }
@@ -313,16 +325,24 @@ const cardTones = {
 } as const;
 export type CardTone = keyof typeof cardTones;
 
-export function Card({ children, className, tone = 'plain', highlight }: {
+export function Card({ children, className, tone = 'plain', highlight, compact, style }: {
   children: ReactNode;
   className?: string;
   tone?: CardTone;
   /** A 2 px ring in place of the tone's hairline: `warn` (needs checking) or `focus` (selected). */
   highlight?: 'warn' | 'focus';
+  /** Tighter padding for list rows (padding, like colour, is set here only, never through className). */
+  compact?: boolean;
+  /** Inline colours (a member's tint) win over the tone's background without a class clash. */
+  style?: CSSProperties;
 }) {
   const [bg, ring] = cardTones[tone].split(' ');
   const edge = highlight ? cx('ring-2', highlight === 'warn' ? 'ring-warn' : 'ring-focus') : cx('ring-1', ring);
-  return <section className={cx('rounded-2xl p-4 shadow-sm', bg, edge, className)}>{children}</section>;
+  return (
+    <section className={cx('rounded-card shadow-sm', compact ? 'p-3' : 'p-4', bg, edge, className)} style={style}>
+      {children}
+    </section>
+  );
 }
 
 export const PALETTE = ['#0f766e', '#b45309', '#7c3aed', '#be123c', '#1d4ed8', '#15803d', '#a16207', '#475569'];

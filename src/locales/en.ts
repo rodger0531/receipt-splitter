@@ -155,6 +155,8 @@ export const en = {
   'assign.filter.all': 'All',
   'assign.filter.unassigned': 'Unassigned',
   'assign.unassigned': 'Unassigned',
+  'assign.progress': '{done} of {total} lines assigned',
+  'assign.allDone': 'All assigned',
   'assign.selectMode': 'Select',
   'assign.selected': '{n} selected',
   'assign.applyTo': 'Assign selected to',

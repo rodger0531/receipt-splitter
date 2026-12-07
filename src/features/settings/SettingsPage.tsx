@@ -77,7 +77,7 @@ export function SettingsPage() {
         <Button variant="primary" onClick={() => void exportNow()}>
           {t('settings.export')}
         </Button>
-        <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-card text-sm font-medium ring-1 ring-line-strong">
+        <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-control bg-card text-sm font-medium ring-1 ring-line-strong">
           {t('settings.restore')}
           <input type="file" accept="application/json,.json" className="sr-only" onChange={async (e) => {
             const f = e.target.files?.[0];
@@ -86,7 +86,7 @@ export function SettingsPage() {
           }} />
         </label>
         {preview && !preview.ok && (
-          <div className="rounded-xl bg-danger-soft p-3 text-sm text-danger-strong" role="alert">
+          <div className="rounded-control bg-danger-soft p-3 text-sm text-danger-strong" role="alert">
             {t('settings.invalidBackup')}
             <ul className="list-disc pl-4">
               {preview.errors.map((e) => (
@@ -96,7 +96,7 @@ export function SettingsPage() {
           </div>
         )}
         {preview?.ok && (
-          <div className="flex flex-col gap-2 rounded-xl bg-inset p-3 text-sm">
+          <div className="flex flex-col gap-2 rounded-control bg-inset p-3 text-sm">
             {t('settings.restorePreview', preview.counts)}
             <div className="flex gap-2">
               <Button onClick={() => void restore('merge')}>{t('settings.merge')}</Button>

@@ -46,6 +46,10 @@ export function AssignPage({ id }: { id: string }) {
   const open = all.flatMap(({ cs }) => cs).filter((c) => c.origin !== 'manual' && c.net !== null && c.net !== 0);
   const openTotal = open.reduce((sum, c) => sum + (c.net ?? 0), 0);
   const toCheck = session.receipts.flatMap((r) => r.lines.filter((l) => l.review.flagged && !l.review.confirmed).map(() => r.id));
+  // Progress: lines that cost something (voided ones don't), and how many someone has picked.
+  const countable = all.flatMap(({ cs }) => cs).filter((c) => c.net !== 0);
+  const done = countable.filter((c) => c.origin === 'manual').length;
+  const progress = t('assign.progress', { done, total: countable.length });
 
   /** Give every line nobody picked yet (including default-member lines) to one person. */
   const restTo = (memberId: string, name: string) => {
@@ -76,8 +80,19 @@ export function AssignPage({ id }: { id: string }) {
         </Button>
       }
     >
+      {countable.length > 0 && (
+        <Card className="flex flex-col gap-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-lg font-semibold tabular-nums">{progress}</span>
+            {done === countable.length && <span className="text-sm font-medium text-positive">{t('assign.allDone')}</span>}
+          </div>
+          <div role="progressbar" aria-label={progress} aria-valuemin={0} aria-valuemax={countable.length} aria-valuenow={done} className="h-2.5 overflow-hidden rounded-full bg-subtle">
+            <div className={`h-full rounded-full transition-[width] duration-300 ${done === countable.length ? 'bg-positive' : 'bg-accent'}`} style={{ width: `${(done / countable.length) * 100}%` }} />
+          </div>
+        </Card>
+      )}
       {toCheck.length > 0 && (
-        <button className="flex items-center gap-2 rounded-xl bg-warn-soft p-3 text-left text-sm text-warn-deep ring-1 ring-warn-line" onClick={() => navigate({ name: 'receipt', id, receiptId: toCheck[0]! })}>
+        <button className="flex items-center gap-2 rounded-control bg-warn-soft p-3 text-left text-sm text-warn-deep ring-1 ring-warn-line" onClick={() => navigate({ name: 'receipt', id, receiptId: toCheck[0]! })}>
           <Icon name="warning" size={16} />
           <span className="flex-1">{t('assign.toCheck', { n: toCheck.length })}</span>
           <Icon name="next" size={14} />
@@ -102,7 +117,7 @@ export function AssignPage({ id }: { id: string }) {
             <h2 className="text-sm font-semibold text-muted">
               <button
                 type="button"
-                className="flex min-h-11 w-full items-center gap-2 rounded-xl px-1 text-left focus-visible:outline-2 focus-visible:outline-focus"
+                className="flex min-h-11 w-full items-center gap-2 rounded-control px-1 text-left focus-visible:outline-2 focus-visible:outline-focus"
                 aria-expanded={isOpen}
                 aria-controls={`receipt-${r.id}`}
                 onClick={() =>
@@ -148,7 +163,9 @@ export function AssignPage({ id }: { id: string }) {
         <>
           {/* Room for the bar, whatever its height (many members, large text), so the last line can scroll above it. */}
           <div style={{ height: barHeight }} aria-hidden />
-          <div ref={barRef} className="fixed inset-x-0 bottom-0 z-10 mx-auto flex max-w-lg flex-col gap-2 border-t border-line bg-card/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
+          {/* A floating panel: the outer box only places it (and lets taps through around it). */}
+          <div ref={barRef} className="pointer-events-none fixed inset-x-0 bottom-0 z-10 mx-auto max-w-lg px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="pointer-events-auto flex flex-col gap-2 rounded-card bg-card/95 p-3 shadow-lg ring-1 ring-line backdrop-blur">
             {/* One line each, scrolling sideways with many members, so the bar stays short. */}
             <div className="-mx-3 flex items-center gap-x-3 overflow-x-auto whitespace-nowrap px-3 text-sm tabular-nums" aria-live="polite">
               {/* First, so it is never scrolled out of sight. */}
@@ -172,17 +189,18 @@ export function AssignPage({ id }: { id: string }) {
               ) : (
                 <span className="flex-1" />
               )}
-              <Button variant="primary" className="ml-auto shrink-0" onClick={() => navigate({ name: 'settle', id })}>
+              <Button variant="primary" pill className="ml-auto shrink-0" onClick={() => navigate({ name: 'settle', id })}>
                 {t('assign.toSettle')}
                 <Icon name="next" size={14} />
               </Button>
             </div>
           </div>
+          </div>
         </>
       )}
 
       {selecting && selected.size > 0 && (
-        <div className="sticky bottom-0 flex flex-col gap-2 rounded-2xl bg-card p-3 shadow-lg ring-1 ring-line">
+        <div className="sticky bottom-0 flex flex-col gap-2 rounded-card bg-card p-3 shadow-lg ring-1 ring-line">
           <div className="text-sm">
             {t('assign.selected', { n: selected.size })} · {t('assign.applyTo')}
           </div>
@@ -229,16 +247,25 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
   const credits = c.lineIds.length - 1;
   const voided = c.net === 0 && credits > 0;
   const custom = allocation && (allocation.kind === 'fixed' || allocation.kind === 'shares') ? describeAllocation(allocation, session.members) : null;
-  // Row height never changes on tap: state is shown by chip fill, the left border (unassigned) and the custom button label.
+  // Row height never changes on tap: state is shown by chip fill, the row's tint and outline, and the custom button label.
   const unassigned = c.origin === 'unassigned' && !voided;
+  // A line one person takes is tinted with their colour; an unassigned one is warm, with a dashed outline.
+  const owner = allocation?.kind === 'sole' ? session.members.find((m) => m.personId === allocation.memberId) : undefined;
+  const tint = owner ? { backgroundColor: `color-mix(in srgb, ${owner.color} 9%, var(--color-card))` } : undefined;
   return (
-    <Card highlight={selected ? 'focus' : undefined} className={`flex flex-col gap-2 border-l-4 p-3 ${unassigned ? 'border-l-warn' : 'border-l-transparent'}`}>
+    <Card
+      compact
+      tone={unassigned ? 'warn' : 'plain'}
+      highlight={selected ? 'focus' : undefined}
+      style={tint}
+      className={`flex flex-col gap-2 ${unassigned ? 'outline-2 -outline-offset-2 outline-warn outline-dashed' : ''}`}
+    >
       <div className="flex items-center gap-2">
         {selecting && <input type="checkbox" className="h-6 w-6" checked={selected} onChange={onSelect} aria-label={c.label} />}
         {/* relative: the screen-reader-only label must not escape the clipped name and widen the page. */}
-        <div className="relative min-w-0 flex-1 truncate">
+        <div className="relative min-w-0 flex-1 truncate text-[15px] font-medium">
           {c.label || '—'}
-          {custom && <span className="ml-2 text-xs text-accent-strong">{custom}</span>}
+          {custom && <span className="ml-2 text-xs font-normal text-accent-strong">{custom}</span>}
           {voided && (
             <span className="ml-2">
               <Badge>{t('assign.voided')}</Badge>
@@ -246,7 +273,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
           )}
           {unassigned && <span className="sr-only"> {t('assign.unassigned')}</span>}
         </div>
-        <span className="tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
+        <span className="text-[15px] font-medium tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
       </div>
       {!selecting && !voided && (
         <div className="flex flex-wrap items-center gap-2">
@@ -323,7 +350,7 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
               <input
                 aria-label={m.name}
                 inputMode="decimal"
-                className="min-h-11 rounded-xl border border-line-strong px-3 text-right"
+                className="min-h-11 rounded-control border border-line-strong px-3 text-right"
                 value={weights[m.personId] ?? ''}
                 onChange={(e) => setWeights({ ...weights, [m.personId]: e.target.value.normalize('NFKC').replace(mode === 'percent' ? /[^\d.]/g : /\D/g, '') })}
                 placeholder={mode === 'percent' ? '%' : '0'}
