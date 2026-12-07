@@ -83,6 +83,17 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await c.click();
   await expect(j).toHaveAccessibleDescription('1/1');
   await expect(j).toHaveCSS('background-image', 'none');
+  // 全 is a toggle: everyone on, then everyone off.
+  const all = row.getByRole('button', { name: '全部人', exact: true });
+  await expect(all).toHaveAttribute('aria-pressed', 'false');
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  for (const chip of [j, r, c]) await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'false');
+  for (const chip of [j, r, c]) await expect(chip).toHaveAttribute('aria-pressed', 'false');
+  await j.click();
+  await expect(j).toHaveAccessibleDescription('1/1');
   // 衛生紙 → J; 櫻桃 stays with the default member R.
   await page.getByRole('button', { name: '結算', exact: true }).click();
   const transfer = page.getByRole('listitem').filter({ hasText: 'J → R' });

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt } from '../../src/core/factory.ts';
 import { nextReviewAction } from '../../src/core/session.ts';
-import type { ReceiptLine } from '../../src/core/types.ts';
-import { customEditorValues, describeAllocation, everyone, percentToShares, sharesToPercent, toggleMember } from '../../src/core/allocationEdit.ts';
+import type { Allocation, ReceiptLine } from '../../src/core/types.ts';
+import { customEditorValues, describeAllocation, everyone, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../src/core/allocationEdit.ts';
 import { parseRoute, routePath, type Route } from '../../src/app/router.ts';
 import { translate } from '../../src/app/i18n.ts';
 import { en } from '../../src/locales/en.ts';
@@ -24,6 +24,19 @@ describe('chip toggling', () => {
   test('custom split collapses to its members when tapped', () => {
     expect(toggleMember({ kind: 'shares', shares: [{ memberId: 'J', weight: 1 }, { memberId: 'R', weight: 2 }] }, 'C', order)).toEqual({ kind: 'equal', memberIds: ['R', 'J', 'C'] });
     expect(everyone(order)).toEqual({ kind: 'equal', memberIds: order });
+  });
+  test('全 toggles between everyone and nobody', () => {
+    expect(toggleEveryone(null, order)).toEqual({ kind: 'equal', memberIds: order });
+    expect(toggleEveryone({ kind: 'sole', memberId: 'J' }, order)).toEqual({ kind: 'equal', memberIds: order });
+    expect(toggleEveryone({ kind: 'equal', memberIds: order }, order)).toBeNull();
+    // A custom split that already includes everyone counts as everyone, so 全 clears it.
+    const custom = { kind: 'fixed', fixed: [{ memberId: 'J', amount: 100 }], remainder: { kind: 'equal', memberIds: ['R', 'C'] } } satisfies Allocation;
+    expect(hasEveryone(custom, order)).toBe(true);
+    expect(toggleEveryone(custom, order)).toBeNull();
+    expect(hasEveryone(null, order)).toBe(false);
+    expect(hasEveryone({ kind: 'equal', memberIds: ['R', 'J'] }, order)).toBe(false);
+    expect(toggleEveryone(null, ['R'])).toEqual({ kind: 'sole', memberId: 'R' });
+    expect(toggleEveryone({ kind: 'sole', memberId: 'R' }, ['R'])).toBeNull();
   });
   test('percent → integer weights, only when it sums to 100', () => {
     expect(percentToShares([{ memberId: 'R', percent: 50 }, { memberId: 'J', percent: 50 }])).toEqual({ kind: 'shares', shares: [{ memberId: 'R', weight: 500 }, { memberId: 'J', weight: 500 }] });

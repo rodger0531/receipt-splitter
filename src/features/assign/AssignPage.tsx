@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { allocate, allocationMembers, validateAllocation } from '../../core/allocation.ts';
-import { customEditorValues, describeAllocation, everyone, percentToShares, sharesToPercent, toggleMember } from '../../core/allocationEdit.ts';
+import { customEditorValues, describeAllocation, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
 import { chargeables, computeOwed, type Chargeable } from '../../core/session.ts';
 import { toNumber } from '../../core/rational.ts';
@@ -135,7 +135,7 @@ export function AssignPage({ id }: { id: string }) {
                     setSelected(next);
                   }}
                   onToggle={(m) => assign(c, (current) => toggleMember(current, m, order))}
-                  onAll={() => assign(c, everyone(order))}
+                  onAll={() => assign(c, (current) => toggleEveryone(current, order))}
                   onCustom={() => setCustom(c)}
                 />
               ))}
@@ -216,6 +216,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
   const allocation = c.origin === 'manual' ? c.allocation : null;
   const involved = new Set(allocation ? allocationMembers(allocation) : []);
   const equalShareCount = allocation?.kind === 'sole' || allocation?.kind === 'equal' ? involved.size : undefined;
+  const allIn = hasEveryone(allocation, session.members.map((m) => m.personId));
   const credits = c.lineIds.length - 1;
   const voided = c.net === 0 && credits > 0;
   const custom = allocation && (allocation.kind === 'fixed' || allocation.kind === 'shares') ? describeAllocation(allocation, session.members) : null;
@@ -243,7 +244,8 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
           {session.members.map((m) => (
             <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} equalShareCount={equalShareCount} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
           ))}
-          <button type="button" onClick={onAll} aria-label={t('assign.everyone')} title={t('assign.everyone')} className="h-11 min-w-11 rounded-full border-2 border-slate-300 bg-white px-2 text-sm font-semibold text-slate-600">
+          {/* A toggle: pressed while everyone is on the line, and tapping it then clears the line. */}
+          <button type="button" onClick={onAll} aria-pressed={allIn} aria-label={t('assign.everyone')} title={t('assign.everyone')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${allIn ? 'border-slate-700 bg-slate-700 text-white' : 'border-slate-300 bg-white text-slate-600'}`}>
             {t('assign.everyoneShort')}
           </button>
           <button type="button" onClick={onCustom} disabled={c.net === null} aria-label={t('assign.custom')} title={t('assign.custom')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${custom ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-300 bg-white text-slate-600'} disabled:opacity-40`}>

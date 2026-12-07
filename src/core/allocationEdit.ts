@@ -20,6 +20,16 @@ export function toggleMember(a: Allocation | null, memberId: string, order: read
 
 export const everyone = (order: readonly string[]): Allocation | null => fromList([...order]);
 
+/** True when every session member is on the allocation (whatever its kind). */
+export function hasEveryone(a: Allocation | null, order: readonly string[]): boolean {
+  if (!a || order.length === 0) return false;
+  const set = new Set(allocationMembers(a));
+  return order.every((id) => set.has(id));
+}
+
+/** Tap on 全: everyone already on the line → nobody; otherwise an equal split between everyone. */
+export const toggleEveryone = (a: Allocation | null, order: readonly string[]): Allocation | null => (hasEveryone(a, order) ? null : everyone(order));
+
 export function describeAllocation(a: Allocation, members: readonly Member[]): string {
   const ini = (id: string) => members.find((m) => m.personId === id)?.initials ?? '?';
   const rest = (r: RemainderAllocation): string => (r.kind === 'sole' ? ini(r.memberId) : r.kind === 'equal' ? r.memberIds.map(ini).join('+') : r.shares.map((s) => `${ini(s.memberId)} ${s.weight}`).join(' : '));
