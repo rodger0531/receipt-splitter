@@ -5,8 +5,10 @@ import { addDraftPhoto, deleteSession, duplicateSession, purgeDraftPhotos, remov
 import { exportBackup, previewBackup, restoreBackup } from '../../src/storage/backup.ts';
 import { csvCell, settlementCsv } from '../../src/core/export.ts';
 import { memberFromPerson, newLine, newReceipt, newSession } from '../../src/core/factory.ts';
+import { nextReviewAction, receiptStatus } from '../../src/core/session.ts';
 import { settleSession } from '../../src/core/settle.ts';
 import type { Person } from '../../src/core/types.ts';
+import { seedDevReceipts } from '../../src/dev/receipts.ts';
 
 let db: AppDB;
 beforeEach(async () => {
@@ -14,6 +16,44 @@ beforeEach(async () => {
   await db.open();
 });
 const person = (initials: string, extra: Partial<Person> = {}): Person => ({ id: crypto.randomUUID(), name: initials, initials, color: '#123', archived: false, ...extra });
+
+describe('development receipts', () => {
+  test('seed once across simultaneous starts and exercise different receipt states', async () => {
+    await Promise.all([seedDevReceipts(db), seedDevReceipts(db)]);
+    expect(await db.sessions.count()).toBe(4);
+    expect(await db.people.count()).toBe(3);
+    expect(await db.draftPhotos.count()).toBe(0);
+
+    const equal = (await db.sessions.get('dev-receipt-equal'))!;
+    expect(equal.receipts[0]!.lines.map((line) => line.assignment?.allocation.kind)).toEqual(['sole', 'equal', 'equal', undefined]);
+    expect(settleSession(equal).owedDetail.problems.map((problem) => problem.message)).toEqual(['unassigned']);
+    expect(settleSession((await db.sessions.get('dev-receipt-custom'))!).ok).toBe(true);
+    expect(settleSession((await db.sessions.get('dev-receipt-multiple'))!)).toMatchObject({ ok: true, total: 211700 });
+
+    const receipt = (await db.sessions.get('dev-receipt-review'))!.receipts[0]!;
+    expect(nextReviewAction(receipt)?.kind).toBe('unknown');
+    for (const line of receipt.lines) {
+      if (line.review.alternatives.length) {
+        line.amount = line.review.alternatives[0]!;
+        line.review.confirmed = true;
+      }
+    }
+    expect(receiptStatus(receipt)).toMatchObject({ state: 'matched', canMarkReviewed: true });
+  });
+
+  test('keeps existing people and sessions as well as later edits and deletions', async () => {
+    const existingPerson = await savePerson(db, person('J'));
+    await saveSession(db, newSession({ id: 'dev-receipt-equal', name: 'Previously edited demo' }));
+    await seedDevReceipts(db);
+    expect(await db.people.toArray()).toEqual([existingPerson]);
+    expect((await db.sessions.get('dev-receipt-equal'))?.name).toBe('Previously edited demo');
+    await db.sessions.update('dev-receipt-review', { name: 'Review in progress' });
+    await deleteSession(db, 'dev-receipt-custom');
+    await seedDevReceipts(db);
+    expect((await db.sessions.get('dev-receipt-review'))?.name).toBe('Review in progress');
+    expect(await db.sessions.get('dev-receipt-custom')).toBeUndefined();
+  });
+});
 
 describe('people', () => {
   test('initials are unique, case-insensitive, among active people', async () => {

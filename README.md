@@ -54,6 +54,8 @@ bunx playwright install chromium && bun run e2e   # E2E against the production b
 bun run check-bundle   # no unexpected external hosts or secret-like strings in dist/
 ```
 
+`bun run dev` adds four **Demo** sessions to the home screen on the first visit in each browser profile and local origin. Open one to try equal-split pie chips, custom shares and split payments, multiple receipts with a coupon and void, or OCR review with amounts to correct. Demo sessions are editable, and reloads preserve edits and deletions. Development also adds three sample people if the directory is empty.
+
 `scripts/copy-ocr-assets.ts` (run before `dev` and `build`) fills `public/ocr/`, which is generated and gitignored. Everything there is served from the app's own origin; no CDN is used.
 
 - **Tesseract** (`tesseract.js` core, `@tesseract.js-data/chi_tra` and `eng`, `best_int`) comes from npm. It is precached by the service worker, about 9 MB.
