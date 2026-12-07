@@ -235,13 +235,33 @@ export function ToastHost() {
 
 // ---- display ------------------------------------------------------------------
 
-export function MemberChip({ member, active, dashed, onClick, size = 'md' }: { member: Pick<Member, 'initials' | 'color' | 'name'>; active?: boolean; dashed?: boolean; onClick?: () => void; size?: 'sm' | 'md' }) {
+function SharePie({ count }: { count: number }) {
+  const angle = (2 * Math.PI) / count;
+  return (
+    <svg viewBox="0 0 12 12" className="pointer-events-none absolute top-px right-2 h-3 w-3" aria-hidden="true" focusable="false">
+      <circle cx="6" cy="6" r="5" fill={count === 1 ? 'currentColor' : 'none'} stroke="currentColor" />
+      {count > 1 && <path d={`M 6 6 V 1 A 5 5 0 0 1 ${6 + 5 * Math.sin(angle)} ${6 - 5 * Math.cos(angle)} Z`} fill="currentColor" />}
+    </svg>
+  );
+}
+
+export function MemberChip({ member, active, dashed, onClick, size = 'md', equalShareCount }: {
+  member: Pick<Member, 'initials' | 'color' | 'name'>;
+  active?: boolean;
+  dashed?: boolean;
+  onClick?: () => void;
+  size?: 'sm' | 'md';
+  equalShareCount?: number;
+}) {
   const dim = size === 'sm' ? 'h-7 min-w-7 text-xs' : 'h-11 min-w-11 text-sm';
   const style = active ? { backgroundColor: member.color, borderColor: member.color } : { borderColor: member.color, color: member.color };
-  const cls = cx('inline-flex items-center justify-center rounded-full border-2 px-2 font-semibold', dim, active ? 'text-white' : 'bg-white', dashed && !active && 'border-dashed');
+  const count = active ? equalShareCount : undefined;
+  const share = count ? `1/${count}` : undefined;
+  const cls = cx('inline-flex items-center justify-center rounded-full border-2 px-2 font-semibold', dim, active ? 'text-white' : 'bg-white', dashed && !active && 'border-dashed', share && 'relative');
   return onClick ? (
-    <button type="button" className={cls} style={style} onClick={onClick} aria-pressed={!!active} aria-label={member.name} title={member.name}>
+    <button type="button" className={cls} style={style} onClick={onClick} aria-pressed={!!active} aria-label={member.name} aria-description={share} title={share ? `${member.name} · ${share}` : member.name}>
       {member.initials}
+      {count ? <SharePie count={count} /> : null}
     </button>
   ) : (
     <span className={cls} style={style} title={member.name}>

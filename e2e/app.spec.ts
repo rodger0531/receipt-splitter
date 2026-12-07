@@ -13,13 +13,12 @@ function guardNetwork(page: Page) {
   return () => expect(external, 'external requests').toEqual([]);
 }
 
-async function seedPeopleAndSession(page: Page, opts: { defaultR?: boolean } = {}) {
+async function seedPeopleAndSession(page: Page, opts: { defaultR?: boolean; members?: string[] } = {}) {
   await page.goto('./#/people');
   await page.getByRole('button', { name: /新增 R、J、C/ }).click();
   await expect(page.getByText('家用', { exact: true })).toBeVisible();
   await page.goto('./#/new');
-  await page.getByRole('button', { name: 'R', exact: true }).click();
-  await page.getByRole('button', { name: 'J', exact: true }).click();
+  for (const name of opts.members ?? ['R', 'J']) await page.getByRole('button', { name, exact: true }).click();
   if (opts.defaultR) await page.getByLabel('預設成員').selectOption({ label: 'R' });
   await page.getByLabel('名稱').fill('E2E trip');
   await page.getByRole('button', { name: '建立' }).click();
@@ -38,7 +37,7 @@ async function addLine(page: Page, description: string, amount: string) {
 
 test('manual receipt: enter, review, assign, settle, survive reload, no network', async ({ page }) => {
   const noExternal = guardNetwork(page);
-  await seedPeopleAndSession(page, { defaultR: true });
+  await seedPeopleAndSession(page, { defaultR: true, members: ['R', 'J', 'C'] });
 
   await page.getByRole('button', { name: '手動新增收據' }).click();
   await addLine(page, '衛生紙', '419');
@@ -57,9 +56,29 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await expect(page.getByRole('button', { name: '分配品項' })).toBeVisible();
   await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
   await page.getByRole('button', { name: '分配品項' }).click();
+  const row = page.locator('section').filter({ hasText: '衛生紙' }).last();
+  const j = row.getByRole('button', { name: 'J', exact: true });
+  const r = row.getByRole('button', { name: 'R', exact: true });
+  const c = row.getByRole('button', { name: 'C', exact: true });
+  await j.click();
+  await expect(j).toHaveAccessibleDescription('1/1');
+  await expect(j.locator('svg circle')).toHaveAttribute('fill', 'currentColor');
+  await r.click();
+  await expect(j).toHaveAccessibleDescription('1/2');
+  await expect(r).toHaveAccessibleDescription('1/2');
+  const slice = j.locator('svg path');
+  await expect(slice).toHaveAttribute('d', /\S/);
+  const half = (await slice.getAttribute('d'))!;
+  await c.click();
+  for (const chip of [j, r, c]) await expect(chip).toHaveAccessibleDescription('1/3');
+  await expect(slice).not.toHaveAttribute('d', half);
+  await r.click();
+  await expect(j).toHaveAccessibleDescription('1/2');
+  await expect(slice).toHaveAttribute('d', half);
+  await expect(r.locator('svg')).toHaveCount(0);
+  await c.click();
+  await expect(j).toHaveAccessibleDescription('1/1');
   // 衛生紙 → J; 櫻桃 stays with the default member R.
-  const row = page.locator('section').filter({ hasText: '衛生紙' }).first();
-  await row.getByRole('button', { name: 'J', exact: true }).first().click();
   await page.getByRole('button', { name: '結算', exact: true }).click();
   const transfer = page.getByRole('listitem').filter({ hasText: 'J → R' });
   await expect(transfer).toContainText('NT$419');

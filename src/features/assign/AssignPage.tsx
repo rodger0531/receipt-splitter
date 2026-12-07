@@ -213,10 +213,12 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
   onAll: () => void;
   onCustom: () => void;
 }) {
-  const involved = new Set(c.allocation && c.origin === 'manual' ? allocationMembers(c.allocation) : []);
+  const allocation = c.origin === 'manual' ? c.allocation : null;
+  const involved = new Set(allocation ? allocationMembers(allocation) : []);
+  const equalShareCount = allocation?.kind === 'sole' || allocation?.kind === 'equal' ? involved.size : undefined;
   const credits = c.lineIds.length - 1;
   const voided = c.net === 0 && credits > 0;
-  const custom = c.origin === 'manual' && c.allocation && (c.allocation.kind === 'fixed' || c.allocation.kind === 'shares') ? describeAllocation(c.allocation, session.members) : null;
+  const custom = allocation && (allocation.kind === 'fixed' || allocation.kind === 'shares') ? describeAllocation(allocation, session.members) : null;
   // Row height never changes on tap: state is shown by chip fill, the left border (unassigned) and the custom button label.
   const unassigned = c.origin === 'unassigned' && !voided;
   return (
@@ -239,7 +241,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
       {!selecting && !voided && (
         <div className="flex flex-wrap items-center gap-2">
           {session.members.map((m) => (
-            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
+            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} equalShareCount={equalShareCount} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
           ))}
           <button type="button" onClick={onAll} aria-label={t('assign.everyone')} title={t('assign.everyone')} className="h-11 min-w-11 rounded-full border-2 border-slate-300 bg-white px-2 text-sm font-semibold text-slate-600">
             {t('assign.everyoneShort')}
