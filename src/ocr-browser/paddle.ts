@@ -6,7 +6,8 @@ import type { PaddleRequest, PaddleResponse } from './paddle.worker.ts';
 export type PaddleClient = {
   /** Resolves with the thread count once the models are loaded; rejects if they cannot be (not cached while offline or with Data Saver, no WASM, memory, stopped). */
   ready: Promise<number>;
-  boxes(img: Gray): Promise<PaddleBox[]>;
+  /** `fine`: detect text at full resolution (see ReadOptions). */
+  boxes(img: Gray, fine?: boolean): Promise<PaddleBox[]>;
   /** Stops the worker at once, also while it is still loading. */
   terminate(): void;
 };
@@ -50,9 +51,9 @@ export function startPaddle(opts: { download: boolean }): PaddleClient {
   ready.catch(() => undefined); // the caller decides; never an unhandled rejection
   return {
     ready,
-    async boxes(img) {
+    async boxes(img, fine = false) {
       const data = img.data.slice(); // the pipeline keeps using its copy
-      return (await call({ type: 'recognize', width: img.width, height: img.height, data }, [data.buffer])).boxes ?? [];
+      return (await call({ type: 'recognize', width: img.width, height: img.height, data, fine }, [data.buffer])).boxes ?? [];
     },
     terminate() {
       stopped ??= new Error('PaddleOCR stopped');

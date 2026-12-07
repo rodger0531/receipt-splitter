@@ -24,9 +24,13 @@ export const DETECTION_SHORT_SIDE = 1200;
  * grows with pixels; finding where text is needs far less resolution than reading it, and reading always uses
  * full-resolution crops. (`limitType: 'min'` only ever scales up: the prepared 2400 px image was searched at full size.)
  */
-export function paddleDetection(width: number, height: number, short = DETECTION_SHORT_SIDE) {
+export function paddleDetection(width: number, height: number, opts: { fine?: boolean; short?: number } = {}) {
+  const short = opts.short ?? DETECTION_SHORT_SIDE;
   const s = Math.min(width, height), l = Math.max(width, height);
-  return s > short ? ({ limitType: 'resize_long', maxSideLength: Math.round((l * short) / s), maxSideLimit: 4000 } as const) : ({ limitType: 'min', maxSideLength: Math.min(960, short), maxSideLimit: 4000 } as const);
+  // `fine` (a region not cropped to its receipt, whose print may be small) and small images: full size, scaled up to
+  // a 960 px short side when smaller (the setting before), capped at 4000 px on the long side.
+  if (opts.fine || s <= short) return { limitType: 'min', maxSideLength: Math.min(960, short), maxSideLimit: 4000 } as const;
+  return { limitType: 'resize_long', maxSideLength: Math.round((l * short) / s), maxSideLimit: 4000 } as const;
 }
 
 /**

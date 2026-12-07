@@ -60,7 +60,7 @@ async function paddleService() {
     recognition: { modelBuffer: arrayBuffer(m.rec), charactersDictionary: parseRecognitionDictionary(readFileSync(m.dict, 'utf8')) },
   });
   // PADDLE_PADDED=1 compares against the library's padding of every box to the widest.
-  if (!process.env.PADDLE_PADDED) readBoxesAtOwnWidth(service);
+  if (!process.env.PADDLE_PADDED && !readBoxesAtOwnWidth(service)) console.warn('PaddleOCR: could not read text boxes at their own width (library changed?)');
   return service;
 }
 
@@ -84,11 +84,11 @@ export async function createNodeEngine(opts: { cacheDir?: string | null; engine?
   const engine: NodeEngine = {
     paddleMs: 0,
     readsThroughMarks: usePaddle,
-    async lines(img, mode) {
+    async lines(img, mode, read) {
       if (usePaddle && mode === 'block') {
-        // DET_SHORT=<px> tries another detection resolution (0 = full size, as before).
+        // DET_SHORT=<px> tries another detection resolution (0 = full size everywhere, as before).
         const short = Number(process.env.DET_SHORT ?? DETECTION_SHORT_SIDE);
-        const detection = short ? paddleDetection(img.width, img.height, short) : ({ limitType: 'min', maxSideLength: 960, maxSideLimit: 4000 } as const);
+        const detection = paddleDetection(img.width, img.height, { fine: read?.fine || !short, short: short || undefined });
         const boxes = await cached(keyOf(img, `paddle:PP-OCRv6_small:${JSON.stringify(detection)}:${process.env.PADDLE_PADDED ? 'padded' : 'own'}`), async (): Promise<PaddleBox[]> => {
           paddle ??= await paddleService();
           const t0 = performance.now();

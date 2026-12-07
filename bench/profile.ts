@@ -26,7 +26,7 @@ const stats = new Map<string, { n: number; ms: number; px: number }>();
 const rec = (k: string, ms: number, px: number) => { const s = stats.get(k) ?? { n: 0, ms: 0, px: 0 }; s.n++; s.ms += ms; s.px += px; stats.set(k, s); };
 const engine: OcrEngine = {
   readsThroughMarks: base.readsThroughMarks,
-  async lines(img, mode) { const t = performance.now(); const r = await base.lines(img, mode); rec(`lines:${mode}`, performance.now() - t, img.width * img.height); return r; },
+  async lines(img, mode, read) { const t = performance.now(); const r = await base.lines(img, mode, read); rec(`lines:${mode}${read?.fine ? ':fine' : ''}`, performance.now() - t, img.width * img.height); return r; },
   async text(img, wl) { const t = performance.now(); const r = await base.text(img, wl); rec(`text:${wl}`, performance.now() - t, img.width * img.height); return r; },
 };
 const stages: [string, number][] = [];

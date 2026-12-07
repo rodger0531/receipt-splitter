@@ -7,8 +7,8 @@ const re = pattern ? new RegExp(pattern) : null;
 const base = await createNodeEngine();
 const engine: OcrEngine = {
   readsThroughMarks: base.readsThroughMarks,
-  async lines(img, mode) {
-    const out = await base.lines(img, mode);
+  async lines(img, mode, read) {
+    const out = await base.lines(img, mode, read);
     if (mode === 'block') for (const l of out) if (!re || re.test(l.text)) console.log(`${l.confidence.toFixed(0).padStart(3)}  ${l.text}`);
     return out;
   },

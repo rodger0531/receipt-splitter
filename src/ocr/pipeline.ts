@@ -14,9 +14,16 @@ import type { BBox, OcrLine, ParsedImage, ReceiptExtraction } from './types.ts';
 
 export type EngineLine = { text: string; confidence: number; bbox: BBox };
 
+/**
+ * `fine`: look for text at full resolution. For a region not anchored on a receipt header (the whole photo, or a print
+ * column), whose print may be small: an anchored region is cropped to its receipt, and its text is searched for at a
+ * lower resolution (faster, and plenty for print that fills the crop).
+ */
+export type ReadOptions = { fine?: boolean };
+
 export interface OcrEngine {
   /** 'auto' = layout analysis (several blocks); 'block' = one uniform text block. */
-  lines(img: Gray, mode: 'auto' | 'block'): Promise<EngineLine[]>;
+  lines(img: Gray, mode: 'auto' | 'block', opts?: ReadOptions): Promise<EngineLine[]>;
   /** One line of text restricted to `whitelist`. */
   text(img: Gray, whitelist: string): Promise<string>;
   /** True when 'block' reads see past handwriting by themselves: no second read with pen marks removed. */
@@ -51,7 +58,7 @@ export function memoEngine(engine: OcrEngine, memo: OcrMemo): OcrEngine {
   };
   return {
     // The text engine may change mid-scan (fallback), and with it what a read returns: part of the key.
-    lines: (img, mode) => remember(`lines|${mode}|${engine.readsThroughMarks ? 'p' : 't'}|${imageKey(img)}`, () => engine.lines(img, mode)),
+    lines: (img, mode, opts) => remember(`lines|${mode}|${opts?.fine ? 'fine|' : ''}${engine.readsThroughMarks ? 'p' : 't'}|${imageKey(img)}`, () => engine.lines(img, mode, opts)),
     text: (img, whitelist) => remember(`text|${whitelist}|${imageKey(img)}`, () => engine.text(img, whitelist)),
     get readsThroughMarks() {
       return engine.readsThroughMarks;
@@ -203,7 +210,7 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
     if (signal?.aborted) throw new DOMException('Scan cancelled', 'AbortError');
   };
   const guarded: OcrEngine = {
-    lines: (img, mode) => abortable(engine.lines(img, mode), signal),
+    lines: (img, mode, o) => abortable(engine.lines(img, mode, o), signal),
     text: (img, whitelist) => abortable(engine.text(img, whitelist), signal),
   };
   for (const [photo, input] of photos.entries()) {
@@ -238,7 +245,7 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
       // Two reads: as photographed, and with pen marks removed. Handwriting beside the
       // prices garbles some lines in the first; the second can lose print touching a mark.
       const read = async (gray: Gray) => {
-        const lines = offsetLines(await guarded.lines(gray, 'block'), photo, region.x0, region.y0);
+        const lines = offsetLines(await guarded.lines(gray, 'block', { fine: !region.anchored }), photo, region.x0, region.y0);
         return parseImage(lines, segments.length);
       };
       let parsed = await read(part);

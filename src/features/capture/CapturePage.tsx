@@ -48,14 +48,26 @@ export function CapturePage({ id }: { id: string }) {
   const [results, setResults] = useState<Receipt[] | null>(null);
   const [uncovered, setUncovered] = useState(0);
   const run = useRef<{ ctrl: AbortController } | null>(null);
-  // One OCR engine for the whole visit: loaded as the page opens (models and workers take seconds on a phone), and
-  // kept for the next scan (adding a photo rescans). Dropped after a failure or cancel, closed on leaving.
+  // One OCR engine, loaded once there are photos to scan (models and workers take seconds on a phone) and kept for the
+  // next scan (adding a photo rescans). Closed after two idle minutes, on leaving, and after a failure or cancel.
   const engineRef = useRef<Promise<BrowserEngine> | null>(null);
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const getEngine = () => (engineRef.current ??= createBrowserEngine());
-  const dropEngine = () => {
-    const e = engineRef.current;
-    engineRef.current = null;
-    void e?.then((x) => x.terminate()).catch(() => undefined);
+  /** Close `which` (by default the current engine). A stale caller never closes a newer engine started since. */
+  const dropEngine = (which = engineRef.current) => {
+    if (!which) return;
+    if (engineRef.current === which) engineRef.current = null;
+    void which.then((x) => x.terminate()).catch(() => undefined);
+  };
+  const closeWhenIdle = () => {
+    if (idle.current) clearTimeout(idle.current);
+    idle.current = setTimeout(() => {
+      if (!run.current) dropEngine();
+    }, 120_000);
+  };
+  const warmUp = () => {
+    const p = getEngine();
+    p.then((e) => e.warm()).then(closeWhenIdle, () => dropEngine(p)); // a failed warm-up is retried by the scan
   };
   // OCR reads of this visit: adding a photo re-scans the pending ones but only reads the new one.
   const memo = useRef<OcrMemo>(new Map());
@@ -72,25 +84,31 @@ export function CapturePage({ id }: { id: string }) {
   const left = useRef(false);
   useEffect(() => {
     left.current = false;
-    // Warm up while the user picks photos; a failed warm-up is retried by the scan.
-    void getEngine()
-      .then((e) => e.warm())
-      .catch(() => dropEngine());
     return () => {
       left.current = true;
       run.current?.ctrl.abort();
+      if (idle.current) clearTimeout(idle.current);
       dropEngine();
     };
   }, []);
+  // Warm up while photos wait to be scanned (picked here, left from earlier, or handed over from Home); not for a visit
+  // that only reorders or removes photos.
+  const waiting = (pending?.length ?? 0) > 0 || autoScan.sessionId === id;
+  useEffect(() => {
+    if (waiting && !engineRef.current) warmUp();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- warm-up is keyed on photos waiting only
+  }, [waiting]);
 
   const scan = async (list: DraftPhoto[]) => {
     if (!list.length || run.current) return;
     const ctrl = new AbortController();
     run.current = { ctrl };
     setResults(null);
+    if (idle.current) clearTimeout(idle.current);
+    const enginePromise = getEngine();
     try {
       setProgress({ photo: 0, photos: list.length, stage: 'loading' });
-      const engine = await getEngine();
+      const engine = await enginePromise;
       // Decoded one at a time as the scan reaches them: a full-size photo is ~27 MB of pixels.
       const res = await scanPhotos(memoEngine(engine, memo.current), list.map((p) => () => blobToRgba(p.blob)), { signal: ctrl.signal, onProgress: (p) => setProgress(p) });
       if (ctrl.signal.aborted) return; // left the page or cancelled: never save or redirect
@@ -113,13 +131,14 @@ export function CapturePage({ id }: { id: string }) {
       }
       setResults(receipts);
     } catch (e) {
-      dropEngine(); // a failed or cancelled engine is not reused: the next scan starts a fresh one
+      dropEngine(enginePromise); // a failed or cancelled engine is not reused: the next scan starts a fresh one
       if (left.current) return;
       if (ctrl.signal.aborted) toast(t('capture.cancelled'));
       else toast(t('capture.failed', { message: e instanceof Error ? e.message : String(e) }));
     } finally {
       run.current = null;
       setProgress(null);
+      if (!left.current) closeWhenIdle();
     }
   };
 

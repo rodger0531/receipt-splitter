@@ -28,8 +28,7 @@ function grayCanvas(img: Gray): OffscreenCanvas | HTMLCanvasElement {
 /** `warm`: load everything a scan needs now (models, workers), so the first read does not wait for it. */
 export type BrowserEngine = OcrEngine & { warm(): Promise<void>; terminate(): Promise<void> };
 
-export async function createBrowserEngine(onLoading?: () => void): Promise<BrowserEngine> {
-  onLoading?.();
+export async function createBrowserEngine(): Promise<BrowserEngine> {
   const corePath = asset((await simd()) ? 'core/tesseract-core-simd-lstm.wasm.js' : 'core/tesseract-core-lstm.wasm.js');
   // A worker that fails to start (a language file that does not load) reports it only to `errorHandler`: tesseract.js
   // then never settles createWorker. Every Tesseract call races this, so the scan fails with the error instead of
@@ -67,11 +66,11 @@ export async function createBrowserEngine(onLoading?: () => void): Promise<Brows
     get readsThroughMarks() {
       return paddleOk;
     },
-    async lines(img, mode) {
+    async lines(img, mode, opts) {
       if (mode === 'block' && paddleOk) {
         if (await paddleLoaded) {
           try {
-            return paddleLines(await paddle.boxes(img));
+            return paddleLines(await paddle.boxes(img, opts?.fine));
           } catch (e) {
             if (!paddleOk) throw e; // stopped (terminate) while reading
             console.warn('PaddleOCR failed, reading with Tesseract', e);
