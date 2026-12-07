@@ -183,6 +183,9 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
             )}
           </Field>
         </div>
+        {receipt.section === 'manual' && (
+          <Field label={t('receipt.merchant')}>{(fid) => <CommitInput id={fid} value={receipt.merchant} maxLength={60} onCommit={(v) => void edit((r) => void (r.merchant = v.trim() || 'Costco'))} />}</Field>
+        )}
         <div id="printed-total">
         <Field label={t('receipt.printedTotal')}>
           {(fid) => (

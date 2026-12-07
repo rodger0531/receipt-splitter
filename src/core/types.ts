@@ -52,7 +52,7 @@ export type Adjustment = { id: string; label: string; amount: Money; assignment:
 
 export type Payment = { kind: 'single'; memberId: string } | { kind: 'split'; parts: { memberId: string; amount: Money }[] };
 
-export type TotalSource = 'printed_total' | 'tender_minus_change' | 'barcode' | 'unlabeled' | 'manual';
+export type TotalSource = 'printed_total' | 'tender_minus_change' | 'barcode' | 'unlabeled' | 'manual' | 'einvoice';
 
 export type Receipt = {
   id: string;

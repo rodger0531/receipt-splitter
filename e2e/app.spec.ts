@@ -2,6 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
 const receiptImage = fileURLToPath(new URL('./fixtures/synthetic-receipt.jpg', import.meta.url));
+// Another shop's e-invoice: two QR codes (generated with the `qrcode` package) for 有機豆漿 2 × 89, 全麥吐司 120 and 香蕉 82,
+// NT$380, seller 22099131; no Costco receipt in the photo.
+const invoiceImage = fileURLToPath(new URL('./fixtures/einvoice-other-shop.jpg', import.meta.url));
 
 /** Fails the test if the app talks to anything but its own origin. */
 function guardNetwork(page: Page) {
@@ -320,4 +323,86 @@ test('appearance: dark from Settings survives a reload; "match phone" follows th
   await expect(html).toHaveAttribute('data-mode', 'light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(html).toHaveAttribute('data-mode', 'dark');
+});
+
+test('e-invoice QR codes: another shop\'s invoice becomes the receipt', async ({ page }) => {
+  test.setTimeout(240_000);
+  const noExternal = guardNetwork(page);
+  await seedPeopleAndSession(page);
+  await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(invoiceImage);
+  // Every item is in the codes and they add up: added straight away.
+  await expect(page.getByRole('heading', { name: '分配' })).toBeVisible({ timeout: 200_000 });
+  for (const name of ['有機豆漿', '全麥吐司', '香蕉']) await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '返回' }).click();
+  await page.getByText(/1\. 統編 22099131 · 2026-12-05/).click();
+  await expect(page.getByText('發票 QR NT$380')).toBeVisible();
+  await expect(page.getByLabel('商店')).toHaveValue('統編 22099131');
+  noExternal();
+});
+
+/** A session of R and J on `date` with one reviewed manual receipt, paid by R. */
+async function trip(page: Page, name: string, date: string, lines: [string, string][]) {
+  await page.goto('./#/new');
+  for (const m of ['R', 'J']) await page.getByRole('button', { name: m, exact: true }).click();
+  await page.getByLabel('名稱').fill(name);
+  await page.getByLabel('日期').fill(date);
+  await page.getByRole('button', { name: '建立' }).click();
+  await expect(page.getByRole('heading', { name })).toBeVisible();
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  for (const [d, a] of lines) await addLine(page, d, a);
+  await page.getByLabel('收據總金額').fill(String(lines.reduce((s, [, a]) => s + Number(a), 0)));
+  await page.getByLabel('收據總金額').blur();
+  await page.getByRole('button', { name: /確認完成/ }).click();
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
+}
+
+test('across trips: suggested splits, price changes, a return, and monthly spending', async ({ page }) => {
+  const noExternal = guardNetwork(page);
+  await page.goto('./#/people');
+  await page.getByRole('button', { name: /新增 R、J、C/ }).click();
+  await expect(page.getByText('家用', { exact: true })).toBeVisible();
+
+  // Trip 1: 鮮奶 to J, 洗衣精 shared.
+  await trip(page, 'Trip 1', '2026-11-02', [['鮮奶', '99'], ['洗衣精', '400']]);
+  await page.getByRole('button', { name: '分配品項' }).click();
+  // A line's card (the innermost section around its name).
+  const row = (name: string) => page.locator('section').filter({ has: page.getByText(name, { exact: true }) }).last();
+  await row('鮮奶').getByRole('button', { name: 'J', exact: true }).click();
+  await row('洗衣精').getByRole('button', { name: '全部人' }).click();
+  await page.getByRole('button', { name: '結算', exact: true }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'J → R' })).toContainText('NT$299');
+
+  // Trip 2: the same items. Review shows 鮮奶 went up; Assign suggests last time's splits.
+  await trip(page, 'Trip 2', '2026-12-01', [['鮮奶', '109'], ['洗衣精', '400']]);
+  await page.getByText(/1\. 手動/).click();
+  await expect(page.getByText('漲 NT$10（11/02 NT$99）')).toBeVisible();
+  await page.getByRole('button', { name: '返回' }).click();
+  await page.getByRole('button', { name: '分配品項' }).click();
+  await expect(page.getByText('2 項可依過去的分法套用')).toBeVisible();
+  await expect(row('鮮奶')).toContainText('建議：J（上次）');
+  await page.getByRole('button', { name: '全部套用' }).click();
+  await expect(page.getByText('已分配 2 / 2 項')).toBeVisible();
+  await expect(row('鮮奶')).toContainText('歸 J');
+
+  // Return the shared 洗衣精 from Trip 2: R got the refund and passes on J's half.
+  await page.getByRole('button', { name: '返回' }).click();
+  await page.getByRole('button', { name: '更多' }).click();
+  await page.getByRole('button', { name: '退貨…' }).click();
+  await page.getByRole('dialog').getByText('洗衣精').click();
+  await page.getByRole('dialog').getByRole('button', { name: '建立退貨 · NT$400' }).click();
+  await expect(page.getByText('退貨自 Trip 2')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'R → J' })).toContainText('NT$200');
+  await page.getByText('退貨自 Trip 2').click();
+  await page.getByRole('button', { name: '分配品項' }).click();
+  await expect(row('洗衣精')).toContainText('已退 NT$400');
+
+  // Insights: December is Trip 2 less the return; the price change is listed.
+  await page.goto('./');
+  await page.getByRole('button', { name: '統計' }).click();
+  await expect(page.getByRole('heading', { name: '2026 年 12 月' })).toBeVisible();
+  await expect(page.getByText('NT$109', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('鮮奶')).toBeVisible();
+  await expect(page.getByText('漲 NT$10')).toBeVisible();
+  noExternal();
 });

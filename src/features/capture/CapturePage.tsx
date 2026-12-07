@@ -5,6 +5,9 @@ import { receiptStatus } from '../../core/session.ts';
 import type { Receipt } from '../../core/types.ts';
 import { memoEngine, scanPhotos, type OcrMemo, type ScanStage } from '../../ocr/pipeline.ts';
 import { extractionToReceipt } from '../../ocr/toReceipt.ts';
+import type { EInvoice } from '../../ocr/einvoice.ts';
+import { applyInvoices } from '../../ocr/einvoiceReceipt.ts';
+import { findInvoices } from '../../ocr-browser/qr.ts';
 import { createBrowserEngine, type BrowserEngine } from '../../ocr-browser/engine.ts';
 import { blobToRgba } from '../../ocr-browser/photos.ts';
 import { db, type DraftPhoto } from '../../storage/db.ts';
@@ -47,6 +50,13 @@ export function CapturePage({ id }: { id: string }) {
   const run = useRef<{ ctrl: AbortController; engine: BrowserEngine | null } | null>(null);
   // OCR reads of this visit: adding a photo re-scans the pending ones but only reads the new one.
   const memo = useRef<OcrMemo>(new Map());
+  // E-invoice QR codes per photo, looked for once per visit (most receipts have none: the invoice went to a carrier).
+  const qr = useRef(new Map<string, Promise<EInvoice[]>>());
+  const invoicesIn = (p: DraftPhoto) => {
+    let hit = qr.current.get(p.id);
+    if (!hit) qr.current.set(p.id, (hit = findInvoices(p.blob).catch(() => [])));
+    return hit;
+  };
   const helpSeen = useLiveQuery(() => getSetting(db, 'captureHelpSeen', false), []);
   const autoScan = useAutoScan();
   // Leaving Capture stops a running scan, so it cannot save receipts or navigate afterwards.
@@ -73,7 +83,12 @@ export function CapturePage({ id }: { id: string }) {
       await engine.terminate();
       if (ctrl.signal.aborted) return; // left the page or cancelled: never save or redirect
       const names = await skuNameMap(db);
-      const receipts = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
+      const read = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
+      // A secondary source: invoice QR codes check a Costco receipt's total, or are another shop's receipt.
+      const invoices: { photo: number; invoice: EInvoice }[] = [];
+      for (const [photo, p] of list.entries()) for (const invoice of await invoicesIn(p)) invoices.push({ photo, invoice });
+      if (ctrl.signal.aborted) return;
+      const receipts = applyInvoices(res, read, invoices, list.map((p) => p.id), { merchant: (sellerId) => t('einvoice.merchant', { id: sellerId }), unlisted: t('einvoice.unlisted') });
       void setSetting(db, 'captureHelpSeen', true);
       // Clean scans (every receipt matches its printed total, nothing read without a header) go straight to assigning.
       setUncovered(res.uncoveredColumns);

@@ -27,7 +27,11 @@ export function sessionTotal(s: Session): number | null {
 
 export const memberById = (s: Session, id: string | null | undefined): Member | undefined => s.members.find((m) => m.personId === id);
 
-export const receiptTitle = (r: Receipt, index: number, t: T) => `${index + 1}. ${t(`section.${r.section}`)}${r.date ? ` · ${r.date}` : ''}`;
+/** "2. 美食區 · 2026-12-07"; another shop's receipt shows its name in place of the section. */
+export const receiptTitle = (r: Receipt, index: number, t: T) => {
+  const place = r.section === 'manual' && r.merchant.trim() && !/^costco$/i.test(r.merchant.trim()) ? r.merchant.trim() : t(`section.${r.section}`);
+  return `${index + 1}. ${place}${r.date ? ` · ${r.date}` : ''}`;
+};
 
 /** Whether a member is referenced by any assignment or payment in the session. */
 export function memberInUse(s: Session, personId: string): boolean {
