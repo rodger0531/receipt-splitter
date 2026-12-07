@@ -49,21 +49,21 @@ export function SessionPage({ id }: { id: string }) {
         <IconButton icon="more" label={t('common.more')} onClick={() => setMenu(true)} />
       }
     >
-      <button className="flex w-full items-center gap-2 rounded-2xl bg-white p-3 text-left ring-1 ring-slate-200" onClick={() => setDetails(true)} aria-label={t('session.details')}>
-        <span className="text-sm text-slate-600">{session.date}</span>
+      <button className="flex w-full items-center gap-2 rounded-2xl bg-card p-3 text-left ring-1 ring-line" onClick={() => setDetails(true)} aria-label={t('session.details')}>
+        <span className="text-sm text-secondary">{session.date}</span>
         <span className="flex flex-1 flex-wrap gap-1">
           {session.members.map((m) => (
             <MemberChip key={m.personId} member={m} size="sm" active dashed={false} />
           ))}
         </span>
-        <span className="text-sm text-teal-800">{t('common.edit')}</span>
+        <span className="text-sm text-accent-strong">{t('common.edit')}</span>
       </button>
 
       <div className="flex items-baseline justify-between px-1 pt-1">
-        <h2 className="text-sm font-semibold text-slate-500">{t('session.receipts')}</h2>
+        <h2 className="text-sm font-semibold text-muted">{t('session.receipts')}</h2>
         <span className="tabular-nums text-sm">{total === null || !session.receipts.length ? '' : `${t('common.total')} ${formatMoney(total)}`}</span>
       </div>
-      {session.receipts.length === 0 && <p className="px-1 text-sm text-slate-500">{t('session.noReceipts')}</p>}
+      {session.receipts.length === 0 && <p className="px-1 text-sm text-muted">{t('session.noReceipts')}</p>}
       {session.receipts.map((r, i) => {
         const st = receiptStatus(r);
         return (
@@ -71,7 +71,7 @@ export function SessionPage({ id }: { id: string }) {
             <button className="flex items-center justify-between gap-2 text-left" onClick={() => navigate({ name: 'receipt', id, receiptId: r.id })}>
               <div>
                 <div className="font-medium">{receiptTitle(r, i, t)}</div>
-                <div className="text-xs text-slate-500">{t('receipt.lines', { n: r.lines.length })}</div>
+                <div className="text-xs text-muted">{t('receipt.lines', { n: r.lines.length })}</div>
               </div>
               <div className="flex flex-col items-end gap-1">
                 <span className="tabular-nums">{st.computedTotal === null ? '—' : formatMoney(st.computedTotal)}</span>
@@ -79,7 +79,7 @@ export function SessionPage({ id }: { id: string }) {
               </div>
             </button>
             {r.payment?.kind === 'split' ? (
-              <div className="text-sm text-slate-600">
+              <div className="text-sm text-secondary">
                 {t('session.payer')}: {r.payment.parts.filter((p) => p.amount !== 0).map((p) => `${session.members.find((m) => m.personId === p.memberId)?.initials ?? '?'} ${formatMoney(p.amount)}`).join(' + ')}
               </div>
             ) : (
@@ -100,8 +100,8 @@ export function SessionPage({ id }: { id: string }) {
       })}
 
       {!!unscanned && (
-        <Card className="flex items-center justify-between gap-2 bg-amber-50 ring-amber-200">
-          <span className="text-sm text-amber-900">{t('session.unscanned', { n: unscanned })}</span>
+        <Card tone="warn" className="flex items-center justify-between gap-2">
+          <span className="text-sm text-warn-deep">{t('session.unscanned', { n: unscanned })}</span>
           <Button
             variant="primary"
             className="shrink-0"
@@ -116,7 +116,7 @@ export function SessionPage({ id }: { id: string }) {
       )}
 
       {next === 'scan' ? (
-        <PhotoPicker className="min-h-14 w-full bg-teal-700 text-lg text-white" onFiles={(f) => void scanPhotos(f)}>
+        <PhotoPicker className="min-h-14 w-full bg-accent text-lg text-on-fill" onFiles={(f) => void scanPhotos(f)}>
           <Icon name="camera" size={20} />
           {t('session.scan')}
         </PhotoPicker>
@@ -128,7 +128,7 @@ export function SessionPage({ id }: { id: string }) {
       )}
       <div className="flex flex-wrap justify-center gap-1">
         {next !== 'scan' && (
-          <PhotoPicker className="min-h-11 px-3 text-sm text-teal-800" onFiles={(f) => void scanPhotos(f)}>
+          <PhotoPicker className="min-h-11 px-3 text-sm text-accent-strong" onFiles={(f) => void scanPhotos(f)}>
             <Icon name="camera" size={16} />
             {t('session.addReceipt')}
           </PhotoPicker>
@@ -209,12 +209,12 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
           </Field>
         </div>
         <div>
-          <div className="mb-1 text-sm font-medium text-slate-700">{t('session.members')}</div>
+          <div className="mb-1 text-sm font-medium text-label">{t('session.members')}</div>
           <div className="flex flex-wrap items-center gap-2">
             {session.members.map((m) => (
               <span key={m.personId} className="inline-flex items-center">
                 <MemberChip member={m} active />
-                <button className="-ml-1 inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-200 text-slate-700" aria-label={`${t('common.delete')} ${m.name}`} onClick={() => removeMember(m.personId, m.name)}>
+                <button className="-ml-1 inline-flex h-9 w-9 items-center justify-center rounded-full bg-subtle-strong text-label" aria-label={`${t('common.delete')} ${m.name}`} onClick={() => removeMember(m.personId, m.name)}>
                   <Icon name="close" size={18} />
                 </button>
               </span>
@@ -223,7 +223,7 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
               <MemberChip key={p.id} member={p} dashed onClick={() => void mutateSession(id, (s) => void s.members.push(memberFromPerson(p)))} />
             ))}
           </div>
-          <p className="mt-1 text-xs text-slate-500">{t('session.addMember')}: {t('session.tapToAdd')}</p>
+          <p className="mt-1 text-xs text-muted">{t('session.addMember')}: {t('session.tapToAdd')}</p>
         </div>
         <Field label={t('session.defaultMember')} hint={t('session.defaultMemberHelp')}>
           {(fid) => (

@@ -78,7 +78,7 @@ export function App() {
   return (
     <div className="flex min-h-full flex-col">
       <StatusBar />
-      <Suspense fallback={<p className="p-6 text-center text-slate-500">…</p>}>{page}</Suspense>
+      <Suspense fallback={<p className="p-6 text-center text-muted">…</p>}>{page}</Suspense>
       <ConfirmHost />
       <ToastHost />
     </div>

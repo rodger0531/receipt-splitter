@@ -1,11 +1,79 @@
 @import "tailwindcss";
 
+/*
+ * Semantic colour tokens. Components use these names (bg-card, text-muted, ring-line …),
+ * never raw palette colours, so a theme only has to set these values.
+ * Each becomes a Tailwind colour: --color-card → bg-card, text-card, ring-card, ….
+ */
+@theme {
+  /* Surfaces */
+  --color-page: var(--color-slate-50); /* the app background, behind cards */
+  --color-card: var(--color-white); /* cards, sheets, inputs, bars */
+  --color-inset: var(--color-slate-50); /* a well inside a card */
+  --color-subtle: var(--color-slate-100); /* hover wash, neutral badge */
+  --color-subtle-strong: var(--color-slate-200); /* small round icon buttons */
+  --color-pressed: var(--color-slate-700); /* a pressed neutral toggle (全) */
+  --color-inverse: var(--color-slate-900); /* toast */
+  --color-scrim: var(--color-black); /* behind sheets, used at /40 */
+  --color-on-fill: var(--color-white); /* text and icons on a dark solid fill */
+  --color-on-pale: var(--color-slate-900); /* text on a light solid fill (a pale member colour); stays dark in every theme */
+
+  /* Text, strongest to faintest */
+  --color-ink: var(--color-slate-900);
+  --color-ink-soft: var(--color-slate-800);
+  --color-label: var(--color-slate-700);
+  --color-secondary: var(--color-slate-600);
+  --color-muted: var(--color-slate-500);
+  --color-faint: var(--color-slate-400);
+  --color-dim: var(--color-slate-300); /* disabled text; also a disabled button's fill */
+
+  /* Lines */
+  --color-line-soft: var(--color-slate-100); /* dividers inside a card */
+  --color-line: var(--color-slate-200); /* card edges, header rule */
+  --color-line-strong: var(--color-slate-300); /* inputs, outline buttons */
+
+  /* Accent (the main action colour) */
+  --color-accent: var(--color-teal-700);
+  --color-accent-strong: var(--color-teal-800);
+  --color-accent-deep: var(--color-teal-900);
+  --color-accent-soft: var(--color-teal-50);
+  --color-accent-tint: var(--color-teal-100);
+  --color-accent-line: var(--color-teal-200);
+  --color-focus: var(--color-teal-600);
+
+  /* Money direction */
+  --color-positive: var(--color-teal-700); /* credits, money back, balanced */
+  --color-negative: var(--color-red-700); /* owes */
+
+  /* Needs attention (unassigned, unchecked) */
+  --color-warn: var(--color-amber-400);
+  --color-warn-strong: var(--color-amber-800);
+  --color-warn-deep: var(--color-amber-900);
+  --color-warn-soft: var(--color-amber-50);
+  --color-warn-tint: var(--color-amber-100);
+  --color-warn-line: var(--color-amber-200);
+
+  /* Errors */
+  --color-danger: var(--color-red-700);
+  --color-danger-strong: var(--color-red-800);
+  --color-danger-deep: var(--color-red-900);
+  --color-danger-edge: var(--color-red-500); /* a field with a bad value */
+  --color-danger-faint: var(--color-red-300);
+  --color-danger-soft: var(--color-red-50);
+  --color-danger-tint: var(--color-red-100);
+  --color-danger-line: var(--color-red-200);
+
+  /* Success badge */
+  --color-success-strong: var(--color-emerald-800);
+  --color-success-tint: var(--color-emerald-100);
+}
+
 :root {
   color-scheme: light;
   -webkit-tap-highlight-color: transparent;
 }
 html, body, #root { height: 100%; }
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+  @apply bg-page text-ink antialiased;
   font-family: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 }

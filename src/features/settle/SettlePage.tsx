@@ -62,7 +62,7 @@ export function SettlePage({ id }: { id: string }) {
   return (
     <Page title={t('settle.title')} back={{ name: 'session', id }}>
       {!st.ok && (
-        <Card className="bg-amber-50 ring-amber-200">
+        <Card tone="warn">
           <h2 className="mb-2 font-semibold">{t('settle.blocked')}</h2>
           <ul className="flex flex-col gap-2 text-sm">
             {/* One row per receipt and problem ("3 items unassigned"), not one per line. */}
@@ -151,10 +151,10 @@ export function SettlePage({ id }: { id: string }) {
       )}
 
       {st.ok && !ok && (
-        <Card className="bg-red-50 ring-red-200">
+        <Card tone="danger">
           <div role="alert">
-            <h2 className="mb-1 font-semibold text-red-900">{t('settle.checkFailed')}</h2>
-            <p className="text-sm text-red-800">{invariantErrors.join('; ')}</p>
+            <h2 className="mb-1 font-semibold text-danger-deep">{t('settle.checkFailed')}</h2>
+            <p className="text-sm text-danger-strong">{invariantErrors.join('; ')}</p>
           </div>
         </Card>
       )}
@@ -168,7 +168,7 @@ export function SettlePage({ id }: { id: string }) {
             </div>
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-xs text-slate-500">
+                <tr className="text-left text-xs text-muted">
                   <th className="py-1 font-normal" />
                   <th className="py-1 text-right font-normal">{t('settle.owes')}</th>
                   <th className="py-1 text-right font-normal">{t('settle.paid')}</th>
@@ -179,7 +179,7 @@ export function SettlePage({ id }: { id: string }) {
                 {session.members.map((m) => {
                   const bal = st.balance.get(m.personId) ?? 0;
                   return (
-                    <tr key={m.personId} className="border-t border-slate-100">
+                    <tr key={m.personId} className="border-t border-line-soft">
                       <td className="py-2">
                         <span className="flex items-center gap-2">
                           <MemberChip member={m} size="sm" active /> {m.name}
@@ -187,21 +187,21 @@ export function SettlePage({ id }: { id: string }) {
                       </td>
                       <td className="py-2 text-right tabular-nums">{formatMoney(st.owed.get(m.personId) ?? 0)}</td>
                       <td className="py-2 text-right tabular-nums">{formatMoney(st.paid.get(m.personId) ?? 0)}</td>
-                      <td className={`py-2 text-right tabular-nums ${bal < 0 ? 'text-red-700' : bal > 0 ? 'text-teal-700' : ''}`}>{formatMoney(bal, { sign: true })}</td>
+                      <td className={`py-2 text-right tabular-nums ${bal < 0 ? 'text-negative' : bal > 0 ? 'text-positive' : ''}`}>{formatMoney(bal, { sign: true })}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-            <p className="mt-2 text-xs text-slate-500">{st.quantum === 100 ? t('settle.rounding') : t('settle.roundingCents')}</p>
+            <p className="mt-2 text-xs text-muted">{st.quantum === 100 ? t('settle.rounding') : t('settle.roundingCents')}</p>
           </Card>
 
           <Card>
             <h2 className="mb-2 font-semibold">{t('settle.transfers')}</h2>
-            {st.transfers.length === 0 && <p className="text-sm text-slate-500">{t('settle.nothing')}</p>}
+            {st.transfers.length === 0 && <p className="text-sm text-muted">{t('settle.nothing')}</p>}
             <ul className="flex flex-col gap-2">
               {st.transfers.map((tr) => (
-                <li key={`${tr.from}-${tr.to}`} className="flex items-center justify-between rounded-xl bg-slate-50 p-3 text-base">
+                <li key={`${tr.from}-${tr.to}`} className="flex items-center justify-between rounded-xl bg-inset p-3 text-base">
                   <span>
                     {name(tr.from)} → {name(tr.to)}
                   </span>
@@ -222,16 +222,16 @@ export function SettlePage({ id }: { id: string }) {
                 ))}
               </div>
             </div>
-            <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-sans text-sm leading-relaxed">{summary}</pre>
+            <pre className="whitespace-pre-wrap rounded-xl bg-inset p-3 font-sans text-sm leading-relaxed">{summary}</pre>
           </Card>
-          <details className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+          <details className="rounded-2xl bg-card p-4 ring-1 ring-line">
             <summary className="font-semibold">{t('settle.moreExports')}</summary>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <Button onClick={() => download(`${file}.csv`, settlementCsv(session, st), 'text/csv;charset=utf-8')}>{t('settle.csv')}</Button>
               <Button onClick={() => download(`${file}.json`, JSON.stringify(settlementJson(session, st), null, 2))}>{t('settle.json')}</Button>
             </div>
           </details>
-          <details className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+          <details className="rounded-2xl bg-card p-4 ring-1 ring-line">
             <summary className="font-semibold">{t('settle.perReceipt')}</summary>
             {session.receipts.map((r, i) => (
               <div key={r.id} className="mt-3">
@@ -240,7 +240,7 @@ export function SettlePage({ id }: { id: string }) {
                   {session.members.map((m) => {
                     const v = st.owedDetail.perReceipt.get(r.id)?.get(m.personId);
                     return v && v.n !== 0n ? (
-                      <li key={m.personId} className="flex justify-between text-slate-600">
+                      <li key={m.personId} className="flex justify-between text-secondary">
                         <span>{m.name}</span>
                         <span className="tabular-nums">{formatMoney(Math.round(toNumber(v)), { cents: true })}</span>
                       </li>
@@ -249,11 +249,11 @@ export function SettlePage({ id }: { id: string }) {
                 </ul>
               </div>
             ))}
-            <p className="mt-3 text-xs text-slate-500">{t('settle.exact')}</p>
+            <p className="mt-3 text-xs text-muted">{t('settle.exact')}</p>
           </details>
           {/* The one action that matters at the end: share the summary to the group chat. */}
           <div className="h-20" aria-hidden />
-          <div className="fixed inset-x-0 bottom-0 z-10 mx-auto grid max-w-lg grid-cols-2 gap-2 border-t border-slate-200 bg-white/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
+          <div className="fixed inset-x-0 bottom-0 z-10 mx-auto grid max-w-lg grid-cols-2 gap-2 border-t border-line bg-card/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
             {canShare ? (
               <Button variant="primary" className="min-h-12 text-base" onClick={() => void share()}>
                 {t('common.share')}

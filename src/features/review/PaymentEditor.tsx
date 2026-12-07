@@ -43,7 +43,7 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
       {p?.kind === 'split' ? (
         <>
           {receipt.paymentAuto && (
-            <p className="flex items-center gap-2 text-sm text-amber-900">
+            <p className="flex items-center gap-2 text-sm text-warn-deep">
               <Badge tone="amber">{t('payment.suggested')}</Badge> {t('payment.suggestedSplit')}
             </p>
           )}
@@ -58,7 +58,7 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
               />
             </div>
           ))}
-          <p className={`text-sm ${remaining === 0 ? 'text-teal-700' : 'text-red-700'}`} role="status">
+          <p className={`text-sm ${remaining === 0 ? 'text-positive' : 'text-danger'}`} role="status">
             {remaining === 0 ? (
               <>
                 <Icon name="check" size={14} /> {t('payment.matches')}

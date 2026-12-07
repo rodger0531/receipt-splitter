@@ -64,9 +64,9 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
     <Page title={receiptTitle(receipt, index, t)} back={{ name: 'session', id }}>
       {/* One next step, with a jump to it: what holds this receipt up. */}
       {action && (
-        <Card className={`flex flex-col gap-2 ${action.kind === 'done' ? 'bg-teal-50 ring-teal-200' : 'bg-amber-50 ring-amber-200'}`}>
+        <Card tone={action.kind === 'done' ? 'done' : 'warn'} className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2" role="status">
-            <span className={`text-sm font-medium ${action.kind === 'done' ? 'text-teal-900' : 'text-amber-900'}`}>
+            <span className={`text-sm font-medium ${action.kind === 'done' ? 'text-accent-deep' : 'text-warn-deep'}`}>
               {action.kind === 'unknown'
                 ? t('receipt.next.unknown', { n: action.count })
                 : action.kind === 'check'
@@ -100,7 +100,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
             )}
           </div>
           {(action.kind === 'difference' || (action.kind === 'check' && action.suspect)) && (
-            <div className="flex items-center justify-between gap-2 text-sm text-amber-900">
+            <div className="flex items-center justify-between gap-2 text-sm text-warn-deep">
               {action.suspect ? (
                 <>
                   <span>
@@ -247,7 +247,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
             <Icon name="check" size={16} />
             {t('receipt.markReviewed')}
           </Button>
-          {!st.canMarkReviewed && <p className="px-1 text-xs text-slate-500">{t('receipt.reviewBlocked')}</p>}
+          {!st.canMarkReviewed && <p className="px-1 text-xs text-muted">{t('receipt.reviewBlocked')}</p>}
         </>
       )}
       <Button variant="danger" onClick={() => void removeReceipt()}>
@@ -259,7 +259,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
 
 function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
   const st = receiptStatus(receipt);
-  const tone = st.state === 'matched' ? 'bg-teal-50 ring-teal-200' : st.state === 'unverified' ? 'bg-amber-50 ring-amber-200' : 'bg-red-50 ring-red-200';
+  const tone = st.state === 'matched' ? 'bg-accent-soft ring-accent-line' : st.state === 'unverified' ? 'bg-warn-soft ring-warn-line' : 'bg-danger-soft ring-danger-line';
   return (
     <div className={`flex flex-col gap-1 rounded-xl p-3 text-sm ring-1 ${tone}`} role="status">
       <div className="flex items-center justify-between">
@@ -269,19 +269,19 @@ function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
         </span>
       </div>
       {st.difference !== null && st.difference !== 0 && (
-        <div className="text-right font-semibold tabular-nums text-red-800">
+        <div className="text-right font-semibold tabular-nums text-danger-strong">
           {t('receipt.difference')} {formatMoney(st.difference, { sign: true })}
         </div>
       )}
-      {receipt.totalEvidence.length > 0 && <div className="text-xs text-slate-600">{t('receipt.evidence', { sources: receipt.totalEvidence.map((e) => t(`receipt.evidence.${e.source}`)).join(', ') })}</div>}
+      {receipt.totalEvidence.length > 0 && <div className="text-xs text-secondary">{t('receipt.evidence', { sources: receipt.totalEvidence.map((e) => t(`receipt.evidence.${e.source}`)).join(', ') })}</div>}
       {receipt.checks.map((c) => (
-        <div key={c.name} className={`text-xs ${c.printed === c.found ? 'text-slate-600' : 'text-red-800'}`}>
+        <div key={c.name} className={`text-xs ${c.printed === c.found ? 'text-secondary' : 'text-danger-strong'}`}>
           <Icon name={c.printed === c.found ? 'check' : 'close'} size={12} />{' '}
           {t(`receipt.check.${c.name}`, { printed: c.printed, found: c.found })}
         </div>
       ))}
       {receipt.warnings.length > 0 && (
-        <details className="text-xs text-slate-600">
+        <details className="text-xs text-secondary">
           <summary>{t('receipt.warnings')}</summary>
           <ul className="list-disc pl-4">
             {receipt.warnings.map((w, i) => (
@@ -310,15 +310,15 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
   const linked = line.appliesTo ? items.find((i) => i.id === line.appliesTo) : null;
   const photoId = line.source ? receipt.photos[line.source.photoIndex]?.photoId : undefined;
   return (
-    <Card className={`p-3 ${needsCheck ? 'ring-2 ring-amber-400' : ''} ${line.kind !== 'item' ? 'bg-slate-50' : ''}`}>
+    <Card tone={line.kind !== 'item' ? 'inset' : 'plain'} highlight={needsCheck ? 'warn' : undefined} className="p-3">
       <div className="flex items-center gap-2">
       <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onToggle} aria-expanded={open}>
         <div className="min-w-0 flex-1">
           <div className="truncate">
-            {line.kind !== 'item' && <span className="mr-1 text-slate-500">↳</span>}
+            {line.kind !== 'item' && <span className="mr-1 text-muted">↳</span>}
             {line.description || '—'}
           </div>
-          <div className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-1 text-xs text-muted">
             {line.kind !== 'item' && <Badge>{t(`line.kind.${line.kind}`)}</Badge>}
             {line.sku && <span>#{line.sku}</span>}
             {line.quantity !== null && line.quantity !== 1 && line.unitPrice !== null && (
@@ -331,7 +331,7 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
             {line.review.issues.includes('name_from_memory') && <Badge tone="teal">{t('line.fromMemory')}</Badge>}
           </div>
         </div>
-        <span className={`tabular-nums ${line.amount === null ? 'text-red-700' : line.amount < 0 ? 'text-teal-700' : ''}`}>{line.amount === null ? t('line.unknownAmount') : formatMoney(line.amount)}</span>
+        <span className={`tabular-nums ${line.amount === null ? 'text-danger' : line.amount < 0 ? 'text-positive' : ''}`}>{line.amount === null ? t('line.unknownAmount') : formatMoney(line.amount)}</span>
       </button>
       {/* Confirm without expanding when the reading looks right. */}
       {needsCheck && !open && line.amount !== null && (
@@ -342,7 +342,7 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
       </div>
 
       {open && (
-        <div className="mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3">
+        <div className="mt-3 flex flex-col gap-3 border-t border-line-soft pt-3">
           {photoId && line.source?.bbox && <LineCrop photoId={photoId} bbox={line.source.bbox} />}
           {needsCheck && line.review.alternatives.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-sm">

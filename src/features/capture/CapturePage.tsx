@@ -23,7 +23,7 @@ type Progress = { photo: number; photos: number; stage: ScanStage | 'loading' };
 function Thumb({ blob, label }: { blob: Blob; label: string }) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
-  return <img src={url} alt={label} className="h-24 w-18 rounded-lg object-cover ring-1 ring-slate-200" />;
+  return <img src={url} alt={label} className="h-24 w-18 rounded-lg object-cover ring-1 ring-line" />;
 }
 
 /** Draft photos of this session not yet used by a receipt, oldest first. */
@@ -148,18 +148,18 @@ export function CapturePage({ id }: { id: string }) {
   const busy = !!progress;
   return (
     <Page title={t('capture.title')} back={{ name: 'session', id }}>
-      <details open={helpSeen === false} className="rounded-2xl bg-white p-4 text-sm text-slate-600 ring-1 ring-slate-200">
-        <summary className="cursor-pointer font-medium text-slate-800">{t('capture.howTo')}</summary>
+      <details open={helpSeen === false} className="rounded-2xl bg-card p-4 text-sm text-secondary ring-1 ring-line">
+        <summary className="cursor-pointer font-medium text-ink-soft">{t('capture.howTo')}</summary>
         <p className="mt-2">{t('capture.help')}</p>
         <p className="mt-1 text-xs">
           <Icon name="lock" size={12} /> {t('capture.privacy')} {t('capture.offlineFirst')}</p>
       </details>
       <div className="grid grid-cols-2 gap-2">
-        <PhotoPicker camera className="bg-teal-700 text-white" onFiles={(f) => void add(f)} disabled={busy}>
+        <PhotoPicker camera className="bg-accent text-on-fill" onFiles={(f) => void add(f)} disabled={busy}>
           <Icon name="camera" size={18} />
           {t('capture.camera')}
         </PhotoPicker>
-        <PhotoPicker className="bg-white ring-1 ring-slate-300" onFiles={(f) => void add(f)} disabled={busy}>
+        <PhotoPicker className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)} disabled={busy}>
           <Icon name="gallery" size={18} />
           {t('capture.gallery')}
         </PhotoPicker>
@@ -171,7 +171,7 @@ export function CapturePage({ id }: { id: string }) {
           <ol className="flex flex-col gap-2">
             {photos.map((p, i) => (
               <li key={p.id} className="flex items-center gap-3">
-                <span className="w-5 text-center text-sm text-slate-500">{i + 1}</span>
+                <span className="w-5 text-center text-sm text-muted">{i + 1}</span>
                 <Thumb blob={p.blob} label={`${i + 1}`} />
                 <div className="ml-auto flex gap-1">
                   <IconButton icon="up" variant="secondary" label={t('capture.moveUp')} disabled={busy} onClick={() => move(i, -1)} />
@@ -205,10 +205,10 @@ export function CapturePage({ id }: { id: string }) {
         <Card className="flex flex-col gap-2">
           <h2 className="font-semibold">{results.length ? t('capture.found', { n: results.length }) : t('capture.none')}</h2>
           {results.map((r, i) => (
-            <div key={r.id} className="flex items-center justify-between rounded-xl bg-slate-50 p-3">
+            <div key={r.id} className="flex items-center justify-between rounded-xl bg-inset p-3">
               <div>
                 <div className="font-medium">{receiptTitle(r, session.receipts.length + i, t)}</div>
-                <div className="text-xs text-slate-500">{t('receipt.lines', { n: r.lines.length })}</div>
+                <div className="text-xs text-muted">{t('receipt.lines', { n: r.lines.length })}</div>
               </div>
               <div className="flex flex-col items-end gap-1">
                 <span className="tabular-nums">{r.printedTotal === null ? '—' : formatMoney(r.printedTotal)}</span>
@@ -217,10 +217,10 @@ export function CapturePage({ id }: { id: string }) {
             </div>
           ))}
           {/* Not every total matched: often the photo missed part of a long receipt. */}
-          <p className="text-sm text-amber-900">{t('capture.incomplete')}</p>
-          {uncovered > 0 && <p className="text-sm font-medium text-amber-900">{t('capture.uncovered')}</p>}
+          <p className="text-sm text-warn-deep">{t('capture.incomplete')}</p>
+          {uncovered > 0 && <p className="text-sm font-medium text-warn-deep">{t('capture.uncovered')}</p>}
           <div className="grid grid-cols-2 gap-2">
-            <PhotoPicker camera className="bg-white ring-1 ring-slate-300" onFiles={(f) => void add(f)}>
+            <PhotoPicker camera className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)}>
               <Icon name="camera" size={18} />
               {t('capture.addMore')}
             </PhotoPicker>

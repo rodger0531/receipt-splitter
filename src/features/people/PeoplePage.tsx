@@ -29,11 +29,11 @@ export function PeoplePage() {
       <Card>
         {active.length === 0 && (
           <div className="flex flex-col gap-3">
-            <p className="text-sm text-slate-600">{t('people.empty')}</p>
+            <p className="text-sm text-secondary">{t('people.empty')}</p>
             <Button onClick={() => void addSuggested()}>{t('people.addSuggested')}</Button>
           </div>
         )}
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-line-soft">
           {people?.map((p) => (
             <li key={p.id} className="flex items-center gap-3 py-2">
               <MemberChip member={p} active />
@@ -53,8 +53,8 @@ export function PeoplePage() {
 
       <Card>
         <h2 className="font-semibold">{t('presets.title')}</h2>
-        <p className="mb-2 text-sm text-slate-500">{t('presets.help')}</p>
-        <ul className="divide-y divide-slate-100">
+        <p className="mb-2 text-sm text-muted">{t('presets.help')}</p>
+        <ul className="divide-y divide-line-soft">
           {presets?.map((pr) => (
             <li key={pr.id} className="flex items-center gap-2 py-2">
               <span className="flex-1">{pr.name}</span>
@@ -108,7 +108,7 @@ function PersonSheet({ person, onClose }: { person: Person; onClose: () => void 
           {(id) => <input id={id} className={inputClass} value={p.initials} required maxLength={4} autoCapitalize="characters" onChange={(e) => setP({ ...p, initials: e.target.value })} />}
         </Field>
         <fieldset>
-          <legend className="mb-1 text-sm font-medium text-slate-700">{t('people.color')}</legend>
+          <legend className="mb-1 text-sm font-medium text-label">{t('people.color')}</legend>
           <div className="flex flex-wrap gap-2">
             {PALETTE.map((c) => (
               <button key={c} type="button" aria-label={c} aria-pressed={p.color === c} onClick={() => setP({ ...p, color: c })} className="h-11 w-11 rounded-full ring-offset-2" style={{ backgroundColor: c, boxShadow: p.color === c ? `0 0 0 3px white, 0 0 0 5px ${c}` : undefined }} />
@@ -164,7 +164,7 @@ function PresetSheet({ preset, people, onClose }: { preset: Preset; people: Pers
       <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), void save())}>
         <Field label={t('common.name')}>{(id) => <input id={id} className={inputClass} value={p.name} required maxLength={60} onChange={(e) => setP({ ...p, name: e.target.value })} />}</Field>
         <fieldset>
-          <legend className="mb-1 text-sm font-medium text-slate-700">{t('session.members')}</legend>
+          <legend className="mb-1 text-sm font-medium text-label">{t('session.members')}</legend>
           <div className="flex flex-wrap gap-2">
             {people.map((person) => (
               <MemberChip key={person.id} member={person} active={p.memberIds.includes(person.id)} onClick={() => toggle(person.id)} />

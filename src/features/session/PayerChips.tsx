@@ -9,7 +9,7 @@ export function PayerChips({ session, receipt, onPick }: { session: Session; rec
   const payer = receipt.payment?.kind === 'single' ? receipt.payment.memberId : null;
   return (
     <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t('session.payer')}>
-      <span className={`text-sm ${payer ? 'text-slate-600' : 'font-medium text-amber-800'}`}>{payer ? t('session.payer') : t('session.payerMissing')}</span>
+      <span className={`text-sm ${payer ? 'text-secondary' : 'font-medium text-warn-strong'}`}>{payer ? t('session.payer') : t('session.payerMissing')}</span>
       {session.members.map((m) => (
         <span key={m.personId} role="radio" aria-checked={payer === m.personId}>
           <MemberChip member={m} active={payer === m.personId} onClick={() => onPick(m.personId)} />

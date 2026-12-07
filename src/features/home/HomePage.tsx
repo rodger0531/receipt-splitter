@@ -52,7 +52,7 @@ export function HomePage() {
           {t('home.quickScanSetup')}
         </Button>
       ) : (
-        <PhotoPicker className="min-h-16 w-full flex-col bg-teal-700 text-white" onFiles={(f) => void quickScan(f)} disabled={busy || hasPeople === undefined}>
+        <PhotoPicker className="min-h-16 w-full flex-col bg-accent text-on-fill" onFiles={(f) => void quickScan(f)} disabled={busy || hasPeople === undefined}>
           <span className="inline-flex items-center gap-2 text-lg">
             <Icon name="camera" size={20} />
             {busy ? t('home.preparing') : t('home.quickScan')}
@@ -64,8 +64,8 @@ export function HomePage() {
         <Icon name="plus" size={16} />
         {t('home.manualSession')}
       </Button>
-      <h2 className="px-1 pt-2 text-sm font-semibold text-slate-500">{t('home.sessions')}</h2>
-      {sessions?.length === 0 && <p className="px-1 text-sm text-slate-500">{t('home.empty')}</p>}
+      <h2 className="px-1 pt-2 text-sm font-semibold text-muted">{t('home.sessions')}</h2>
+      {sessions?.length === 0 && <p className="px-1 text-sm text-muted">{t('home.empty')}</p>}
       <ul className="flex flex-col gap-2">
         {sessions?.map((s) => {
           const total = sessionTotal(s);
@@ -76,7 +76,7 @@ export function HomePage() {
                 <Card className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="truncate font-medium">{s.name || s.date}</div>
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-muted">
                       {s.date} · {t('home.receipts', { n: s.receipts.length })} · {s.members.map((m) => m.initials).join(' ')}
                     </div>
                   </div>
@@ -91,7 +91,7 @@ export function HomePage() {
         })}
       </ul>
       {needsBackup && (
-        <div className="flex items-center justify-between gap-2 mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
+        <div className="flex items-center justify-between gap-2 mt-2 rounded-xl bg-warn-soft p-3 text-sm text-warn-deep ring-1 ring-warn-line">
           <span>{t('home.backupReminder')}</span>
           <Button onClick={() => navigate({ name: 'settings' })}>{t('home.backupNow')}</Button>
         </div>

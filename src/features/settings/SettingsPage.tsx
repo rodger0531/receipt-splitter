@@ -73,11 +73,11 @@ export function SettingsPage() {
 
       <Card className="flex flex-col gap-2">
         <h2 className="font-semibold">{t('settings.backup')}</h2>
-        <p className="text-sm text-slate-600">{t('settings.backupHelp')}</p>
+        <p className="text-sm text-secondary">{t('settings.backupHelp')}</p>
         <Button variant="primary" onClick={() => void exportNow()}>
           {t('settings.export')}
         </Button>
-        <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-white text-sm font-medium ring-1 ring-slate-300">
+        <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-card text-sm font-medium ring-1 ring-line-strong">
           {t('settings.restore')}
           <input type="file" accept="application/json,.json" className="sr-only" onChange={async (e) => {
             const f = e.target.files?.[0];
@@ -86,7 +86,7 @@ export function SettingsPage() {
           }} />
         </label>
         {preview && !preview.ok && (
-          <div className="rounded-xl bg-red-50 p-3 text-sm text-red-800" role="alert">
+          <div className="rounded-xl bg-danger-soft p-3 text-sm text-danger-strong" role="alert">
             {t('settings.invalidBackup')}
             <ul className="list-disc pl-4">
               {preview.errors.map((e) => (
@@ -96,7 +96,7 @@ export function SettingsPage() {
           </div>
         )}
         {preview?.ok && (
-          <div className="flex flex-col gap-2 rounded-xl bg-slate-50 p-3 text-sm">
+          <div className="flex flex-col gap-2 rounded-xl bg-inset p-3 text-sm">
             {t('settings.restorePreview', preview.counts)}
             <div className="flex gap-2">
               <Button onClick={() => void restore('merge')}>{t('settings.merge')}</Button>
@@ -113,11 +113,11 @@ export function SettingsPage() {
 
       <Card className="flex flex-col gap-2">
         <h2 className="font-semibold">{t('settings.skuNames')}</h2>
-        <p className="text-sm text-slate-600">{t('settings.skuNamesHelp')}</p>
+        <p className="text-sm text-secondary">{t('settings.skuNamesHelp')}</p>
         <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto">
           {skuNames?.map((s) => (
             <li key={s.sku} className="grid grid-cols-[5.5rem_1fr_auto] items-center gap-2 text-sm">
-              <span className="tabular-nums text-slate-500">#{s.sku}</span>
+              <span className="tabular-nums text-muted">#{s.sku}</span>
               <CommitInput aria-label={s.sku} value={s.name} maxLength={200} onCommit={(v) => void (v.trim() ? rememberSkuName(db, s.sku, v) : db.skuNames.delete(s.sku))} />
               <IconButton icon="close" label={t('common.delete')} onClick={() => void db.skuNames.delete(s.sku)} />
             </li>
@@ -136,12 +136,12 @@ export function SettingsPage() {
           {(id) => <Select id={id} value={String(retention ?? 7)} onChange={(v) => void setSetting(db, 'photoRetentionDays', Number(v))} options={['1', '3', '7', '14', '30'].map((v) => ({ value: v, label: v }))} />}
         </Field>
         {storage && (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-secondary">
             {t('settings.storageUsage', { used: mb(storage.used), quota: mb(storage.quota) })} {storage.persisted ? t('settings.persistedYes') : t('settings.persistedNo')}
           </p>
         )}
         {ocr && (
-          <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
+          <div className="flex items-center justify-between gap-2 text-sm text-secondary">
             <span>{ocr.cached ? t('settings.ocrReady') : t('settings.ocrMissing', { size: ocr.bytes ? mb(ocr.bytes) : '?' })}</span>
             {!ocr.cached && (
               <Button className="shrink-0" disabled={ocrBusy || !navigator.onLine} onClick={() => void downloadOcr()}>
@@ -154,11 +154,11 @@ export function SettingsPage() {
 
       <Card>
         <h2 className="font-semibold">{t('settings.install')}</h2>
-        <p className="text-sm text-slate-600">{t('settings.installHelp')}</p>
+        <p className="text-sm text-secondary">{t('settings.installHelp')}</p>
       </Card>
       <Card>
         <h2 className="font-semibold">{t('settings.privacy')}</h2>
-        <p className="text-sm text-slate-600">{t('settings.privacyText')}</p>
+        <p className="text-sm text-secondary">{t('settings.privacyText')}</p>
       </Card>
     </Page>
   );

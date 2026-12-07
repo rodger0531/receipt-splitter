@@ -15,12 +15,12 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 const variantStyles: Record<Variant, string> = {
-  primary: 'bg-teal-700 text-white hover:bg-teal-800 disabled:bg-slate-300',
-  secondary: 'bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-100 disabled:text-slate-400',
-  danger: 'bg-white text-red-700 ring-1 ring-red-300 hover:bg-red-50 disabled:text-red-300',
-  ghost: 'text-teal-800 hover:bg-teal-50 disabled:text-slate-300',
+  primary: 'bg-accent text-on-fill hover:bg-accent-strong disabled:bg-dim',
+  secondary: 'bg-card text-ink-soft ring-1 ring-line-strong hover:bg-subtle disabled:text-faint',
+  danger: 'bg-card text-danger ring-1 ring-danger-faint hover:bg-danger-soft disabled:text-danger-faint',
+  ghost: 'text-accent-strong hover:bg-accent-soft disabled:text-dim',
 };
-const buttonBase = 'inline-flex items-center justify-center transition focus-visible:outline-2 focus-visible:outline-teal-600 disabled:cursor-not-allowed';
+const buttonBase = 'inline-flex items-center justify-center transition focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed';
 
 export function Button({ variant = 'secondary', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
   return <button type="button" className={cx(buttonBase, 'min-h-11 gap-2 rounded-xl px-4 text-sm font-medium', variantStyles[variant], className)} {...p} />;
@@ -77,17 +77,17 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
   const id = useId();
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-slate-700">
+      <label htmlFor={id} className="text-sm font-medium text-label">
         {label}
       </label>
       {children(id)}
-      {hint && <p className="text-xs text-slate-500">{hint}</p>}
-      {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
+      {hint && <p className="text-xs text-muted">{hint}</p>}
+      {error && <p className="text-xs text-danger" role="alert">{error}</p>}
     </div>
   );
 }
 
-export const inputClass = 'min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base focus:border-teal-600 focus:outline-none';
+export const inputClass = 'min-h-11 w-full rounded-xl border border-line-strong bg-card px-3 text-base focus:border-focus focus:outline-none';
 /** Date input: iOS Safari sizes it to its content (even when empty), wider than a half-width column, so let it shrink to the column. */
 export const dateInputClass = `${inputClass} min-w-0 max-w-full appearance-none text-left`;
 
@@ -139,7 +139,7 @@ export function MoneyInput({ value, onCommit, allowNull = true, ...p }: { value:
       {...p}
       inputMode="decimal"
       aria-invalid={bad}
-      className={cx(inputClass, 'text-right tabular-nums', bad && 'border-red-500 bg-red-50', p.className)}
+      className={cx(inputClass, 'text-right tabular-nums', bad && 'border-danger-edge bg-danger-soft', p.className)}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
@@ -159,7 +159,7 @@ export function Select<V extends string>({ value, onChange, options, className, 
           </option>
         ))}
       </select>
-      <Icon name="expand" size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500" />
+      <Icon name="expand" size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
     </div>
   );
 }
@@ -175,10 +175,10 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} onClose={onClose} className="mx-auto mb-0 mt-auto w-full max-w-lg rounded-t-2xl bg-white p-0 backdrop:bg-black/40" aria-label={title}>
+    <dialog ref={ref} onClose={onClose} className="mx-auto mb-0 mt-auto w-full max-w-lg rounded-t-2xl bg-card p-0 backdrop:bg-scrim/40" aria-label={title}>
       {open && (
         <div className="flex max-h-[85dvh] flex-col">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2">
+          <div className="flex items-center justify-between border-b border-line px-4 py-2">
             <h2 className="text-base font-semibold">{title}</h2>
             <IconButton icon="close" label={t('common.close')} onClick={onClose} className="-mr-2" />
           </div>
@@ -228,7 +228,7 @@ export function ToastHost() {
   const msg = useToastStore((s) => s.msg);
   return (
     <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex justify-center px-4">
-      {msg && <div className="rounded-xl bg-slate-900 px-4 py-3 text-sm text-white shadow-lg">{msg}</div>}
+      {msg && <div className="rounded-xl bg-inverse px-4 py-3 text-sm text-on-fill shadow-lg">{msg}</div>}
     </div>
   );
 }
@@ -237,15 +237,15 @@ export function ToastHost() {
 
 function contrastingText(color: string): string {
   const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(color)?.[1];
-  if (!hex) return '#fff';
+  if (!hex) return 'var(--color-on-fill)';
   const width = hex.length / 3;
   const channel = (index: number) => {
     const value = Number.parseInt(hex.slice(index * width, (index + 1) * width), 16) / (width === 1 ? 15 : 255);
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   };
   const luminance = 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
-  // Dark text is the app's own body ink (slate-900), not pure black.
-  return luminance > Math.sqrt(0.05 * 1.05) - 0.05 ? 'var(--color-slate-900)' : '#fff';
+  // Member colours look the same in every theme, so text on them uses the fixed on-fill pair, not the theme's ink.
+  return luminance > Math.sqrt(0.05 * 1.05) - 0.05 ? 'var(--color-on-pale)' : 'var(--color-on-fill)';
 }
 
 function pieGradient(filled: string, empty: string, boundary: string): string {
@@ -275,7 +275,7 @@ export function MemberChip({ member, active, dashed, onClick, size = 'md', share
   const style = !active
     ? { borderColor: member.color, color: member.color }
     : boundary
-      ? { backgroundImage: pieGradient(member.color, `color-mix(in srgb, ${member.color} 20%, white)`, boundary), borderColor: member.color }
+      ? { backgroundImage: pieGradient(member.color, `color-mix(in srgb, ${member.color} 20%, var(--color-card))`, boundary), borderColor: member.color }
       : { backgroundColor: member.color, borderColor: member.color, color: text };
   const hub = size === 'sm' ? 'h-5 min-w-5 px-1' : 'h-7 min-w-7 px-1.5';
   const initials = boundary ? (
@@ -285,7 +285,7 @@ export function MemberChip({ member, active, dashed, onClick, size = 'md', share
   ) : member.initials;
   // With a hub, the chip's side padding matches the rim's width (6 px, or 2 px when small), so the ring stays even around wide initials.
   const pad = boundary ? (size === 'sm' ? 'px-0.5' : 'px-1.5') : 'px-2';
-  const cls = cx('inline-flex items-center justify-center rounded-full border-2 font-semibold', pad, dim, active ? 'text-white' : 'bg-white', dashed && !active && 'border-dashed');
+  const cls = cx('inline-flex items-center justify-center rounded-full border-2 font-semibold', pad, dim, active ? 'text-on-fill' : 'bg-card', dashed && !active && 'border-dashed');
   return onClick ? (
     <button type="button" className={cls} style={style} onClick={onClick} aria-pressed={!!active} aria-label={member.name} aria-description={share} title={share ? `${member.name} · ${share}` : member.name}>
       {initials}
@@ -298,12 +298,31 @@ export function MemberChip({ member, active, dashed, onClick, size = 'md', share
 }
 
 export function Badge({ tone = 'slate', children }: { tone?: 'slate' | 'green' | 'amber' | 'red' | 'teal'; children: ReactNode }) {
-  const tones = { slate: 'bg-slate-100 text-slate-700', green: 'bg-emerald-100 text-emerald-800', amber: 'bg-amber-100 text-amber-900', red: 'bg-red-100 text-red-800', teal: 'bg-teal-100 text-teal-900' };
+  const tones = { slate: 'bg-subtle text-label', green: 'bg-success-tint text-success-strong', amber: 'bg-warn-tint text-warn-deep', red: 'bg-danger-tint text-danger-strong', teal: 'bg-accent-tint text-accent-deep' };
   return <span className={cx('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', tones[tone])}>{children}</span>;
 }
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cx('rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200', className)}>{children}</section>;
+// A card's colours come only from `tone` and `highlight`, never from className: two background (or ring)
+// classes on one element resolve by stylesheet order, which differs between the dev server and the build.
+const cardTones = {
+  plain: 'bg-card ring-line',
+  inset: 'bg-inset ring-line',
+  warn: 'bg-warn-soft ring-warn-line',
+  danger: 'bg-danger-soft ring-danger-line',
+  done: 'bg-accent-soft ring-accent-line',
+} as const;
+export type CardTone = keyof typeof cardTones;
+
+export function Card({ children, className, tone = 'plain', highlight }: {
+  children: ReactNode;
+  className?: string;
+  tone?: CardTone;
+  /** A 2 px ring in place of the tone's hairline: `warn` (needs checking) or `focus` (selected). */
+  highlight?: 'warn' | 'focus';
+}) {
+  const [bg, ring] = cardTones[tone].split(' ');
+  const edge = highlight ? cx('ring-2', highlight === 'warn' ? 'ring-warn' : 'ring-focus') : cx('ring-1', ring);
+  return <section className={cx('rounded-2xl p-4 shadow-sm', bg, edge, className)}>{children}</section>;
 }
 
 export const PALETTE = ['#0f766e', '#b45309', '#7c3aed', '#be123c', '#1d4ed8', '#15803d', '#a16207', '#475569'];

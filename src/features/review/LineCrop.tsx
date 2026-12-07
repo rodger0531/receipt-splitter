@@ -28,5 +28,5 @@ export function LineCrop({ photoId, bbox }: { photoId: string; bbox: BBox }) {
     };
   }, [photo, bbox]);
   if (!photo) return null;
-  return <canvas ref={canvas} className="w-full rounded-lg ring-1 ring-slate-200" role="img" aria-label="receipt line" />;
+  return <canvas ref={canvas} className="w-full rounded-lg ring-1 ring-line" role="img" aria-label="receipt line" />;
 }

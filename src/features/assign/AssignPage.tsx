@@ -77,7 +77,7 @@ export function AssignPage({ id }: { id: string }) {
       }
     >
       {toCheck.length > 0 && (
-        <button className="flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-left text-sm text-amber-900 ring-1 ring-amber-200" onClick={() => navigate({ name: 'receipt', id, receiptId: toCheck[0]! })}>
+        <button className="flex items-center gap-2 rounded-xl bg-warn-soft p-3 text-left text-sm text-warn-deep ring-1 ring-warn-line" onClick={() => navigate({ name: 'receipt', id, receiptId: toCheck[0]! })}>
           <Icon name="warning" size={16} />
           <span className="flex-1">{t('assign.toCheck', { n: toCheck.length })}</span>
           <Icon name="next" size={14} />
@@ -99,10 +99,10 @@ export function AssignPage({ id }: { id: string }) {
         const todo = cs.filter((c) => c.origin !== 'manual' && c.net !== null && c.net !== 0).length;
         return (
           <section key={r.id} className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold text-slate-500">
+            <h2 className="text-sm font-semibold text-muted">
               <button
                 type="button"
-                className="flex min-h-11 w-full items-center gap-2 rounded-xl px-1 text-left focus-visible:outline-2 focus-visible:outline-teal-600"
+                className="flex min-h-11 w-full items-center gap-2 rounded-xl px-1 text-left focus-visible:outline-2 focus-visible:outline-focus"
                 aria-expanded={isOpen}
                 aria-controls={`receipt-${r.id}`}
                 onClick={() =>
@@ -148,11 +148,11 @@ export function AssignPage({ id }: { id: string }) {
         <>
           {/* Room for the bar, whatever its height (many members, large text), so the last line can scroll above it. */}
           <div style={{ height: barHeight }} aria-hidden />
-          <div ref={barRef} className="fixed inset-x-0 bottom-0 z-10 mx-auto flex max-w-lg flex-col gap-2 border-t border-slate-200 bg-white/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
+          <div ref={barRef} className="fixed inset-x-0 bottom-0 z-10 mx-auto flex max-w-lg flex-col gap-2 border-t border-line bg-card/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
             {/* One line each, scrolling sideways with many members, so the bar stays short. */}
             <div className="-mx-3 flex items-center gap-x-3 overflow-x-auto whitespace-nowrap px-3 text-sm tabular-nums" aria-live="polite">
               {/* First, so it is never scrolled out of sight. */}
-              {openTotal !== 0 && <span className="font-medium text-amber-800">{t('assign.unassigned')} {formatMoney(openTotal)}</span>}
+              {openTotal !== 0 && <span className="font-medium text-warn-strong">{t('assign.unassigned')} {formatMoney(openTotal)}</span>}
               {session.members.map((m) => (
                 <span key={m.personId} className="inline-flex items-center gap-1">
                   <MemberChip member={m} size="sm" active /> {formatMoney(Math.round(toNumber(owed.get(m.personId) ?? { n: 0n, d: 1n }) / 100) * 100)}
@@ -162,7 +162,7 @@ export function AssignPage({ id }: { id: string }) {
             <div className="flex items-center gap-2">
               {open.length > 0 ? (
                 <>
-                  <span className="shrink-0 text-sm text-slate-600">{t('assign.restTo')}</span>
+                  <span className="shrink-0 text-sm text-secondary">{t('assign.restTo')}</span>
                   <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto py-0.5">
                     {session.members.map((m) => (
                       <MemberChip key={m.personId} member={m} onClick={() => restTo(m.personId, m.name)} />
@@ -182,7 +182,7 @@ export function AssignPage({ id }: { id: string }) {
       )}
 
       {selecting && selected.size > 0 && (
-        <div className="sticky bottom-0 flex flex-col gap-2 rounded-2xl bg-white p-3 shadow-lg ring-1 ring-slate-200">
+        <div className="sticky bottom-0 flex flex-col gap-2 rounded-2xl bg-card p-3 shadow-lg ring-1 ring-line">
           <div className="text-sm">
             {t('assign.selected', { n: selected.size })} · {t('assign.applyTo')}
           </div>
@@ -232,13 +232,13 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
   // Row height never changes on tap: state is shown by chip fill, the left border (unassigned) and the custom button label.
   const unassigned = c.origin === 'unassigned' && !voided;
   return (
-    <Card className={`flex flex-col gap-2 border-l-4 p-3 ${unassigned ? 'border-l-amber-400' : 'border-l-transparent'} ${selected ? 'ring-2 ring-teal-600' : ''}`}>
+    <Card highlight={selected ? 'focus' : undefined} className={`flex flex-col gap-2 border-l-4 p-3 ${unassigned ? 'border-l-warn' : 'border-l-transparent'}`}>
       <div className="flex items-center gap-2">
         {selecting && <input type="checkbox" className="h-6 w-6" checked={selected} onChange={onSelect} aria-label={c.label} />}
         {/* relative: the screen-reader-only label must not escape the clipped name and widen the page. */}
         <div className="relative min-w-0 flex-1 truncate">
           {c.label || '—'}
-          {custom && <span className="ml-2 text-xs text-teal-800">{custom}</span>}
+          {custom && <span className="ml-2 text-xs text-accent-strong">{custom}</span>}
           {voided && (
             <span className="ml-2">
               <Badge>{t('assign.voided')}</Badge>
@@ -254,10 +254,10 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
             <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} share={shareOf(m.personId)} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
           ))}
           {/* A toggle: pressed while everyone is on the line, and tapping it then clears the line. */}
-          <button type="button" onClick={onAll} aria-pressed={allIn} aria-label={t('assign.everyone')} title={t('assign.everyone')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${allIn ? 'border-slate-700 bg-slate-700 text-white' : 'border-slate-300 bg-white text-slate-600'}`}>
+          <button type="button" onClick={onAll} aria-pressed={allIn} aria-label={t('assign.everyone')} title={t('assign.everyone')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${allIn ? 'border-pressed bg-pressed text-on-fill' : 'border-line-strong bg-card text-secondary'}`}>
             {t('assign.everyoneShort')}
           </button>
-          <button type="button" onClick={onCustom} disabled={c.net === null} aria-label={t('assign.custom')} title={t('assign.custom')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${custom ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-300 bg-white text-slate-600'} disabled:opacity-40`}>
+          <button type="button" onClick={onCustom} disabled={c.net === null} aria-label={t('assign.custom')} title={t('assign.custom')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${custom ? 'border-accent bg-accent text-on-fill' : 'border-line-strong bg-card text-secondary'} disabled:opacity-40`}>
             <Icon name="more" size={22} />
           </button>
         </div>
@@ -312,7 +312,7 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
           </Button>
         ))}
       </div>
-      <p className="mb-2 text-xs text-slate-500">{mode === 'shares' ? t('assign.sharesHelp') : mode === 'percent' ? t('assign.percentHelp') : t('assign.fixedHelp')}</p>
+      <p className="mb-2 text-xs text-muted">{mode === 'shares' ? t('assign.sharesHelp') : mode === 'percent' ? t('assign.percentHelp') : t('assign.fixedHelp')}</p>
       <div className="flex flex-col gap-2">
         {session.members.map((m) => (
           <div key={m.personId} className="grid grid-cols-[auto_1fr_5.5rem] items-center gap-3">
@@ -323,27 +323,27 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
               <input
                 aria-label={m.name}
                 inputMode="decimal"
-                className="min-h-11 rounded-xl border border-slate-300 px-3 text-right"
+                className="min-h-11 rounded-xl border border-line-strong px-3 text-right"
                 value={weights[m.personId] ?? ''}
                 onChange={(e) => setWeights({ ...weights, [m.personId]: e.target.value.normalize('NFKC').replace(mode === 'percent' ? /[^\d.]/g : /\D/g, '') })}
                 placeholder={mode === 'percent' ? '%' : '0'}
               />
             )}
-            <span className={`text-right text-sm tabular-nums ${shareOf(m.personId) ? 'text-slate-700' : 'text-slate-300'}`} aria-label={t('assign.shareOf', { name: m.name })}>
+            <span className={`text-right text-sm tabular-nums ${shareOf(m.personId) ? 'text-label' : 'text-dim'}`} aria-label={t('assign.shareOf', { name: m.name })}>
               {preview ? formatMoney(shareOf(m.personId), { cents: shareOf(m.personId) % 100 !== 0 }) : '—'}
             </span>
           </div>
         ))}
       </div>
       {mode === 'percent' && percentLeft !== 0 && (
-        <p className="mt-2 text-sm tabular-nums text-amber-800" role="status">{t('assign.percentLeft', { n: Number(percentLeft.toFixed(1)) })}</p>
+        <p className="mt-2 text-sm tabular-nums text-warn-strong" role="status">{t('assign.percentLeft', { n: Number(percentLeft.toFixed(1)) })}</p>
       )}
       {mode === 'fixed' && c.net !== null && (
-        <p className={`mt-2 text-sm tabular-nums ${fixedLeft < 0 ? 'text-red-700' : 'text-slate-600'}`} role="status">
+        <p className={`mt-2 text-sm tabular-nums ${fixedLeft < 0 ? 'text-danger' : 'text-secondary'}`} role="status">
           {fixedLeft < 0 ? t('assign.fixedOver', { amount: formatMoney(-fixedLeft) }) : restIds.length ? t('assign.fixedRest', { amount: formatMoney(fixedLeft), n: restIds.length }) : t('assign.fixedRestNone', { amount: formatMoney(fixedLeft) })}
         </p>
       )}
-      {errors.length > 0 && !(mode === 'fixed' && fixedLeft < 0) && <p className="mt-2 text-sm text-red-700">{t('assign.invalid', { message: errors.join('; ') })}</p>}
+      {errors.length > 0 && !(mode === 'fixed' && fixedLeft < 0) && <p className="mt-2 text-sm text-danger">{t('assign.invalid', { message: errors.join('; ') })}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button variant="primary" disabled={!allocation || errors.length > 0} onClick={() => allocation && onSave(allocation)}>

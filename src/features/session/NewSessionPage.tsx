@@ -55,7 +55,7 @@ export function NewSessionPage() {
         </Field>
         <Field label={t('common.date')}>{(id) => <input id={id} type="date" className={dateInputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
         <fieldset>
-          <legend className="mb-1 text-sm font-medium text-slate-700">{t('session.members')}</legend>
+          <legend className="mb-1 text-sm font-medium text-label">{t('session.members')}</legend>
           {people?.length === 0 && (
             <Button className="w-full" onClick={() => navigate({ name: 'people' })}>
               {t('people.add')}
