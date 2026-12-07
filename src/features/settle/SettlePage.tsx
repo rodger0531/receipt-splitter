@@ -14,6 +14,7 @@ import { Page } from '../../app/Shell.tsx';
 import { Button, Card, Icon, MemberChip, toast, useHeight } from '../../components/ui.tsx';
 import { download, memberById, receiptTitle } from '../common.tsx';
 import { isTransferPaid, setTransferPaid } from '../../core/progress.ts';
+import { ReturnOfBanner } from '../session/Returns.tsx';
 
 type Problem = { chargeableId: string; message: string };
 type ReceiptOf = (chargeableId: string) => Receipt | undefined;
@@ -64,6 +65,7 @@ export function SettlePage({ id }: { id: string }) {
 
   return (
     <Page title={t('settle.title')} back={{ name: 'session', id }}>
+      <ReturnOfBanner session={session} t={t} />
       {!st.ok && (
         <Card tone="warn">
           <h2 className="mb-2 font-semibold">{t('settle.blocked')}</h2>

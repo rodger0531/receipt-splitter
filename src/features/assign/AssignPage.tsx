@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { splitHistory, suggestFor, type Suggestion } from '../../core/learn.ts';
 import { db } from '../../storage/db.ts';
+import { returnedLines } from '../../core/returns.ts';
 import { allocate, allocationMembers, allocationRatios, validateAllocation } from '../../core/allocation.ts';
 import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
@@ -57,6 +58,8 @@ export function AssignPage({ id }: { id: string }) {
   // Every session, for splits from earlier trips (suggested, never applied on their own).
   const sessions = useLiveQuery(() => db.sessions.toArray(), []);
   if (!session) return null;
+  // Lines refunded later (a return of this session): marked, never changed here.
+  const returned = returnedLines(session, sessions ?? []);
   const brush = session.members.find((m) => m.personId === brushPick) ?? session.members[0];
   const order = session.members.map((m) => m.personId);
   const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => void mutateSession(id, (s) => setAssignment(s, c, a));
@@ -261,6 +264,7 @@ export function AssignPage({ id }: { id: string }) {
                   session={session}
                   t={t}
                   suggestion={suggestions.get(c.id)?.sg}
+                  returned={returned.get(c.id)}
                   onAccept={() => acceptSuggestions([c.id])}
                   selecting={selecting}
                   selected={selected.has(c.id)}
@@ -345,12 +349,14 @@ export function AssignPage({ id }: { id: string }) {
   );
 }
 
-function ChargeRow({ c, session, t, suggestion, onAccept, selecting, selected, onSelect, onToggle, onAll, onCustom }: {
+function ChargeRow({ c, session, t, suggestion, returned, onAccept, selecting, selected, onSelect, onToggle, onAll, onCustom }: {
   c: Chargeable;
   session: Session;
   t: T;
   /** How this item was split last time: its people get dashed chips, and the line under the name offers it. */
   suggestion?: Suggestion;
+  /** Refunded later by a return (amount). */
+  returned?: Money;
   onAccept: () => void;
   selecting: boolean;
   selected: boolean;
@@ -394,7 +400,10 @@ function ChargeRow({ c, session, t, suggestion, onAccept, selecting, selected, o
       <div className="flex items-start gap-2">
         {selecting && <input type="checkbox" className="h-6 w-6" checked={selected} onChange={onSelect} aria-label={c.label} />}
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[15px] font-medium">{c.label || '—'}</div>
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-[15px] font-medium">{c.label || '—'}</span>
+            {returned !== undefined && <Badge tone="green">{t('return.returned', { amount: formatMoney(returned) })}</Badge>}
+          </div>
           {suggestion && !selecting ? <SuggestionText suggestion={suggestion} session={session} t={t} onAccept={onAccept} /> : <SplitText c={c} session={session} t={t} />}
         </div>
         <span className="text-[15px] font-medium tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>

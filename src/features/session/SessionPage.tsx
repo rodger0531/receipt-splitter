@@ -16,12 +16,15 @@ import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
 import { memberInUse, nextLabel, receiptTitle, sessionTotal, StatusBadge, Steps } from '../common.tsx';
 import { PayerChips } from './PayerChips.tsx';
+import { ReturnOfBanner, ReturnSheet, ReturnsCard } from './Returns.tsx';
+import { returnableLines } from '../../core/returns.ts';
 
 export function SessionPage({ id }: { id: string }) {
   const t = useT();
   const session = useSession(id);
   const [details, setDetails] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [returning, setReturning] = useState(false);
   // Photos picked earlier but not scanned (the scan was left or the app closed): offer to finish.
   const unscanned = useLiveQuery(() => unscannedPhotos(db, id).then((p) => p.length), [id]);
   if (session === undefined) return null;
@@ -62,6 +65,7 @@ export function SessionPage({ id }: { id: string }) {
         <span className="text-sm text-link">{t('common.edit')}</span>
       </button>
 
+      <ReturnOfBanner session={session} t={t} />
       {session.receipts.length > 0 && <Steps progress={progress} t={t} />}
 
       <div className="flex items-baseline justify-between px-1 pt-1">
@@ -121,6 +125,8 @@ export function SessionPage({ id }: { id: string }) {
         );
       })}
 
+      <ReturnsCard session={session} t={t} />
+
       {!!unscanned && (
         <Card tone="warn" className="flex items-center justify-between gap-2">
           <span className="text-sm text-warn-deep">{t('session.unscanned', { n: unscanned })}</span>
@@ -173,6 +179,7 @@ export function SessionPage({ id }: { id: string }) {
       </div>
 
       {details && <DetailsSheet session={session} onClose={() => setDetails(false)} />}
+      {returning && <ReturnSheet session={session} t={t} onClose={() => setReturning(false)} />}
       <Sheet open={menu} onClose={() => setMenu(false)} title={session.name}>
         <div className="flex flex-col gap-2">
           <Button
@@ -184,6 +191,17 @@ export function SessionPage({ id }: { id: string }) {
           >
             {t('common.duplicate')}
           </Button>
+          {!session.returnOf && returnableLines(session).length > 0 && (
+            <Button
+              onClick={() => {
+                setMenu(false);
+                setReturning(true);
+              }}
+            >
+              <Icon name="undo" size={16} />
+              {t('return.start')}
+            </Button>
+          )}
           <Button
             variant="danger"
             onClick={async () => {
