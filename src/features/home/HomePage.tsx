@@ -54,6 +54,7 @@ export function HomePage() {
           <Button variant="ghost" onClick={() => navigate({ name: 'people' })}>
             {t('home.people')}
           </Button>
+          <IconButton icon="chart" label={t('insights.title')} onClick={() => navigate({ name: 'insights' })} />
           <IconButton icon="settings" label={t('home.settings')} onClick={() => navigate({ name: 'settings' })} />
         </>
       }

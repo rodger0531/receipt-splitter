@@ -18,6 +18,7 @@ const pages = {
   receipt: () => import('../features/review/ReceiptPage.tsx').then((m) => ({ default: m.ReceiptPage })),
   assign: () => import('../features/assign/AssignPage.tsx').then((m) => ({ default: m.AssignPage })),
   settle: () => import('../features/settle/SettlePage.tsx').then((m) => ({ default: m.SettlePage })),
+  insights: () => import('../features/insights/InsightsPage.tsx').then((m) => ({ default: m.InsightsPage })),
 };
 const PeoplePage = lazy(pages.people);
 const SettingsPage = lazy(pages.settings);
@@ -27,6 +28,7 @@ const CapturePage = lazy(pages.capture);
 const ReceiptPage = lazy(pages.receipt);
 const AssignPage = lazy(pages.assign);
 const SettlePage = lazy(pages.settle);
+const InsightsPage = lazy(pages.insights);
 
 export function App() {
   const route = useRoute();
@@ -55,6 +57,9 @@ export function App() {
       break;
     case 'settings':
       page = <SettingsPage />;
+      break;
+    case 'insights':
+      page = <InsightsPage />;
       break;
     case 'newSession':
       page = <NewSessionPage />;

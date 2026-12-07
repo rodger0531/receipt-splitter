@@ -39,6 +39,9 @@
   --color-accent-soft: var(--color-teal-50);
   --color-accent-tint: var(--color-teal-100);
   --color-accent-line: var(--color-teal-200);
+  /* Chart marks: one hue, checked for contrast on the card in both modes (dataviz validator); dimmed = other periods. */
+  --color-chart: var(--color-teal-600);
+  --color-chart-dim: var(--color-teal-200);
   --color-focus: var(--color-teal-600);
   --color-link: var(--color-teal-800); /* teal text: links, ghost buttons */
 
@@ -113,6 +116,7 @@
   --color-accent-soft: var(--color-teal-950);
   --color-accent-tint: var(--color-teal-900);
   --color-accent-line: var(--color-teal-800);
+  --color-chart-dim: var(--color-teal-900);
   --color-focus: var(--color-teal-400);
   --color-link: var(--color-teal-300);
 

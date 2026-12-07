@@ -5,6 +5,7 @@ export type Route =
   | { name: 'home' }
   | { name: 'people' }
   | { name: 'settings' }
+  | { name: 'insights' }
   | { name: 'newSession' }
   | { name: 'session'; id: string }
   | { name: 'capture'; id: string }
@@ -17,6 +18,7 @@ export function parseRoute(hash: string): Route {
   const [a, b, c, d] = parts;
   if (a === 'people') return { name: 'people' };
   if (a === 'settings') return { name: 'settings' };
+  if (a === 'insights') return { name: 'insights' };
   if (a === 'new') return { name: 'newSession' };
   if (a === 's' && b) {
     if (c === 'capture') return { name: 'capture', id: b };
@@ -36,6 +38,8 @@ export function routePath(r: Route): string {
       return '#/people';
     case 'settings':
       return '#/settings';
+    case 'insights':
+      return '#/insights';
     case 'newSession':
       return '#/new';
     case 'session':
