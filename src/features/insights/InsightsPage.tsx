@@ -10,6 +10,7 @@ import { db } from '../../storage/db.ts';
 import { usePeople } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
 import { Page } from '../../app/Shell.tsx';
+import { homeTrail } from '../common.tsx';
 import { Badge, Card, IconButton, MemberChip, Sheet } from '../../components/ui.tsx';
 
 const shortDate = (d: string) => d.slice(5).replace('-', '/');
@@ -42,7 +43,7 @@ export function InsightsPage() {
   const changes = priceChanges(prices);
 
   return (
-    <Page title={t('insights.title')} back={{ name: 'home' }}>
+    <Page title={t('insights.title')} trail={homeTrail(t)}>
       <div className="flex items-center justify-between gap-2">
         <IconButton icon="back" label={t('insights.prevMonth')} onClick={() => step(-1)} />
         <h2 className="text-lg font-semibold tabular-nums" aria-live="polite">{monthLabel(month, t)}</h2>

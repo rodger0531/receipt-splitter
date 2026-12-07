@@ -139,24 +139,3 @@ export function ReturnsCard({ session, t }: { session: Session; t: T }) {
     </Card>
   );
 }
-
-/** On a return: where it came from. */
-export function ReturnOfBanner({ session, t }: { session: Session; t: T }) {
-  const from = session.returnOf;
-  const exists = useLiveQuery(async () => (from ? !!(await db.sessions.get(from.sessionId)) : false), [from?.sessionId]);
-  if (!from) return null;
-  const text = (
-    <>
-      <Icon name="undo" size={14} />
-      <span className="flex-1">{t('return.of', { name: from.name })}</span>
-    </>
-  );
-  return exists ? (
-    <button className="flex min-h-11 items-center gap-2 rounded-control bg-accent-soft px-3 text-left text-sm font-medium text-accent-deep ring-1 ring-accent-line" onClick={() => navigate({ name: 'session', id: from.sessionId })}>
-      {text}
-      <Icon name="next" size={14} />
-    </button>
-  ) : (
-    <div className="flex min-h-11 items-center gap-2 rounded-control bg-subtle px-3 text-sm text-secondary">{text}</div>
-  );
-}

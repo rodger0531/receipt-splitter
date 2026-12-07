@@ -14,14 +14,15 @@ import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
-import { memberInUse, MissingSession, nextLabel, receiptTitle, sessionTotal, StatusBadge, Steps } from '../common.tsx';
+import { memberInUse, MissingSession, nextLabel, useSessionTrail, receiptTitle, sessionTotal, StatusBadge, Steps } from '../common.tsx';
 import { PayerChips } from './PayerChips.tsx';
-import { ReturnOfBanner, ReturnSheet, ReturnsCard } from './Returns.tsx';
+import { ReturnSheet, ReturnsCard } from './Returns.tsx';
 import { returnableLines } from '../../core/returns.ts';
 
 export function SessionPage({ id }: { id: string }) {
   const t = useT();
   const session = useSession(id);
+  const trail = useSessionTrail(session, t, false);
   const [details, setDetails] = useState(false);
   const [menu, setMenu] = useState(false);
   const [returning, setReturning] = useState(false);
@@ -61,7 +62,7 @@ export function SessionPage({ id }: { id: string }) {
   return (
     <Page
       title={session.name || t('session.new')}
-      back={{ name: 'home' }}
+      trail={trail}
       actions={
         <IconButton icon="more" label={t('common.more')} onClick={() => setMenu(true)} />
       }
@@ -76,7 +77,6 @@ export function SessionPage({ id }: { id: string }) {
         <span className="text-sm text-link">{t('common.edit')}</span>
       </button>
 
-      <ReturnOfBanner session={session} t={t} />
       {session.receipts.length > 0 && <Steps progress={progress} t={t} />}
 
       <div className="flex items-baseline justify-between px-1 pt-1">

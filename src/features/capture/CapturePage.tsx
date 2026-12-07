@@ -19,7 +19,7 @@ import { acceptReceipts, addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, Icon, IconButton, toast } from '../../components/ui.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
-import { receiptTitle, StatusBadge, MissingSession } from '../common.tsx';
+import { receiptTitle, StatusBadge, MissingSession, useSessionTrail } from '../common.tsx';
 
 type Progress = { photo: number; photos: number; stage: ScanStage | 'loading' };
 const STAGES = ['prepare', 'layout', 'read', 'verify'] as const;
@@ -36,6 +36,7 @@ const pendingPhotos = (id: string): Promise<DraftPhoto[]> => unscannedPhotos(db,
 export function CapturePage({ id }: { id: string }) {
   const t = useT();
   const session = useSession(id);
+  const trail = useSessionTrail(session, t);
   // Photo order as arranged here; saved, so resuming later (session page) keeps it.
   const [order, setLocalOrder] = useState<string[] | null>(null);
   const setOrder = (ids: string[]) => {
@@ -204,7 +205,7 @@ export function CapturePage({ id }: { id: string }) {
   if (!session) return null;
   const busy = !!progress;
   return (
-    <Page title={t('capture.title')} back={{ name: 'session', id }}>
+    <Page title={t('capture.title')} trail={trail}>
       <details open={helpSeen === false} className="rounded-card bg-card p-4 text-sm text-secondary ring-1 ring-line">
         <summary className="cursor-pointer font-medium text-ink-soft">{t('capture.howTo')}</summary>
         <p className="mt-2">{t('capture.help')}</p>

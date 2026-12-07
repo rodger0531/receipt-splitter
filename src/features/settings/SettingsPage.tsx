@@ -8,7 +8,7 @@ import { useLang, useT, type Lang } from '../../app/i18n.ts';
 import { useTheme, type ThemePref } from '../../app/theme.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, CommitInput, confirmDialog, Field, IconButton, Select, toast } from '../../components/ui.tsx';
-import { download } from '../common.tsx';
+import { download, homeTrail } from '../common.tsx';
 import { cachePaddleAssets, paddleStatus } from '../../ocr-browser/warmup.ts';
 
 const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
@@ -67,7 +67,7 @@ export function SettingsPage() {
   };
 
   return (
-    <Page title={t('settings.title')} back={{ name: 'home' }}>
+    <Page title={t('settings.title')} trail={homeTrail(t)}>
       <Card className="flex flex-col gap-3">
         <Field label={t('settings.language')}>
           {(id) => <Select<Lang> id={id} value={lang} onChange={setLang} options={[{ value: 'zh-TW', label: '繁體中文' }, { value: 'en', label: 'English' }]} />}

@@ -5,7 +5,9 @@ import type { Allocation, Member, Payment, Receipt, Session } from '../core/type
 import { allocationMembers } from '../core/allocation.ts';
 import { Badge, Button, Icon } from '../components/ui.tsx';
 import { navigate } from '../app/router.ts';
-import { Page } from '../app/Shell.tsx';
+import { Page, type Crumb } from '../app/Shell.tsx';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../storage/db.ts';
 import type { SessionProgress, Step } from '../core/progress.ts';
 import type { T } from '../app/i18n.ts';
 
@@ -122,11 +124,27 @@ export function Steps({ progress, t, compact }: { progress: SessionProgress; t: 
 /** A session that is not on this device (deleted, or a broken link): say so, with the way home. */
 export function MissingSession({ t }: { t: T }) {
   return (
-    <Page title="—" back={{ name: 'home' }}>
+    <Page title="—" trail={homeTrail(t)}>
       <p className="px-1 text-sm text-secondary">{t('session.missing')}</p>
       <Button variant="primary" onClick={() => navigate({ name: 'home' })}>
         {t('session.missingHome')}
       </Button>
     </Page>
   );
+}
+
+/** Pages right under Home (settings, people, insights, a new session). */
+export const homeTrail = (t: T): Crumb[] => [{ label: t('nav.home'), to: { name: 'home' } }];
+
+/**
+ * Where a session's pages are: Home, then (for a return) the trip it came from, then the session itself unless the
+ * page is the session's own. A trip deleted since is still named, not linked.
+ */
+export function useSessionTrail(session: Session | null | undefined, t: T, withSession = true): Crumb[] {
+  const from = session?.returnOf;
+  const original = useLiveQuery(async () => (from ? ((await db.sessions.get(from.sessionId)) ?? null) : null), [from?.sessionId]);
+  const trail = homeTrail(t);
+  if (from) trail.push({ label: original?.name || from.name || t('session.new'), to: original ? { name: 'session', id: original.id } : undefined });
+  if (session && withSession) trail.push({ label: session.name || t('session.new'), to: { name: 'session', id: session.id } });
+  return trail;
 }

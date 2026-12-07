@@ -12,9 +12,8 @@ import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, Icon, MemberChip, toast, useHeight } from '../../components/ui.tsx';
-import { download, memberById, receiptTitle, MissingSession } from '../common.tsx';
+import { download, memberById, receiptTitle, MissingSession, useSessionTrail } from '../common.tsx';
 import { isTransferPaid, setTransferPaid } from '../../core/progress.ts';
-import { ReturnOfBanner } from '../session/Returns.tsx';
 
 type Problem = { chargeableId: string; message: string };
 type ReceiptOf = (chargeableId: string) => Receipt | undefined;
@@ -34,6 +33,7 @@ function groupProblems(problems: Problem[], receiptOf: ReceiptOf) {
 export function SettlePage({ id }: { id: string }) {
   const t = useT();
   const session = useSession(id);
+  const trail = useSessionTrail(session, t);
   // Detailed or transfers-only summary; the last choice is kept for next time.
   const detail = useLiveQuery(() => getSetting<'full' | 'transfers'>(db, 'summaryDetail', 'full'), []) ?? 'full';
   const [barRef, barHeight] = useHeight<HTMLDivElement>(112);
@@ -65,8 +65,7 @@ export function SettlePage({ id }: { id: string }) {
   };
 
   return (
-    <Page title={t('settle.title')} back={{ name: 'session', id }}>
-      <ReturnOfBanner session={session} t={t} />
+    <Page title={t('settle.title')} trail={trail}>
       {!st.ok && (
         <Card tone="warn">
           <h2 className="mb-2 font-semibold">{t('settle.blocked')}</h2>

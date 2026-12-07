@@ -6,6 +6,7 @@ import { usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
+import { homeTrail } from '../common.tsx';
 import { Button, Card, dateInputClass, Field, inputClass, MemberChip, Select } from '../../components/ui.tsx';
 
 export function NewSessionPage() {
@@ -49,7 +50,7 @@ export function NewSessionPage() {
   };
 
   return (
-    <Page title={t('session.new')} back={{ name: 'home' }}>
+    <Page title={t('session.new')} trail={homeTrail(t)}>
       <Card className="flex flex-col gap-3">
         {!!presets?.length && (
           <Field label={t('session.preset')}>

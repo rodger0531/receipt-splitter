@@ -393,9 +393,12 @@ test('across trips: suggested splits, price changes, a return, and monthly spend
   await page.getByRole('button', { name: '退貨…' }).click();
   await page.getByRole('dialog').getByText('洗衣精').click();
   await page.getByRole('dialog').getByRole('button', { name: '建立退貨 · NT$400' }).click();
-  await expect(page.getByText('退貨自 Trip 2')).toBeVisible();
+  // The return sits under its trip: 首頁 › … › 退貨 · Trip 2 ›, the trip folded into "…".
+  const where = page.getByRole('navigation', { name: '目前位置' });
+  await expect(where).toContainText('退貨 · Trip 2');
   await expect(page.getByRole('listitem').filter({ hasText: 'R → J' })).toContainText('NT$200');
-  await page.getByText('退貨自 Trip 2').click();
+  await where.getByRole('button', { name: /收起的 1 層/ }).click();
+  await where.getByRole('link', { name: 'Trip 2', exact: true }).click();
   await page.getByRole('button', { name: '分配品項' }).click();
   await expect(row('洗衣精')).toContainText('已退 NT$400');
 
@@ -407,4 +410,21 @@ test('across trips: suggested splits, price changes, a return, and monthly spend
   await expect(page.getByText('鮮奶')).toBeVisible();
   await expect(page.getByText('漲 NT$10')).toBeVisible();
   noExternal();
+});
+
+test('breadcrumbs: where each page is, every level a link; Home alone has no ›', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  const where = page.getByRole('navigation', { name: '目前位置' });
+  // The session page: Home only, with no separator after it.
+  await expect(where.getByRole('link')).toHaveText(['首頁']);
+  await expect(where.locator('li[aria-hidden="true"]')).toHaveCount(0);
+  await page.goto(`${page.url()}/assign`); // an empty session offers only scanning
+  // Assign: 首頁 › E2E trip ›, then the title.
+  await expect(where.getByRole('link')).toHaveText(['首頁', 'E2E trip']);
+  await expect(where.locator('li[aria-hidden="true"]')).toHaveCount(2);
+  await expect(page.getByRole('heading', { level: 1, name: '分配' })).toBeVisible();
+  await where.getByRole('link', { name: 'E2E trip' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'E2E trip' })).toBeVisible();
+  await where.getByRole('link', { name: '首頁' }).click();
+  await expect(page.getByRole('button', { name: '新增分帳（自選成員）' })).toBeVisible();
 });

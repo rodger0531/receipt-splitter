@@ -6,6 +6,7 @@ import { removePerson, savePerson, savePreset } from '../../storage/repo.ts';
 import { usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { Page } from '../../app/Shell.tsx';
+import { homeTrail } from '../common.tsx';
 import { Badge, Button, Card, confirmDialog, Field, Icon, inputClass, MemberChip, PALETTE, Select, Sheet, toast } from '../../components/ui.tsx';
 
 export function PeoplePage() {
@@ -25,7 +26,7 @@ export function PeoplePage() {
   };
 
   return (
-    <Page title={t('people.title')} back={{ name: 'home' }}>
+    <Page title={t('people.title')} trail={homeTrail(t)}>
       <Card>
         {active.length === 0 && (
           <div className="flex flex-col gap-3">

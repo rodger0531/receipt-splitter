@@ -9,6 +9,7 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
 ## Features
 
 - **People and presets.** A saved directory of people: unique initials, colours, and H (household) as an ordinary party. Presets are saved member lists with an optional default member and payer.
+- **Breadcrumbs.** Every page but Home shows where it is above its title (首頁 › Costco 12/6 ›), each level a link; a return sits under its trip. Long names are shortened, more than two levels fold into "…", and once the title scrolls away the bar keeps the back button and the title.
 - **Sessions.** Each session shows its four steps (scan, check, assign, settle) and a main button that names the next one. A session holds 1..n receipts, each with its own payer, and gives one combined settlement. Members can be added or removed per session. An optional default member covers two-person splits where only one side is marked.
 - **Scan:**
   - Use the camera or the gallery; several photos per session.

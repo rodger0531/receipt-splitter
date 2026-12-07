@@ -15,7 +15,7 @@ import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Badge, Button, Card, confirmDialog, Icon, MemberChip, MoneyInput, type ChipShare, Sheet, toast, useHeight } from '../../components/ui.tsx';
-import { receiptTitle, MissingSession } from '../common.tsx';
+import { receiptTitle, MissingSession, useSessionTrail } from '../common.tsx';
 import { readPref, writePref } from '../../app/localPrefs.ts';
 
 type AssignMode = 'line' | 'person';
@@ -40,6 +40,7 @@ function setAssignment(s: Session, c: Chargeable, next: Allocation | null | ((cu
 export function AssignPage({ id }: { id: string }) {
   const t = useT();
   const session = useSession(id);
+  const trail = useSessionTrail(session, t);
   const [filter, setFilter] = useState<Filter>('all');
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -141,7 +142,7 @@ export function AssignPage({ id }: { id: string }) {
   return (
     <Page
       title={t('assign.title')}
-      back={{ name: 'session', id }}
+      trail={trail}
       actions={
         mode === 'line' && (
           <Button variant={selecting ? 'primary' : 'ghost'} onClick={() => (setSelecting(!selecting), setSelected(new Set()))}>

@@ -13,13 +13,14 @@ import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Badge, Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, MoneyInput, Select } from '../../components/ui.tsx';
-import { receiptTitle, StatusBadge, MissingSession } from '../common.tsx';
+import { receiptTitle, StatusBadge, MissingSession, useSessionTrail } from '../common.tsx';
 import { LineCrop } from './LineCrop.tsx';
 import { PaymentEditor } from './PaymentEditor.tsx';
 
 export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }) {
   const t = useT();
   const session = useSession(id);
+  const trail = useSessionTrail(session, t);
   const [flaggedFirst, setFlaggedFirst] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
   // Earlier prices of this receipt's items only (by key), not the whole history.
@@ -30,7 +31,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
   if (!session) return null;
   const index = session.receipts.findIndex((r) => r.id === receiptId);
   const receipt = session.receipts[index];
-  if (!receipt) return <Page title="—" back={{ name: 'session', id }}>{null}</Page>;
+  if (!receipt) return <Page title="—" trail={trail}>{null}</Page>;
   const st = receiptStatus(receipt);
   const edit = (recipe: (r: Receipt) => void) =>
     mutateSession(id, (s) => {
@@ -80,7 +81,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
   const focus = focusLine && (action!.kind === 'check' || focusLine.review.alternatives.length > 0) ? focusLine : undefined;
 
   return (
-    <Page title={receiptTitle(receipt, index, t)} back={{ name: 'session', id }}>
+    <Page title={receiptTitle(receipt, index, t)} trail={trail}>
       {/* A flagged reading is settled right here, one line at a time: its slice of the photo and the readings side by side. */}
       {focus && (action?.kind === 'check' || action?.kind === 'unknown') && (
         <FocusCheck
