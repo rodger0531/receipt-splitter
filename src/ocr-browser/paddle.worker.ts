@@ -4,7 +4,7 @@
 // ONNX Runtime runs several threads when the page is cross-origin isolated (see sw.ts).
 import * as ort from 'onnxruntime-web/wasm';
 import { PaddleOcrService, parseRecognitionDictionary } from 'paddleocr';
-import { PADDLE_DETECTION, type PaddleBox, type PaddleManifest } from '../ocr/paddle.ts';
+import { paddleDetection, readBoxesAtOwnWidth, type PaddleBox, type PaddleManifest } from '../ocr/paddle.ts';
 import { cachedAsset, ocrAsset, withPaddleLock } from './warmup.ts';
 
 export type PaddleRequest = { id: number; type: 'init'; download: boolean } | { id: number; type: 'recognize'; width: number; height: number; data: Uint8ClampedArray };
@@ -31,12 +31,14 @@ async function load(download: boolean): Promise<PaddleOcrService> {
   const dict = new TextDecoder().decode(dictBytes);
   ort.env.wasm.wasmBinary = wasm;
   ort.env.wasm.wasmPaths = { mjs: ocrAsset(`${manifest.ort}ort-wasm-simd-threaded.mjs`) };
-  return PaddleOcrService.createInstance({
+  const service = await PaddleOcrService.createInstance({
     ort: ort as never,
     modelPreset: manifest.preset,
     detection: { modelBuffer: det },
     recognition: { modelBuffer: rec, charactersDictionary: parseRecognitionDictionary(dict) },
   });
+  readBoxesAtOwnWidth(service);
+  return service;
 }
 
 scope.onmessage = async ({ data: req }) => {
@@ -44,7 +46,7 @@ scope.onmessage = async ({ data: req }) => {
     service ??= load(req.type === 'init' ? req.download : true);
     const ocr = await service;
     if (req.type === 'init') return scope.postMessage({ id: req.id, ok: true, threads: ort.env.wasm.numThreads });
-    const res = await ocr.recognize({ width: req.width, height: req.height, data: new Uint8Array(req.data.buffer, req.data.byteOffset, req.data.length) }, { detection: PADDLE_DETECTION });
+    const res = await ocr.recognize({ width: req.width, height: req.height, data: new Uint8Array(req.data.buffer, req.data.byteOffset, req.data.length) }, { detection: paddleDetection(req.width, req.height) });
     const boxes = res.map((r) => ({ text: r.text, confidence: r.confidence, x0: r.box.x, y0: r.box.y, x1: r.box.x + r.box.width, y1: r.box.y + r.box.height }));
     scope.postMessage({ id: req.id, ok: true, boxes });
   } catch (e) {

@@ -10,7 +10,7 @@ import * as ort from 'onnxruntime-web';
 import { PaddleOcrService, parseRecognitionDictionary } from 'paddleocr';
 import { createWorker, OEM, PSM, type Worker } from 'tesseract.js';
 import type { Gray, Rgba } from '../src/ocr/image.ts';
-import { PADDLE_DETECTION, paddleLines, type PaddleBox } from '../src/ocr/paddle.ts';
+import { DETECTION_SHORT_SIDE, paddleDetection, paddleLines, readBoxesAtOwnWidth, type PaddleBox } from '../src/ocr/paddle.ts';
 import type { EngineLine, OcrEngine } from '../src/ocr/pipeline.ts';
 import { ensurePaddleModels } from '../scripts/paddle-models.ts';
 
@@ -53,12 +53,15 @@ async function paddleService() {
   const m = await ensurePaddleModels();
   ort.env.wasm.wasmPaths = join(root, 'node_modules/onnxruntime-web/dist/');
   ort.env.wasm.numThreads = Number(process.env.ORT_THREADS ?? 4);
-  return PaddleOcrService.createInstance({
+  const service = await PaddleOcrService.createInstance({
     ort: ort as never,
     modelPreset: 'PP-OCRv6_small',
     detection: { modelBuffer: arrayBuffer(m.det) },
     recognition: { modelBuffer: arrayBuffer(m.rec), charactersDictionary: parseRecognitionDictionary(readFileSync(m.dict, 'utf8')) },
   });
+  // PADDLE_PADDED=1 compares against the library's padding of every box to the widest.
+  if (!process.env.PADDLE_PADDED) readBoxesAtOwnWidth(service);
+  return service;
 }
 
 /** `engine: 'tesseract'` reads everything with Tesseract (two reads around pen marks), as before PaddleOCR. */
@@ -83,10 +86,13 @@ export async function createNodeEngine(opts: { cacheDir?: string | null; engine?
     readsThroughMarks: usePaddle,
     async lines(img, mode) {
       if (usePaddle && mode === 'block') {
-        const boxes = await cached(keyOf(img, `paddle:PP-OCRv6_small:${JSON.stringify(PADDLE_DETECTION)}`), async (): Promise<PaddleBox[]> => {
+        // DET_SHORT=<px> tries another detection resolution (0 = full size, as before).
+        const short = Number(process.env.DET_SHORT ?? DETECTION_SHORT_SIDE);
+        const detection = short ? paddleDetection(img.width, img.height, short) : ({ limitType: 'min', maxSideLength: 960, maxSideLimit: 4000 } as const);
+        const boxes = await cached(keyOf(img, `paddle:PP-OCRv6_small:${JSON.stringify(detection)}:${process.env.PADDLE_PADDED ? 'padded' : 'own'}`), async (): Promise<PaddleBox[]> => {
           paddle ??= await paddleService();
           const t0 = performance.now();
-          const res = await paddle.recognize({ width: img.width, height: img.height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.length) }, { detection: PADDLE_DETECTION });
+          const res = await paddle.recognize({ width: img.width, height: img.height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.length) }, { detection });
           engine.paddleMs += performance.now() - t0;
           return res.map((r) => ({ text: r.text, confidence: r.confidence, x0: r.box.x, y0: r.box.y, x1: r.box.x + r.box.width, y1: r.box.y + r.box.height }));
         });

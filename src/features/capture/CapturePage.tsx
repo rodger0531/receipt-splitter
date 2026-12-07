@@ -47,7 +47,16 @@ export function CapturePage({ id }: { id: string }) {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [results, setResults] = useState<Receipt[] | null>(null);
   const [uncovered, setUncovered] = useState(0);
-  const run = useRef<{ ctrl: AbortController; engine: BrowserEngine | null } | null>(null);
+  const run = useRef<{ ctrl: AbortController } | null>(null);
+  // One OCR engine for the whole visit: loaded as the page opens (models and workers take seconds on a phone), and
+  // kept for the next scan (adding a photo rescans). Dropped after a failure or cancel, closed on leaving.
+  const engineRef = useRef<Promise<BrowserEngine> | null>(null);
+  const getEngine = () => (engineRef.current ??= createBrowserEngine());
+  const dropEngine = () => {
+    const e = engineRef.current;
+    engineRef.current = null;
+    void e?.then((x) => x.terminate()).catch(() => undefined);
+  };
   // OCR reads of this visit: adding a photo re-scans the pending ones but only reads the new one.
   const memo = useRef<OcrMemo>(new Map());
   // E-invoice QR codes per photo, looked for once per visit (most receipts have none: the invoice went to a carrier).
@@ -63,24 +72,27 @@ export function CapturePage({ id }: { id: string }) {
   const left = useRef(false);
   useEffect(() => {
     left.current = false;
+    // Warm up while the user picks photos; a failed warm-up is retried by the scan.
+    void getEngine()
+      .then((e) => e.warm())
+      .catch(() => dropEngine());
     return () => {
       left.current = true;
       run.current?.ctrl.abort();
-      void run.current?.engine?.terminate();
+      dropEngine();
     };
   }, []);
 
   const scan = async (list: DraftPhoto[]) => {
     if (!list.length || run.current) return;
     const ctrl = new AbortController();
-    run.current = { ctrl, engine: null };
+    run.current = { ctrl };
     setResults(null);
     try {
-      const engine = await createBrowserEngine(() => setProgress({ photo: 0, photos: list.length, stage: 'loading' }));
-      run.current.engine = engine;
+      setProgress({ photo: 0, photos: list.length, stage: 'loading' });
+      const engine = await getEngine();
       // Decoded one at a time as the scan reaches them: a full-size photo is ~27 MB of pixels.
       const res = await scanPhotos(memoEngine(engine, memo.current), list.map((p) => () => blobToRgba(p.blob)), { signal: ctrl.signal, onProgress: (p) => setProgress(p) });
-      await engine.terminate();
       if (ctrl.signal.aborted) return; // left the page or cancelled: never save or redirect
       const names = await skuNameMap(db);
       const read = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
@@ -101,7 +113,7 @@ export function CapturePage({ id }: { id: string }) {
       }
       setResults(receipts);
     } catch (e) {
-      await run.current?.engine?.terminate();
+      dropEngine(); // a failed or cancelled engine is not reused: the next scan starts a fresh one
       if (left.current) return;
       if (ctrl.signal.aborted) toast(t('capture.cancelled'));
       else toast(t('capture.failed', { message: e instanceof Error ? e.message : String(e) }));
@@ -145,7 +157,7 @@ export function CapturePage({ id }: { id: string }) {
   };
   const cancel = () => {
     run.current?.ctrl.abort();
-    void run.current?.engine?.terminate();
+    dropEngine(); // stops the reading under way at once (workers terminated)
   };
   // A second tap while saving does nothing (acceptReceipts is also idempotent).
   const [saving, setSaving] = useState(false);

@@ -1,6 +1,8 @@
 // Accuracy benchmark against hand-transcribed ground truth.
-//   bun bench/run.ts [--engine paddle|tesseract] [--ink sat|max|none] [--no-localize] [--no-flatten] [--no-marks] [--no-cache] [--verbose] [photo names...]
+//   bun bench/run.ts [--engine paddle|tesseract] [--ink sat|max|none] [--no-localize] [--no-flatten] [--no-marks] [--no-cache] [--verbose] [photo[=truth photo]...]
 // Photos live in bench/samples (gitignored); ground truth in bench/truth.ts.
+// Env: DET_SHORT=<px> text detection short side (0 = full size, the old setting); PADDLE_PADDED=1 pads every text box
+// to the widest (the library default) instead of reading each at its own width.
 // OCR results are cached in bench/.cache (keyed by photo bytes + options) so parser
 // changes can be re-scored in seconds.
 
@@ -88,9 +90,11 @@ const engine = await createNodeEngine({ cacheDir: noCache ? null : join(root, 'b
 const rows: string[][] = [];
 const all: Score[] = [];
 let totalMs = 0;
-for (const name of photos) {
-  const want = truth[name];
-  if (!want) throw new Error(`no truth for ${name}`);
+for (const arg of photos) {
+  // "close.jpg=costco-1.jpg": another photo (a crop, a retake) scored against an existing receipt's truth.
+  const [name, truthKey = name] = arg.split('=') as [string, string?];
+  const want = truth[truthKey];
+  if (!want) throw new Error(`no truth for ${truthKey}`);
   const t0 = performance.now();
   const res = await scanPhotos(engine, [await loadPhoto(join(root, 'bench/samples', name))], { ink, localize, flatten, marks });
   totalMs += performance.now() - t0;

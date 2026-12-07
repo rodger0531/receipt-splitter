@@ -16,8 +16,30 @@ export type PaddleManifest = {
   bytes: number;
 };
 
-/** Detection runs on the image scaled so its short side is 960 px (receipt print stays ~20 px tall). */
-export const PADDLE_DETECTION = { limitType: 'min', maxSideLength: 960, maxSideLimit: 4000 } as const;
+/** Short side text detection runs at: receipt print stays ~12–17 px tall, plenty for finding text. */
+export const DETECTION_SHORT_SIDE = 1200;
+
+/**
+ * Detection settings for an image: scaled so its short side is `short` px. Detection is most of PaddleOCR's time and
+ * grows with pixels; finding where text is needs far less resolution than reading it, and reading always uses
+ * full-resolution crops. (`limitType: 'min'` only ever scales up: the prepared 2400 px image was searched at full size.)
+ */
+export function paddleDetection(width: number, height: number, short = DETECTION_SHORT_SIDE) {
+  const s = Math.min(width, height), l = Math.max(width, height);
+  return s > short ? ({ limitType: 'resize_long', maxSideLength: Math.round((l * short) / s), maxSideLimit: 4000 } as const) : ({ limitType: 'min', maxSideLength: Math.min(960, short), maxSideLimit: 4000 } as const);
+}
+
+/**
+ * Read each text box at its own width. The library pads every box to the width of the widest box in the image, so a
+ * three-character price costs as much as a full product line; one box at a time, padding buys nothing. Reaches into
+ * the library's recognition service; if a later version changes it, this does nothing and reading stays correct.
+ */
+export function readBoxesAtOwnWidth(service: unknown): boolean {
+  const rec = (service as { recognitionService?: { calculateBatchMaxWhRatio?: unknown } }).recognitionService;
+  if (!rec || typeof rec.calculateBatchMaxWhRatio !== 'function') return false;
+  rec.calculateBatchMaxWhRatio = () => 0;
+  return true;
+}
 
 export type PaddleBox = { text: string; confidence: number; x0: number; y0: number; x1: number; y1: number };
 
