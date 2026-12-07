@@ -9,7 +9,7 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
 ## Features
 
 - **People and presets.** A saved directory of people: unique initials, colours, and H (household) as an ordinary party. Presets are saved member lists with an optional default member and payer.
-- **Sessions.** A session holds 1..n receipts, each with its own payer, and gives one combined settlement. Members can be added or removed per session. An optional default member covers two-person splits where only one side is marked.
+- **Sessions.** Each session shows its four steps (scan, check, assign, settle) and a main button that names the next one. A session holds 1..n receipts, each with its own payer, and gives one combined settlement. Members can be added or removed per session. An optional default member covers two-person splits where only one side is marked.
 - **Scan:**
   - Use the camera or the gallery; several photos per session.
   - A single photo may hold several receipts side by side.
@@ -27,13 +27,14 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
   - Coupon and item counts are checked against the printed counts.
   - A receipt cannot be marked reviewed while there is a mismatch or an unknown amount.
 - **Assign:**
-  - Tap members to split a line (sole, or equal between the tapped members), or tap *Everyone*.
+  - Tap members to split a line (sole, or equal between the tapped members), or tap *Everyone*. Each line says who pays what (an equal split's amount each, a custom split's amount per person).
+  - Or assign by person: pick someone, then tap all of their lines.
   - Custom splits: shares (1 : 2), percent, or fixed amounts plus an equal split of the rest.
   - Bulk-assign several lines at once.
   - Filter by unassigned lines or by person.
 - **Settle:**
   - Exact fractions are kept throughout, and rounding to whole NT$ happens once across the session.
-  - Shows each person's owed, paid and balance, and the transfers.
+  - Shows the transfers first, each with a tick to mark it paid, then each person's owed, paid and balance.
   - Output: copy, Web Share, CSV (spreadsheet-safe) and JSON.
 - **History and backup.**
   - Sessions autosave, and can be duplicated or deleted.
