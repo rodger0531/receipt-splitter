@@ -2,7 +2,8 @@
 import { nowIso } from '../core/factory.ts';
 import type { Session } from '../core/types.ts';
 import type { AppDB } from './db.ts';
-import { syncPrices } from './repo.ts';
+import { priceRecords } from '../core/prices.ts';
+import { forgetPrices, syncPrices } from './repo.ts';
 import { BACKUP_FORMAT, backupSchema, type Backup } from './schemas.ts';
 
 export async function exportBackup(db: AppDB): Promise<Backup> {
@@ -52,8 +53,15 @@ export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | '
     await db.presets.bulkPut(backup.presets);
     await db.sessions.bulkPut(backup.sessions as never);
     await db.skuNames.bulkPut(backup.skuNames);
-    // Prices from the backup (they may hold trips deleted since), then those of the restored sessions.
-    await db.prices.bulkPut(backup.prices ?? []);
-    for (const s of backup.sessions as Session[]) await syncPrices(db, s);
+    if (backup.prices) {
+      // The backup's own price history, as it was: it may hold trips deleted since, and leave out what was cleared.
+      // A reviewed receipt with no prices in it was cleared, and stays out when its session is saved again.
+      await db.prices.bulkPut(backup.prices);
+      const recorded = new Set(backup.prices.map((p) => p.receiptId));
+      await forgetPrices(db, (backup.sessions as Session[]).flatMap(priceRecords).map((p) => p.receiptId).filter((id) => !recorded.has(id)));
+    } else {
+      // An older backup, from before price history: build it from its sessions.
+      for (const s of backup.sessions as Session[]) await syncPrices(db, s);
+    }
   });
 }

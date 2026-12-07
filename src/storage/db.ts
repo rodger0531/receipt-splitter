@@ -34,6 +34,16 @@ export class AppDB extends Dexie {
         const sessions = (await tx.table('sessions').toArray()) as Session[];
         await tx.table('prices').bulkPut(sessions.flatMap(priceRecords));
       });
+    // A session's returns, found by index.
+    this.version(3).stores({ sessions: 'id, updatedAt, returnOf.sessionId' });
+    // Items without a product number are keyed by shop and name: the history is rebuilt from the sessions.
+    this.version(4)
+      .stores({})
+      .upgrade(async (tx) => {
+        const sessions = (await tx.table('sessions').toArray()) as Session[];
+        await tx.table('prices').clear();
+        await tx.table('prices').bulkPut(sessions.flatMap(priceRecords));
+      });
   }
 }
 

@@ -1,4 +1,5 @@
 // Price history: what each item cost on each trip, kept by item (product number, or name without one).
+import { sessionDay } from './factory.ts';
 import { itemKey, unitPriceOf } from './items.ts';
 import { chargeables, receiptStatus } from './session.ts';
 import type { Money, Session } from './types.ts';
@@ -27,11 +28,11 @@ export function priceRecords(s: Session): PriceRecord[] {
   const out: PriceRecord[] = [];
   for (const r of s.receipts) {
     if (!r.reviewed || !receiptStatus(r).canMarkReviewed) continue;
-    const date = r.date ?? s.date ?? s.createdAt.slice(0, 10);
+    const date = r.date ?? sessionDay(s);
     const net = new Map(chargeables(r, null).map((c) => [c.id, c.net]));
     for (const l of r.lines) {
       if (l.kind !== 'item' || l.amount === null || l.amount <= 0) continue;
-      const key = itemKey(l);
+      const key = itemKey(l, r.merchant);
       const unitPrice = unitPriceOf(l);
       if (!key || unitPrice === null) continue;
       out.push({

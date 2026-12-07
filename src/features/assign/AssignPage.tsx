@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { splitHistory, suggestFor, type Suggestion } from '../../core/learn.ts';
 import { db } from '../../storage/db.ts';
 import { returnedLines } from '../../core/returns.ts';
+import { useReturnsOf } from '../session/Returns.tsx';
 import { allocate, allocationMembers, allocationRatios, validateAllocation } from '../../core/allocation.ts';
 import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
@@ -55,11 +56,14 @@ export function AssignPage({ id }: { id: string }) {
     setSelected(new Set());
   };
   const [brushPick, setBrush] = useState<string | null>(null);
-  // Every session, for splits from earlier trips (suggested, never applied on their own).
-  const sessions = useLiveQuery(() => db.sessions.toArray(), []);
+  // The other sessions, for splits from earlier trips (suggested, never applied on their own). Queried around this
+  // session's key, so taps here (saves to this session) do not read the whole history again.
+  const others = useLiveQuery(() => db.sessions.where('id').notEqual(id).toArray(), [id]);
+  const history = useMemo(() => (others && session ? splitHistory(others, session) : new Map()), [others, session?.id, session?.date, session?.createdAt]); // eslint-disable-line react-hooks/exhaustive-deps -- only the day matters
+  const returns = useReturnsOf(id);
   if (!session) return null;
   // Lines refunded later (a return of this session): marked, never changed here.
-  const returned = returnedLines(session, sessions ?? []);
+  const returned = returnedLines(session, returns ?? []);
   const brush = session.members.find((m) => m.personId === brushPick) ?? session.members[0];
   const order = session.members.map((m) => m.personId);
   const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => void mutateSession(id, (s) => setAssignment(s, c, a));
@@ -72,11 +76,11 @@ export function AssignPage({ id }: { id: string }) {
 
   const all = session.receipts.map((r, i) => ({ r, i, cs: chargeables(r, session.defaultMemberId) }));
   // How each still-open item was split last time (when everyone in that split is here), and accepting them.
-  const history = sessions ? splitHistory(sessions, id) : new Map();
   const suggestionOf = (c: Chargeable): Suggestion | null => {
     if (c.origin === 'manual' || c.net === 0) return null;
-    const line = session.receipts.find((r) => r.id === c.receiptId)?.lines.find((l) => l.id === c.id);
-    return line?.kind === 'item' ? suggestFor(history, line, order) : null;
+    const r = session.receipts.find((x) => x.id === c.receiptId);
+    const line = r?.lines.find((l) => l.id === c.id);
+    return r && line?.kind === 'item' ? suggestFor(history, line, r.merchant, order) : null;
   };
   const suggestions = new Map(all.flatMap(({ cs }) => cs.flatMap((c) => {
     const sg = suggestionOf(c);

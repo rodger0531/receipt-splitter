@@ -22,7 +22,10 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
   const session = useSession(id);
   const [flaggedFirst, setFlaggedFirst] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
-  const prices = useLiveQuery(() => db.prices.toArray(), []);
+  // Earlier prices of this receipt's items only (by key), not the whole history.
+  const shown = session?.receipts.find((r) => r.id === receiptId);
+  const keys = [...new Set(shown?.lines.flatMap((l) => (l.kind === 'item' ? [itemKey(l, shown.merchant)] : [])).filter((k): k is string => !!k) ?? [])].sort();
+  const prices = useLiveQuery(() => db.prices.where('key').anyOf(keys).toArray(), [keys.join('\n')]);
   if (!session) return null;
   const index = session.receipts.findIndex((r) => r.id === receiptId);
   const receipt = session.receipts[index];
@@ -42,7 +45,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
   // An item's price against the last trip it was bought on (a day before this receipt).
   const day = receipt.date ?? session.date;
   const priceChange = (l: ReceiptLine): PriceChangeInfo | undefined => {
-    const key = l.kind === 'item' ? itemKey(l) : null;
+    const key = l.kind === 'item' ? itemKey(l, receipt.merchant) : null;
     const now = unitPriceOf(l);
     const previous = key && day && now !== null && prices ? previousPrice(prices, key, day) : null;
     return previous && now !== null && now !== previous.unitPrice ? { previous, change: now - previous.unitPrice } : undefined;

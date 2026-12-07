@@ -58,20 +58,40 @@ export async function savePreset(db: AppDB, p: Preset): Promise<Preset> {
 export async function saveSession(db: AppDB, s: Session): Promise<Session> {
   const session = { ...s, updatedAt: nowIso() };
   sessionSchema.parse(session);
-  await db.transaction('rw', db.sessions, db.prices, async () => {
+  await db.transaction('rw', db.sessions, db.prices, db.settings, async () => {
     await db.sessions.put(session);
     await syncPrices(db, session);
   });
   return session;
 }
 
+/** Receipts whose prices were cleared from the history: never recorded again, even when their session is saved. */
+const PRICES_CLEARED = 'pricesCleared';
+
 /**
  * Keep the price history in step with a saved session: its reviewed receipts' items, and nothing from receipts
- * reopened or removed. Deleting a session keeps its prices (history outlives trips).
+ * reopened or removed (or cleared). Deleting a session keeps its prices (history outlives trips). Callers in a
+ * transaction must include sessions, prices and settings.
  */
 export async function syncPrices(db: AppDB, s: Session): Promise<void> {
+  const cleared = new Set(await getSetting<string[]>(db, PRICES_CLEARED, []));
   await db.prices.where('sessionId').equals(s.id).delete();
-  await db.prices.bulkPut(priceRecords(s));
+  await db.prices.bulkPut(priceRecords(s).filter((p) => !cleared.has(p.receiptId)));
+}
+
+/** Clear the price history for good: the receipts recorded so far stay out of it, whatever is saved later. */
+export async function clearPriceHistory(db: AppDB): Promise<void> {
+  await db.transaction('rw', db.sessions, db.prices, db.settings, async () => {
+    await forgetPrices(db, (await db.sessions.toArray()).flatMap((s) => s.receipts.map((r) => r.id)));
+    await db.prices.clear();
+  });
+}
+
+/** Add receipts to those kept out of the price history. */
+export async function forgetPrices(db: AppDB, receiptIds: string[]): Promise<void> {
+  if (!receiptIds.length) return;
+  const cleared = await getSetting<string[]>(db, PRICES_CLEARED, []);
+  await setSetting(db, PRICES_CLEARED, [...new Set([...cleared, ...receiptIds])]);
 }
 
 export const listSessions = (db: AppDB) => db.sessions.orderBy('updatedAt').reverse().toArray();
@@ -86,11 +106,13 @@ export async function duplicateSession(db: AppDB, id: string): Promise<Session> 
   copy.name = `${s.name.slice(0, 80 - ' (copy)'.length)} (copy)`; // stay within the 80-character limit
   copy.createdAt = copy.updatedAt = now;
   delete copy.paidTransfers; // a copy is a new trip: nothing paid yet
+  delete copy.returnOf; // and not a return: a copied return would count its refunds twice
   for (const r of copy.receipts) {
     r.id = newId();
     r.photos = [];
     const map = new Map(r.lines.map((l) => [l.id, newId()]));
     for (const l of r.lines) {
+      delete l.returnOf;
       l.id = map.get(l.id)!;
       l.appliesTo = l.appliesTo ? (map.get(l.appliesTo) ?? null) : null;
     }

@@ -2,6 +2,7 @@
 // photo with no Costco receipt (another shop), the receipt itself.
 import { newLine, newReceipt } from '../core/factory.ts';
 import { MINOR_PER_UNIT } from '../core/money.ts';
+import { receiptStatus } from '../core/session.ts';
 import type { Receipt, ReceiptLine } from '../core/types.ts';
 import type { EInvoice } from './einvoice.ts';
 import type { ScanResult } from './pipeline.ts';
@@ -41,29 +42,49 @@ export function invoiceToReceipt(inv: EInvoice, photoId: string, labels: Invoice
   });
 }
 
-/** Add the invoice's total and date to a scanned receipt: a missing total or date is filled in, a different one is flagged. */
+/**
+ * Add the invoice's total and date to a scanned receipt. The code is the invoice itself, so its total wins: a missing
+ * total is filled in, and a different reading is replaced (with a warning naming both). Lines that added up to the
+ * misread total then no longer match, so the receipt asks to be checked instead of going straight to Assign.
+ */
 export function attachInvoice(r: Receipt, inv: EInvoice): void {
   const total = minor(inv.total);
-  if (r.printedTotal === null) r.printedTotal = total;
   r.date ??= inv.date;
-  if (r.printedTotal === total) r.totalEvidence = [...r.totalEvidence.filter((e) => e.source !== 'einvoice'), { source: 'einvoice', value: total }];
-  else r.warnings = [...r.warnings, `The e-invoice QR code gives a total of NT$${inv.total}, but the receipt reads NT$${r.printedTotal / MINOR_PER_UNIT}. Check the total.`];
+  if (r.printedTotal !== null && r.printedTotal !== total) {
+    r.warnings = [...r.warnings, `The e-invoice QR code gives a total of NT$${inv.total}; the receipt was read as NT$${r.printedTotal / MINOR_PER_UNIT}. The QR total is used: check the lines.`];
+    r.totalEvidence = []; // those readings agreed with the replaced total
+  }
+  r.printedTotal = total;
+  r.totalEvidence = [...r.totalEvidence.filter((e) => e.source !== 'einvoice'), { source: 'einvoice', value: total }];
+}
+
+/** Printed in a Costco receipt's header (as read by the layout pass). */
+const COSTCO_RE = /costco|好市多|wholesale/i;
+
+/**
+ * Whether what OCR read is a Costco receipt: its header names Costco, or most of its items carry Costco item numbers.
+ * Not "a header was found": a shop's address alone looks like a receipt header to the layout pass.
+ */
+function looksLikeCostco(scan: ScanResult, x: ScanResult['receipts'][number], r: Receipt): boolean {
+  if (scan.segments.some((s) => x.photoIndexes.includes(s.photo) && COSTCO_RE.test(s.region.headerText.join(' ')))) return true;
+  const items = r.lines.filter((l) => l.kind === 'item');
+  return items.length > 0 && items.filter((l) => l.sku).length / items.length >= 0.5;
 }
 
 /**
  * Put the invoices found in each photo to use. `receipts` are the scan's receipts, in the same order as
- * `scan.receipts`. A photo that is part of a Costco receipt (read with its header) gives that receipt its invoice: the
- * one whose total matches, or its only receipt. A photo without one is another shop's invoice: what OCR made of that
- * photo alone is replaced by the receipt the codes describe.
+ * `scan.receipts`. A photo holding a Costco receipt gives it its invoice: the receipt whose total matches, else its
+ * only one. A photo without one is another shop's invoice: what OCR made of that photo alone is replaced by the
+ * receipt the codes describe (its items, and its seller).
  */
 export function applyInvoices(scan: ScanResult, receipts: Receipt[], invoices: { photo: number; invoice: EInvoice }[], photoIds: string[], labels: InvoiceLabels): Receipt[] {
   let out = [...receipts];
   for (const { photo, invoice } of invoices) {
     const onPhoto = scan.receipts.map((x, i) => ({ x, r: receipts[i]! })).filter(({ x }) => x.photoIndexes.includes(photo));
-    const costco = onPhoto.filter(({ x }) => scan.segments.some((s) => x.photoIndexes.includes(s.photo) && (s.region.anchored || s.parsed.hasHeader)));
+    const costco = onPhoto.filter(({ x, r }) => looksLikeCostco(scan, x, r));
     if (costco.length) {
       const total = minor(invoice.total);
-      const target = costco.find(({ r }) => r.printedTotal === total) ?? (costco.length === 1 ? costco[0] : undefined);
+      const target = costco.find(({ r }) => r.printedTotal === total || receiptStatus(r).computedTotal === total) ?? (costco.length === 1 ? costco[0] : undefined);
       if (target) attachInvoice(target.r, invoice);
       continue;
     }

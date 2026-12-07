@@ -95,6 +95,14 @@ describe('sessions', () => {
     expect(await db.draftPhotos.count()).toBe(0);
     expect(await db.sessions.count()).toBe(1);
   });
+  test('a copy of a return is an ordinary trip, not a second return', async () => {
+    const ret = newSession({ members: [], returnOf: { sessionId: 'orig', name: 'Trip' }, receipts: [newReceipt({ lines: [newLine({ amount: -100, returnOf: { receiptId: 'r', lineId: 'l' } })], printedTotal: -100 })] });
+    await saveSession(db, ret);
+    const copy = await duplicateSession(db, ret.id);
+    expect(copy.returnOf).toBeUndefined();
+    expect(copy.receipts[0]!.lines[0]!.returnOf).toBeUndefined();
+    expect(await db.sessions.where('returnOf.sessionId').equals('orig').count()).toBe(1);
+  });
   test('invalid sessions are rejected', async () => {
     await expect(saveSession(db, { ...newSession(), currency: 'USD' } as never)).rejects.toThrow();
   });

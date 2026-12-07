@@ -358,6 +358,8 @@ async function trip(page: Page, name: string, date: string, lines: [string, stri
 }
 
 test('across trips: suggested splits, price changes, a return, and monthly spending', async ({ page }) => {
+  // The return is dated "today", and Insights opens on the latest month: pin today to the trips' month.
+  await page.clock.setFixedTime(new Date('2026-12-07T10:00:00+08:00'));
   const noExternal = guardNetwork(page);
   await page.goto('./#/people');
   await page.getByRole('button', { name: /新增 R、J、C/ }).click();

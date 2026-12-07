@@ -8,6 +8,9 @@ export function localDate(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** The day a session is about: its date, else the local day it was made (createdAt is UTC). */
+export const sessionDay = (s: Pick<Session, 'date' | 'createdAt'>): string => s.date ?? localDate(new Date(s.createdAt));
+
 export function newLine(p: Partial<ReceiptLine> = {}): ReceiptLine {
   return {
     id: newId(),

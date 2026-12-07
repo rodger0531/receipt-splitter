@@ -54,7 +54,7 @@ function fraction(num: number, den: number): BreakdownItem['split'] {
   return { kind: 'fraction', num: num / d, den: den / d };
 }
 
-export type SummaryLabel = (key: 'total' | 'receipts' | 'transfers' | 'nothing' | 'owes' | 'paid' | 'subtotal' | 'fixed' | 'section', vars?: Record<string, string | number>) => string;
+export type SummaryLabel = (key: 'total' | 'receipts' | 'transfers' | 'nothing' | 'owes' | 'paid' | 'subtotal' | 'fixed' | 'section' | 'refundTotal' | 'refundShare' | 'refundReceived', vars?: Record<string, string | number>) => string;
 
 /** Plain amount for item lines: "1,349" or "99.67". */
 const plain = (minor: number) => formatMoney(minor).replace('NT$', '');
@@ -63,8 +63,12 @@ const plain = (minor: number) => formatMoney(minor).replace('NT$', '');
 /** The text to share. `transfers`: only who pays whom (for a group chat); `full` adds each person's lines. */
 export function settlementText(s: Session, st: Settlement, label: SummaryLabel, detail: 'full' | 'transfers' = 'full'): string {
   const multi = s.receipts.length > 1;
+  // A refund (a return): every amount is money coming back, so it reads as "share of the refund" and "refund received",
+  // without minus signs.
+  const refund = st.total < 0;
+  const amt = (v: number) => (refund ? -v : v);
   const out = [`🧾 ${s.name || ''}${s.date ? `（${s.date}）` : ''}`.trim()];
-  out.push(`${label('total')} ${formatMoney(st.total)}${multi ? ` · ${label('receipts', { n: s.receipts.length })}` : ''}`);
+  out.push(`${label(refund ? 'refundTotal' : 'total')} ${formatMoney(amt(st.total))}${multi ? ` · ${label('receipts', { n: s.receipts.length })}` : ''}`);
   out.push('', `💸 ${label('transfers')}`);
   if (st.transfers.length === 0) out.push(label('nothing'));
   for (const t of st.transfers) out.push(`${nameOf(s, t.from)} → ${nameOf(s, t.to)} ${formatMoney(t.amount)}`);
@@ -76,17 +80,17 @@ export function settlementText(s: Session, st: Settlement, label: SummaryLabel, 
     const owed = st.owed.get(m.personId) ?? 0;
     const paid = st.paid.get(m.personId) ?? 0;
     if (!items.length && !paid) continue;
-    out.push('', `👤 ${nameOf(s, m.personId)}｜${label('owes')} ${formatMoney(owed)}${paid ? `｜${label('paid')} ${formatMoney(paid)}` : ''}`);
+    out.push('', `👤 ${nameOf(s, m.personId)}｜${label(refund ? 'refundShare' : 'owes')} ${formatMoney(amt(owed))}${paid ? `｜${label(refund ? 'refundReceived' : 'paid')} ${formatMoney(amt(paid))}` : ''}`);
     for (const it of items) {
-      const share = Math.round(toNumber(it.share));
-      const base = it.credits ? `${plain(it.gross)}${plain(it.credits)}` : plain(it.net);
+      const share = amt(Math.round(toNumber(it.share)));
+      const base = it.credits ? `${plain(it.gross)}${plain(it.credits)}` : plain(amt(it.net)); // returns have no linked credits
       const split = !it.split ? '' : it.split.kind === 'equal' ? ` ÷${it.split.n}` : it.split.kind === 'fraction' ? ` ×${it.split.num}/${it.split.den}` : ` ${label('fixed')}`;
       const result = it.split || it.credits ? ` = ${plain(share)}` : '';
       const where = multi ? `[${label('section', { section: it.section, n: it.receiptIndex + 1 })}] ` : '';
       out.push(`・${where}${it.label || '—'} ${base}${split}${result}`);
     }
     const exact = st.owedExact.get(m.personId);
-    if (exact && Math.round(toNumber(exact)) !== owed) out.push(label('subtotal', { amount: plain(Math.round(toNumber(exact))) }));
+    if (exact && Math.round(toNumber(exact)) !== owed) out.push(label('subtotal', { amount: plain(amt(Math.round(toNumber(exact)))) }));
   }
   return out.join('\n');
 }

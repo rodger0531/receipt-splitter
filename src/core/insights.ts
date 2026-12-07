@@ -1,11 +1,12 @@
 // Spending over time: what each person's share came to per month, and where it was spent.
+import { sessionDay } from './factory.ts';
 import { MINOR_PER_UNIT } from './money.ts';
 import { toNumber } from './rational.ts';
 import { settleSession } from './settle.ts';
 import type { Money, Receipt, Session } from './types.ts';
 
 /** YYYY-MM of a session: its date, else the day it was made. */
-export const monthOf = (s: Session): string => (s.date ?? s.createdAt.slice(0, 10)).slice(0, 7);
+export const monthOf = (s: Session): string => sessionDay(s).slice(0, 7);
 
 /** Where a receipt was spent: a Costco section, or the merchant for anything else. */
 export type Place = { kind: 'section'; section: 'main' | 'food_court' | 'pharmacy' } | { kind: 'merchant'; name: string };

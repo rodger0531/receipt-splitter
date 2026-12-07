@@ -54,6 +54,35 @@ describe('e-invoice codes', () => {
     expect(parseInvoice('not an invoice')).toBeNull();
   });
 
+  test('the official two-code layout: the left code ends with ":", the right code continues with or without one', () => {
+    const left = `${HEADER}:**********:2:3:1:乾電池:1:105:口罩:1:210:`;
+    for (const right of ['**牛奶:1:735', '**:牛奶:1:735']) {
+      const inv = parseInvoice(left, right)!;
+      expect(inv.items.map((i) => i.name)).toEqual(['乾電池', '口罩', '牛奶']);
+      expect(inv.complete).toBe(true);
+    }
+  });
+
+  test('two invoices in one photo: each right code goes with the left code beside it, whatever the order found', () => {
+    const header = (n: string, totalHex: string) => `${n}1131207` + '1234' + '00000000' + totalHex + '00000000' + '12345675' + 'ABCDEFGHIJKLMNOPQRSTUVWX';
+    const a = new TextEncoder().encode(`${header('AA00000001', '0000012C')}:**********:1:2:1:甲:1:100:`);
+    const aRight = new TextEncoder().encode('**乙:1:200');
+    const b = new TextEncoder().encode(`${header('BB00000002', '00000190')}:**********:1:2:1:丙:1:150:`);
+    const bRight = new TextEncoder().encode('**丁:1:250');
+    // Found in the order A left, B right, B left, A right; A's codes on the top row, B's below.
+    const found = [
+      { bytes: a, x: 100, y: 100, size: 80 },
+      { bytes: bRight, x: 200, y: 400, size: 80 },
+      { bytes: b, x: 100, y: 400, size: 80 },
+      { bytes: aRight, x: 200, y: 100, size: 80 },
+    ];
+    const invoices = decodeCodes(found);
+    expect(invoices.map((i) => [i.number, i.items.map((x) => x.name)])).toEqual([
+      ['AA00000001', ['甲', '乙']],
+      ['BB00000002', ['丙', '丁']],
+    ]);
+  });
+
   test('Base64 item text', () => {
     const b64 = Buffer.from('鮮奶:1:1050', 'utf8').toString('base64');
     expect(invoiceEncoding(`${HEADER}:**********:1:1:2:${b64}`)).toBe('base64');
@@ -74,27 +103,41 @@ describe('e-invoice codes', () => {
 
 describe('invoices after a scan', () => {
   const invoice = parseInvoice(`${HEADER}:**********:1:2:1:鮮奶:1:600`)!;
-  const scan = (anchored: boolean): ScanResult =>
+  const scan = (headerText: string[], anchored = headerText.length > 0): ScanResult =>
     ({
       receipts: [{ photoIndexes: [0] }],
-      segments: [{ photo: 0, region: { anchored }, parsed: { hasHeader: anchored } }],
+      segments: [{ photo: 0, region: { anchored, headerText }, parsed: { hasHeader: anchored } }],
       uncoveredColumns: 0,
     }) as unknown as ScanResult;
+  const costcoLines = (amount: number) => [newLine({ sku: '123456', amount })];
 
-  test('on a Costco receipt: a check on its total (and a missing date); a different total is flagged, never overwritten', () => {
-    const r = newReceipt({ printedTotal: 105000, lines: [newLine({ amount: 105000 })] });
-    const [out] = applyInvoices(scan(true), [r], [{ photo: 0, invoice }], ['p0'], labels);
+  test('on a Costco receipt: one more reading of its total (and a missing date)', () => {
+    const r = newReceipt({ printedTotal: 105000, lines: costcoLines(105000) });
+    const [out] = applyInvoices(scan(['COSTCO WHOLESALE']), [r], [{ photo: 0, invoice }], ['p0'], labels);
     expect(out!.totalEvidence).toEqual([{ source: 'einvoice', value: 105000 }]);
     expect(out!.date).toBe('2024-12-07');
-    const other = newReceipt({ printedTotal: 99900 });
-    const [flagged] = applyInvoices(scan(true), [other], [{ photo: 0, invoice }], ['p0'], labels);
-    expect(flagged!.printedTotal).toBe(99900);
-    expect(flagged!.warnings).toHaveLength(1);
   });
 
-  test('another shop: the codes become the receipt, with a line to check for what they leave out', () => {
-    const junk = newReceipt({ lines: [newLine({ amount: 1 })] });
-    const out = applyInvoices(scan(false), [junk], [{ photo: 0, invoice }], ['p0'], labels);
+  test('a different QR total wins and the receipt must be checked (never added unseen)', () => {
+    // OCR misread a line and the total the same way: the lines match the misread total.
+    const r = newReceipt({ printedTotal: 99900, totalEvidence: [{ source: 'printed_total', value: 99900 }], lines: costcoLines(99900) });
+    const [out] = applyInvoices(scan(['COSTCO WHOLESALE']), [r], [{ photo: 0, invoice }], ['p0'], labels);
+    expect(out!.printedTotal).toBe(105000);
+    expect(out!.totalEvidence).toEqual([{ source: 'einvoice', value: 105000 }]);
+    expect(out!.warnings).toHaveLength(1);
+    expect(receiptStatus(out!).state).toBe('mismatch');
+  });
+
+  test('a Costco receipt whose header was not read keeps its lines (its items carry Costco numbers)', () => {
+    const r = newReceipt({ printedTotal: 105000, lines: costcoLines(105000) });
+    const out = applyInvoices(scan([], false), [r], [{ photo: 0, invoice }], ['p0'], labels);
+    expect(out).toEqual([r]);
+    expect(r.totalEvidence).toEqual([{ source: 'einvoice', value: 105000 }]);
+  });
+
+  test('another shop (even with an address read as a header): the codes become the receipt, with a line to check for what they leave out', () => {
+    const junk = newReceipt({ printedTotal: 105000, lines: [newLine({ description: '民生東路100號', amount: 105000 })] });
+    const out = applyInvoices(scan(['台北市松山區民生東路100號']), [junk], [{ photo: 0, invoice }], ['p0'], labels);
     expect(out).toHaveLength(1);
     const r = out[0]!;
     expect(r).toMatchObject({ merchant: '統編 12345675', section: 'manual', printedTotal: 105000, date: '2024-12-07', photos: [{ photoId: 'p0', region: null }] });

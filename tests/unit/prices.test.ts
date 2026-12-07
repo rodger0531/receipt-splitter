@@ -19,10 +19,11 @@ const trip = (date: string, price: number, opts: { reviewed?: boolean; coupon?: 
 };
 
 describe('items', () => {
-  test('the key is the product number, else the normalised name', () => {
-    expect(itemKey({ sku: ' 123 ', description: 'x' })).toBe('123');
-    expect(itemKey({ sku: null, description: '  Hot  Dog ' })).toBe('n:hot dog');
-    expect(itemKey({ sku: null, description: ' ' })).toBeNull();
+  test('the key is the product number, else the shop and the normalised name', () => {
+    expect(itemKey({ sku: ' 123 ', description: 'x' }, '全聯')).toBe('123');
+    expect(itemKey({ sku: null, description: '  Hot  Dog ' }, 'Costco')).toBe('n:costco:hot dog');
+    expect(itemKey({ sku: null, description: '鮮奶' }, '全聯')).not.toBe(itemKey({ sku: null, description: '鮮奶' }, 'Costco'));
+    expect(itemKey({ sku: null, description: ' ' }, 'Costco')).toBeNull();
   });
   test('unit price: printed, else amount ÷ quantity, else amount', () => {
     expect(unitPriceOf({ unitPrice: 5000, amount: 10000, quantity: 2 })).toBe(5000);
@@ -88,5 +89,31 @@ describe('price table', () => {
     v1.close();
     const db = new AppDB(name);
     expect((await db.prices.toArray()).map((r) => r.unitPrice)).toEqual([36900]);
+  });
+});
+
+describe('clearing the price history', () => {
+  test('cleared prices stay out when their sessions are saved again, and a restore keeps a cleared history cleared', async () => {
+    const { clearPriceHistory } = await import('../../src/storage/repo.ts');
+    const db = new AppDB(`test-${crypto.randomUUID()}`);
+    const s = await saveSession(db, trip('2026-11-02', 36900));
+    await clearPriceHistory(db);
+    expect(await db.prices.count()).toBe(0);
+    // Renaming the trip (or marking a transfer paid) saves it again: its old prices do not come back.
+    await saveSession(db, { ...s, name: 'renamed' });
+    expect(await db.prices.count()).toBe(0);
+    // A trip reviewed after clearing is recorded.
+    await saveSession(db, trip('2026-12-07', 39900));
+    expect(await db.prices.count()).toBe(1);
+
+    // A new-format backup whose history was cleared restores without those prices, and they stay out.
+    const backup = await exportBackup(db);
+    const other = new AppDB(`test-${crypto.randomUUID()}`);
+    const preview = previewBackup(JSON.stringify(backup));
+    if (!preview.ok) throw new Error(preview.errors.join());
+    await restoreBackup(other, preview.backup, 'replace');
+    expect((await other.prices.toArray()).map((r) => r.unitPrice)).toEqual([39900]);
+    await saveSession(other, (await other.sessions.get(s.id))!);
+    expect((await other.prices.toArray()).map((r) => r.unitPrice)).toEqual([39900]);
   });
 });

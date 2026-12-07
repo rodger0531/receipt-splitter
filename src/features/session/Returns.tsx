@@ -1,20 +1,20 @@
 // Returns: pick lines of a session to refund (a small session of its own), and the links between the two.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { localDate } from '../../core/factory.ts';
 import { formatMoney } from '../../core/money.ts';
-import { buildReturnSession, returnableLines, returnedLines } from '../../core/returns.ts';
+import { buildReturnSession, invalidPicks, returnableLines, returnedLines } from '../../core/returns.ts';
 import { receiptTotal } from '../../core/session.ts';
 import type { Money, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { saveSession } from '../../storage/repo.ts';
 import type { T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
-import { Button, Card, Icon, MemberChip, MoneyInput, Sheet } from '../../components/ui.tsx';
+import { Button, Card, Icon, MemberChip, MoneyInput, Sheet, toast } from '../../components/ui.tsx';
 
 /** Returns made from this session (newest first). */
 export const useReturnsOf = (sessionId: string) =>
-  useLiveQuery(async () => (await db.sessions.toArray()).filter((s) => s.returnOf?.sessionId === sessionId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [sessionId]);
+  useLiveQuery(async () => (await db.sessions.where('returnOf.sessionId').equals(sessionId).toArray()).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [sessionId]);
 
 /** Pick the returned lines (each refund editable, for a partial return) and who got the money back. */
 export function ReturnSheet({ session, onClose, t }: { session: Session; onClose: () => void; t: T }) {
@@ -25,14 +25,34 @@ export function ReturnSheet({ session, onClose, t }: { session: Session; onClose
   const firstPayer = session.receipts.map((r) => r.payment).find((p) => p?.kind === 'single');
   const [receiver, setReceiver] = useState(firstPayer?.kind === 'single' ? firstPayer.memberId : (session.members[0]?.personId ?? ''));
   const total = [...picked.values()].reduce<number>((s, v) => s + (v ?? 0), 0);
-  const valid = picked.size > 0 && [...picked.values()].every((v) => v !== null && v > 0) && !!receiver;
+  // What each line can still give back: its net after coupons, less earlier returns.
+  const leftOf = (lineId: string) => (lines.find((l) => l.line.id === lineId)?.net ?? 0) - (already.get(lineId) ?? 0);
+  const tooMuch = (lineId: string) => {
+    const v = picked.get(lineId);
+    return v === null || v === undefined || v <= 0 || v > leftOf(lineId);
+  };
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const valid = picked.size > 0 && [...picked.keys()].every((id) => !tooMuch(id)) && !!receiver && !!returns && !saving;
 
   const create = async () => {
-    const picks = lines.filter((l) => picked.has(l.line.id)).map((l) => ({ receiptId: l.receiptId, lineId: l.line.id, amount: picked.get(l.line.id)! }));
-    const ret = buildReturnSession(session, picks, receiver, { name: t('return.name', { name: session.name || t('session.new') }), date: localDate() });
-    await saveSession(db, ret);
-    onClose();
-    navigate({ name: 'settle', id: ret.id });
+    // One save at a time (a double tap would record the refund twice).
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const picks = lines.filter((l) => picked.has(l.line.id)).map((l) => ({ receiptId: l.receiptId, lineId: l.line.id, amount: picked.get(l.line.id)! }));
+      // Checked again against the returns saved by now: another tab may have refunded the same line meanwhile.
+      const saved = await db.sessions.where('returnOf.sessionId').equals(session.id).toArray();
+      if (invalidPicks(session, saved, picks).length) return toast(t('return.tooMuch'));
+      const ret = buildReturnSession(session, picks, receiver, { name: t('return.name', { name: session.name || t('session.new') }), date: localDate() });
+      await saveSession(db, ret);
+      onClose();
+      navigate({ name: 'settle', id: ret.id });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   return (
@@ -66,7 +86,10 @@ export function ReturnSheet({ session, onClose, t }: { session: Session; onClose
                   </span>
                 </label>
                 {on ? (
-                  <MoneyInput className="w-28 text-right" aria-label={t('return.amount', { name: line.description })} value={picked.get(line.id) ?? null} onCommit={(v) => setPicked((prev) => new Map(prev).set(line.id, v))} />
+                  <span className="flex flex-col items-end">
+                    <MoneyInput className="w-28 text-right" aria-label={t('return.amount', { name: line.description })} aria-invalid={tooMuch(line.id)} value={picked.get(line.id) ?? null} onCommit={(v) => setPicked((prev) => new Map(prev).set(line.id, v))} />
+                    {tooMuch(line.id) && <span className="text-xs text-danger">{t('return.max', { amount: formatMoney(left) })}</span>}
+                  </span>
                 ) : (
                   <span className="tabular-nums text-secondary">{formatMoney(net)}</span>
                 )}

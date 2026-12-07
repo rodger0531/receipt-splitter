@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { localDate, nowIso } from '../../core/factory.ts';
 import { db } from '../../storage/db.ts';
 import { exportBackup, previewBackup, restoreBackup, type BackupPreview } from '../../storage/backup.ts';
-import { getSetting, rememberSkuName, setSetting } from '../../storage/repo.ts';
+import { clearPriceHistory, getSetting, rememberSkuName, setSetting } from '../../storage/repo.ts';
 import { useLang, useT, type Lang } from '../../app/i18n.ts';
 import { useTheme, type ThemePref } from '../../app/theme.ts';
 import { Page } from '../../app/Shell.tsx';
@@ -151,7 +151,7 @@ export function SettingsPage() {
         <h2 className="font-semibold">{t('settings.prices')}</h2>
         <p className="text-sm text-secondary">{t('settings.pricesHelp', { items: priceCounts?.items ?? 0, records: priceCounts?.records ?? 0 })}</p>
         {!!priceCounts?.records && (
-          <Button variant="danger" onClick={async () => (await confirmDialog(t('settings.clearPricesConfirm'), true)) && void db.prices.clear()}>
+          <Button variant="danger" onClick={async () => (await confirmDialog(t('settings.clearPricesConfirm'), true)) && void clearPriceHistory(db)}>
             {t('common.clear')}
           </Button>
         )}

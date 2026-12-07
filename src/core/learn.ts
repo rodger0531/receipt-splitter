@@ -1,4 +1,5 @@
 // Suggested splits: how an item was split on earlier trips. Only ever a suggestion: nothing counts until accepted.
+import { sessionDay } from './factory.ts';
 import { itemKey } from './items.ts';
 import type { Allocation, ReceiptLine, Session } from './types.ts';
 
@@ -21,17 +22,21 @@ function canonical(a: Allocation): string {
   }
 }
 
-const dayOf = (s: Session) => s.date ?? s.createdAt.slice(0, 10);
-
-/** Splits from every other session (returns excluded), newest trip first. */
-export function splitHistory(sessions: readonly Session[], currentId: string): SplitHistory {
+/**
+ * Splits from the trips up to this one (other sessions on or before its day; returns excluded), newest first. A trip
+ * entered late never learns from purchases made after it.
+ */
+export function splitHistory(sessions: readonly Session[], current: Pick<Session, 'id' | 'date' | 'createdAt'>): SplitHistory {
   const history: SplitHistory = new Map();
-  const others = sessions.filter((s) => s.id !== currentId && !s.returnOf).sort((a, b) => dayOf(b).localeCompare(dayOf(a)) || b.updatedAt.localeCompare(a.updatedAt));
+  const day = sessionDay(current);
+  const others = sessions
+    .filter((s) => s.id !== current.id && !s.returnOf && sessionDay(s) <= day)
+    .sort((a, b) => sessionDay(b).localeCompare(sessionDay(a)) || b.updatedAt.localeCompare(a.updatedAt));
   for (const s of others) {
     for (const r of s.receipts) {
       for (const l of r.lines) {
         if (l.kind !== 'item' || !l.assignment) continue;
-        const key = itemKey(l);
+        const key = itemKey(l, r.merchant);
         if (!key) continue;
         const list = history.get(key) ?? [];
         if (list.length < KEEP) history.set(key, [...list, l.assignment.allocation]);
@@ -47,8 +52,8 @@ export type Suggestion = { allocation: Allocation; /** How many of the last few 
  * The most recent split of this item, when it still applies: everyone in it is in this session, and it is not a
  * fixed amount (that was for a different total).
  */
-export function suggestFor(history: SplitHistory, line: Pick<ReceiptLine, 'sku' | 'description'>, memberIds: readonly string[]): Suggestion | null {
-  const key = itemKey(line);
+export function suggestFor(history: SplitHistory, line: Pick<ReceiptLine, 'sku' | 'description'>, merchant: string, memberIds: readonly string[]): Suggestion | null {
+  const key = itemKey(line, merchant);
   const list = key ? history.get(key) : undefined;
   const newest = list?.[0];
   if (!newest || newest.kind === 'fixed') return null;

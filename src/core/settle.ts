@@ -10,6 +10,12 @@ import type { Money, Session } from './types.ts';
  * order of `order` (stable member order).
  */
 export function roundShares(exact: Map<string, Frac>, total: Money, quantum: Money, order: readonly string[]): Map<string, Money> {
+  // A refund rounds as the mirror of the purchase it reverses: a full return gives each person back exactly what the
+  // same split charged them (NT$101 between two is 51 + 50 both ways), not the other way round.
+  if (total < 0) {
+    const flipped = roundShares(new Map([...exact].map(([id, v]) => [id, { n: -v.n, d: v.d }])), -total, quantum, order);
+    return new Map([...flipped].map(([id, v]) => [id, v === 0 ? 0 : -v]));
+  }
   const ids = order.filter((id) => exact.has(id));
   const q = frac(quantum);
   const units = total / quantum;

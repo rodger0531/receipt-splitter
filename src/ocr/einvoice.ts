@@ -49,8 +49,15 @@ export function parseInvoice(left: string, right: string | null = null): EInvoic
   const listed = Number(fields[2]);
   const onInvoice = Number(fields[3]);
   const encoding = fields[4] === '2' ? 'base64' : null;
-  let itemText = fields.slice(5).join(':') + (right ? `:${right.replace(/^\*\*/, '').replace(/^:/, '')}` : '');
-  if (encoding === 'base64') itemText = decodeBase64Utf8(fields.slice(5).join('') + (right ? right.replace(/^\*\*/, '').replace(/:/g, '') : ''));
+  // Each code's item text, without the colons at its ends: the left code may end with one and the right code start
+  // with one (or neither), so joining must not leave an empty field between them.
+  const trim = (t: string) => t.replace(/^:+|:+$/g, '');
+  const pieces = [fields.slice(5).join(':'), right ? right.replace(/^\*\*/, '') : ''].map(trim);
+  // Base64: each code's part is decoded on its own (each carries its own padding).
+  const itemText = pieces
+    .map((t) => (encoding === 'base64' ? trim(decodeBase64Utf8(t.replace(/:/g, ''))) : t))
+    .filter(Boolean)
+    .join(':');
   const parts = itemText.split(':');
   const items: InvoiceItem[] = [];
   for (let i = 0; i + 2 < parts.length; i += 3) {
@@ -81,17 +88,34 @@ function decodeBase64Utf8(b64: string): string {
   }
 }
 
-/** Decode a code's raw bytes: its header as ASCII, then the whole as the invoice's encoding. */
-export function decodeCodes(codes: readonly Uint8Array[]): EInvoice[] {
+/** A code as found in a photo: its raw bytes, and where it sits (centre and width, in pixels), for pairing. */
+export type FoundCode = { bytes: Uint8Array; x?: number; y?: number; size?: number };
+
+/**
+ * Decode codes found in one photo: each header as ASCII, then the whole as the invoice's encoding. A right code is
+ * paired with the left code it sits beside (to its right, on the same row); without positions, a lone pair is paired.
+ */
+export function decodeCodes(found: readonly (FoundCode | Uint8Array)[]): EInvoice[] {
+  const codes = found.map((c) => (c instanceof Uint8Array ? { bytes: c } : c));
   const ascii = (b: Uint8Array) => String.fromCharCode(...b);
-  const lefts = codes.filter((b) => isLeftCode(ascii(b)));
-  const rights = codes.filter((b) => isRightCode(ascii(b)));
-  return lefts.flatMap((b, i) => {
-    const enc = invoiceEncoding(ascii(b));
+  const lefts = codes.filter((c) => isLeftCode(ascii(c.bytes)));
+  const rights = codes.filter((c) => isRightCode(ascii(c.bytes)));
+  const used = new Set<FoundCode>();
+  const partner = (l: FoundCode): FoundCode | null => {
+    if (l.x === undefined || l.y === undefined) return lefts.length === 1 && rights.length === 1 ? rights[0]! : null;
+    const near = rights
+      .filter((r) => !used.has(r) && r.x !== undefined && r.y !== undefined && r.x > l.x! && Math.abs(r.y - l.y!) < (l.size ?? 0))
+      .sort((a, b) => a.x! - b.x!);
+    // A sideways photo stacks the two codes: with one pair in the photo, they still belong together.
+    return near[0] ?? (lefts.length === 1 && rights.length === 1 ? rights[0]! : null);
+  };
+  // Left to right, so each left code takes the nearest free right code beside it.
+  return [...lefts].sort((a, b) => (a.x ?? 0) - (b.x ?? 0)).flatMap((l) => {
+    const enc = invoiceEncoding(ascii(l.bytes));
     const text = (bytes: Uint8Array) => (enc === 'base64' ? ascii(bytes) : new TextDecoder(enc).decode(bytes));
-    // Codes come in pairs; with several invoices in one photo, pair them in the order found.
-    const right = rights[i];
-    const inv = parseInvoice(text(b), right ? text(right) : null);
+    const right = partner(l);
+    if (right) used.add(right);
+    const inv = parseInvoice(text(l.bytes), right ? text(right.bytes) : null);
     return inv ? [inv] : [];
   });
 }

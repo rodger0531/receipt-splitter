@@ -3,7 +3,7 @@
 import { allocate } from './allocation.ts';
 import { newLine, newReceipt, newSession } from './factory.ts';
 import { chargeables } from './session.ts';
-import type { Allocation, Money, ReceiptLine, Session } from './types.ts';
+import type { Allocation, Money, Receipt, ReceiptLine, Session } from './types.ts';
 
 /** One returned line: `amount` is the refund (positive), by default the line's net after its coupons. */
 export type ReturnPick = { receiptId: string; lineId: string; amount: Money };
@@ -41,45 +41,60 @@ function gcd(a: bigint, b: bigint): bigint {
 
 /** A return session: the picked lines as credits split like the original, paid (as a refund) to `receiverId`. */
 export function buildReturnSession(original: Session, picks: readonly ReturnPick[], receiverId: string, opts: { name: string; date: string }): Session {
-  const lines: ReceiptLine[] = [];
-  let merchant = 'Costco';
-  for (const p of picks) {
-    const r = original.receipts.find((x) => x.id === p.receiptId);
-    const c = r && chargeables(r, original.defaultMemberId).find((x) => x.id === p.lineId);
-    const line = r?.lines.find((l) => l.id === p.lineId);
-    if (!r || !c || !line || p.amount <= 0) continue;
-    merchant = r.merchant;
-    const allocation = refundAllocation(c.allocation, c.net ?? p.amount);
-    lines.push(
-      newLine({
-        description: line.description,
-        sku: line.sku,
-        quantity: null,
-        amount: -p.amount,
-        assignment: allocation ? { allocation, origin: 'manual' } : null,
-        returnOf: { receiptId: r.id, lineId: line.id },
+  // One refund receipt per original receipt, with its section and shop, so a food-court refund comes off food-court
+  // spending (Insights) and each shop's refund off that shop.
+  const receipts: Receipt[] = [];
+  for (const r of original.receipts) {
+    const lines: ReceiptLine[] = [];
+    for (const p of picks.filter((x) => x.receiptId === r.id)) {
+      const c = chargeables(r, original.defaultMemberId).find((x) => x.id === p.lineId);
+      const line = r.lines.find((l) => l.id === p.lineId);
+      if (!c || !line || p.amount <= 0) continue;
+      const allocation = refundAllocation(c.allocation, c.net ?? p.amount);
+      lines.push(
+        newLine({
+          description: line.description,
+          sku: line.sku,
+          quantity: null,
+          amount: -p.amount,
+          assignment: allocation ? { allocation, origin: 'manual' } : null,
+          returnOf: { receiptId: r.id, lineId: line.id },
+        }),
+      );
+    }
+    if (!lines.length) continue;
+    const total = lines.reduce((s, l) => s + l.amount!, 0);
+    receipts.push(
+      newReceipt({
+        section: r.section,
+        merchant: r.merchant,
+        date: opts.date,
+        lines,
+        printedTotal: total,
+        totalEvidence: [{ source: 'manual', value: total }],
+        payment: { kind: 'single', memberId: receiverId },
+        reviewed: true,
       }),
     );
   }
-  const total = lines.reduce((s, l) => s + l.amount!, 0);
-  const receipt = newReceipt({
-    section: 'manual',
-    merchant,
-    date: opts.date,
-    lines,
-    printedTotal: total,
-    totalEvidence: [{ source: 'manual', value: total }],
-    payment: { kind: 'single', memberId: receiverId },
-    reviewed: true,
-  });
   return newSession({
     name: opts.name.slice(0, 80),
     date: opts.date,
     members: original.members,
     defaultMemberId: null,
-    receipts: [receipt],
+    receipts,
     returnOf: { sessionId: original.id, name: original.name.slice(0, 80) },
   });
+}
+
+/**
+ * Picks that cannot be refunded: an amount of zero or less, or more than the line still has after earlier returns.
+ * Checked again when saving, against the returns saved by then (another tap or tab may have added one).
+ */
+export function invalidPicks(original: Session, returns: readonly Session[], picks: readonly ReturnPick[]): string[] {
+  const net = new Map(returnableLines(original).map((l) => [l.line.id, l.net]));
+  const done = returnedLines(original, returns);
+  return picks.filter((p) => p.amount <= 0 || !net.has(p.lineId) || p.amount > net.get(p.lineId)! - (done.get(p.lineId) ?? 0)).map((p) => p.lineId);
 }
 
 /** Lines of `original` refunded by its returns (line id → refunded amount, positive). */
