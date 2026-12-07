@@ -27,6 +27,9 @@ export function hasEveryone(a: Allocation | null, order: readonly string[]): boo
   return order.every((id) => set.has(id));
 }
 
+/** True when 全 would throw away a custom split: everyone is on it, but not as a plain equal split. */
+export const clearsCustomSplit = (a: Allocation | null, order: readonly string[]): boolean => hasEveryone(a, order) && (a!.kind === 'shares' || a!.kind === 'fixed');
+
 /** Tap on 全: everyone already on the line → nobody; otherwise an equal split between everyone. */
 export const toggleEveryone = (a: Allocation | null, order: readonly string[]): Allocation | null => (hasEveryone(a, order) ? null : everyone(order));
 

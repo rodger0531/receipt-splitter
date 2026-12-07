@@ -1,11 +1,12 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { newLine, newReceipt } from '../../src/core/factory.ts';
 import { nextReviewAction } from '../../src/core/session.ts';
 import type { Allocation, ReceiptLine } from '../../src/core/types.ts';
-import { customEditorValues, describeAllocation, everyone, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../src/core/allocationEdit.ts';
+import { clearsCustomSplit, customEditorValues, describeAllocation, everyone, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../src/core/allocationEdit.ts';
 import { parseRoute, routePath, type Route } from '../../src/app/router.ts';
 import { translate } from '../../src/app/i18n.ts';
-import { resolveMode } from '../../src/app/theme.ts';
+import { readThemePref, resolveMode } from '../../src/app/theme.ts';
+import { readPref, writePref } from '../../src/app/localPrefs.ts';
 import { en } from '../../src/locales/en.ts';
 import { zhTW } from '../../src/locales/zh-TW.ts';
 
@@ -34,6 +35,12 @@ describe('chip toggling', () => {
     const custom = { kind: 'fixed', fixed: [{ memberId: 'J', amount: 100 }], remainder: { kind: 'equal', memberIds: ['R', 'C'] } } satisfies Allocation;
     expect(hasEveryone(custom, order)).toBe(true);
     expect(toggleEveryone(custom, order)).toBeNull();
+    // …and that loses the custom numbers, so the page asks first; a plain equal split or a partial one does not.
+    expect(clearsCustomSplit(custom, order)).toBe(true);
+    expect(clearsCustomSplit({ kind: 'shares', shares: order.map((memberId) => ({ memberId, weight: 1 })) }, order)).toBe(true);
+    expect(clearsCustomSplit({ kind: 'equal', memberIds: order }, order)).toBe(false);
+    expect(clearsCustomSplit({ kind: 'shares', shares: [{ memberId: 'R', weight: 1 }, { memberId: 'J', weight: 3 }] }, order)).toBe(false);
+    expect(clearsCustomSplit(null, order)).toBe(false);
     expect(hasEveryone(null, order)).toBe(false);
     expect(hasEveryone({ kind: 'equal', memberIds: ['R', 'J'] }, order)).toBe(false);
     expect(toggleEveryone(null, ['R'])).toEqual({ kind: 'sole', memberId: 'R' });
@@ -119,5 +126,27 @@ describe('theme', () => {
     expect(resolveMode('light', true)).toBe('light');
     expect(resolveMode('system', true)).toBe('dark');
     expect(resolveMode('system', false)).toBe('light');
+  });
+});
+
+describe('device preferences', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  test('storage that throws gives the defaults instead of stopping the app', () => {
+    const boom = () => {
+      throw new DOMException('blocked', 'SecurityError');
+    };
+    vi.stubGlobal('localStorage', { getItem: boom, setItem: boom, removeItem: boom });
+    expect(readPref('theme')).toBeNull();
+    expect(readThemePref()).toBe('system');
+    expect(() => writePref('theme', 'dark')).not.toThrow();
+    expect(() => writePref('theme', null)).not.toThrow();
+  });
+  test('saved values are read back', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+    writePref('theme', 'dark');
+    expect(readThemePref()).toBe('dark');
+    writePref('theme', null);
+    expect(readThemePref()).toBe('system');
   });
 });

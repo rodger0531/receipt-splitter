@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { allocate, allocationMembers, allocationRatios, validateAllocation } from '../../core/allocation.ts';
-import { customEditorValues, describeAllocation, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
+import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
 import { chargeables, computeOwed, type Chargeable } from '../../core/session.ts';
 import { toNumber } from '../../core/rational.ts';
@@ -9,10 +9,16 @@ import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, Icon, MemberChip, MoneyInput, type ChipShare, Sheet, toast, useHeight } from '../../components/ui.tsx';
+import { Badge, Button, Card, confirmDialog, Icon, MemberChip, MoneyInput, type ChipShare, Sheet, toast, useHeight } from '../../components/ui.tsx';
 import { receiptTitle } from '../common.tsx';
 
 type Filter = 'all' | 'unassigned' | string; // or a member id
+
+/**
+ * A line nobody has picked yet that still costs something. One rule for the filter, the progress bar, the folded
+ * count and "rest to": a line with an unknown amount is open too (it can be assigned before its price is read).
+ */
+const isUnpicked = (c: Chargeable) => c.origin !== 'manual' && c.net !== 0;
 
 /** Set an assignment from the latest saved state (`next` receives the current manual allocation). */
 function setAssignment(s: Session, c: Chargeable, next: Allocation | null | ((current: Allocation | null) => Allocation | null)) {
@@ -37,18 +43,24 @@ export function AssignPage({ id }: { id: string }) {
   const order = session.members.map((m) => m.personId);
   const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => void mutateSession(id, (s) => setAssignment(s, c, a));
 
+  /** 全: everyone, or nobody when everyone is on already. Clearing a custom split loses its numbers, so that asks first. */
+  const tapAll = async (c: Chargeable) => {
+    if (c.origin === 'manual' && clearsCustomSplit(c.allocation, order) && !(await confirmDialog(t('assign.clearCustom'), true))) return;
+    assign(c, (current) => toggleEveryone(current, order));
+  };
+
   const all = session.receipts.map((r, i) => ({ r, i, cs: chargeables(r, session.defaultMemberId) }));
   const visible = (c: Chargeable) =>
-    filter === 'all' ? true : filter === 'unassigned' ? c.origin !== 'manual' && c.net !== 0 : !!c.allocation && allocationMembers(c.allocation).includes(filter);
+    filter === 'all' ? true : filter === 'unassigned' ? isUnpicked(c) : !!c.allocation && allocationMembers(c.allocation).includes(filter);
 
   // Live totals while assigning (exact shares, shown to the dollar), and what is still open.
   const owed = computeOwed(session).total;
-  const open = all.flatMap(({ cs }) => cs).filter((c) => c.origin !== 'manual' && c.net !== null && c.net !== 0);
+  const open = all.flatMap(({ cs }) => cs).filter(isUnpicked);
   const openTotal = open.reduce((sum, c) => sum + (c.net ?? 0), 0);
   const toCheck = session.receipts.flatMap((r) => r.lines.filter((l) => l.review.flagged && !l.review.confirmed).map(() => r.id));
-  // Progress: lines that cost something (voided ones don't), and how many someone has picked.
+  // Progress: lines that cost something (voided ones don't), and how many someone has picked (the rest are `open`).
   const countable = all.flatMap(({ cs }) => cs).filter((c) => c.net !== 0);
-  const done = countable.filter((c) => c.origin === 'manual').length;
+  const done = countable.length - open.length;
   const progress = t('assign.progress', { done, total: countable.length });
 
   /** Give every line nobody picked yet (including default-member lines) to one person. */
@@ -111,7 +123,7 @@ export function AssignPage({ id }: { id: string }) {
 
       {all.map(({ r, i, cs }) => {
         const isOpen = !collapsed.has(r.id);
-        const todo = cs.filter((c) => c.origin !== 'manual' && c.net !== null && c.net !== 0).length;
+        const todo = cs.filter(isUnpicked).length;
         return (
           <section key={r.id} className="flex flex-col gap-2">
             <h2 className="text-sm font-semibold text-muted">
@@ -150,7 +162,7 @@ export function AssignPage({ id }: { id: string }) {
                     setSelected(next);
                   }}
                   onToggle={(m) => assign(c, (current) => toggleMember(current, m, order))}
-                  onAll={() => assign(c, (current) => toggleEveryone(current, order))}
+                  onAll={() => void tapAll(c)}
                   onCustom={() => setCustom(c)}
                 />
               ))}

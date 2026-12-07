@@ -160,6 +160,7 @@ export const en = {
   'assign.selectMode': 'Select',
   'assign.selected': '{n} selected',
   'assign.applyTo': 'Assign selected to',
+  'assign.clearCustom': 'Clear this custom split? The line goes back to unassigned.',
   'assign.custom': 'Custom split',
   'assign.shares': 'Shares',
   'assign.percent': 'Percent',

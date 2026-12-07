@@ -161,6 +161,7 @@ export const zhTW: Record<MessageKey, string> = {
   'assign.selectMode': '多選',
   'assign.selected': '已選 {n} 項',
   'assign.applyTo': '分配給',
+  'assign.clearCustom': '要清除這個自訂比例嗎？這一項會變回未分配。',
   'assign.custom': '自訂比例',
   'assign.shares': '份數',
   'assign.percent': '百分比',

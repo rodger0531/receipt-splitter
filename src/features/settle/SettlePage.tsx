@@ -11,7 +11,7 @@ import { PayerChips } from '../session/PayerChips.tsx';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Button, Card, MemberChip, toast } from '../../components/ui.tsx';
+import { Button, Card, MemberChip, toast, useHeight } from '../../components/ui.tsx';
 import { download, receiptTitle } from '../common.tsx';
 
 type Problem = { chargeableId: string; message: string };
@@ -34,6 +34,7 @@ export function SettlePage({ id }: { id: string }) {
   const session = useSession(id);
   // Detailed or transfers-only summary; the last choice is kept for next time.
   const detail = useLiveQuery(() => getSetting<'full' | 'transfers'>(db, 'summaryDetail', 'full'), []) ?? 'full';
+  const [barRef, barHeight] = useHeight<HTMLDivElement>(112);
   if (!session) return null;
   const st = settleSession(session);
   const invariantErrors = checkSettlement(st);
@@ -252,8 +253,9 @@ export function SettlePage({ id }: { id: string }) {
             <p className="mt-3 text-xs text-muted">{t('settle.exact')}</p>
           </details>
           {/* The one action that matters at the end: share the summary to the group chat. */}
-          <div className="h-24" aria-hidden />
-          <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 mx-auto max-w-lg px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {/* Room for the bar as tall as it really is (safe area, large text), so nothing ends up underneath it. */}
+          <div style={{ height: barHeight }} aria-hidden />
+          <div ref={barRef} className="pointer-events-none fixed inset-x-0 bottom-0 z-10 mx-auto max-w-lg px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <div className="pointer-events-auto grid grid-cols-2 gap-2 rounded-card bg-card/95 p-2 shadow-lg ring-1 ring-line backdrop-blur">
               {canShare ? (
                 <Button variant="primary" pill size="lg" onClick={() => void share()}>

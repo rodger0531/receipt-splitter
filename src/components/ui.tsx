@@ -280,7 +280,8 @@ export function MemberChip({ member, active, dashed, onClick, size = 'md', share
   const share = shown?.label;
   // A whole line is a solid chip; anything less is a ring (an empty one for a NT$0 part).
   const boundary = shown && shown.ratio < 1 ? `${Math.max(0, shown.ratio)}turn` : undefined;
-  const text = shown ? contrastingText(member.color) : undefined;
+  // Every selected chip (with a share or not: filters, payers, the bar) puts dark or white letters on its colour, whichever reads.
+  const text = active ? contrastingText(member.color) : undefined;
   // A split shows its share as a pie on the rim, and the initials on a solid hub in the middle,
   // so no slice edge ever runs through the letters. The rest of the rim is a tint, never white,
   // so a split chip never looks unselected.
@@ -301,7 +302,7 @@ export function MemberChip({ member, active, dashed, onClick, size = 'md', share
   ) : member.initials;
   // With a hub, the chip's side padding matches the rim's width (6 px, or 2 px when small), so the ring stays even around wide initials.
   const pad = boundary ? (size === 'sm' ? 'px-0.5' : 'px-1.5') : 'px-2';
-  const cls = cx('inline-flex items-center justify-center rounded-full border-2 font-semibold', pad, dim, active ? 'text-on-fill' : 'bg-card', dashed && !active && 'border-dashed');
+  const cls = cx('inline-flex items-center justify-center rounded-full border-2 font-semibold', pad, dim, !active && 'bg-card', dashed && !active && 'border-dashed');
   return onClick ? (
     <button type="button" className={cls} style={style} onClick={onClick} aria-pressed={!!active} aria-label={member.name} aria-description={share} title={share ? `${member.name} · ${share}` : member.name}>
       {initials}

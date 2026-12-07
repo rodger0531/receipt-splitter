@@ -103,9 +103,21 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await expect(r).toHaveAccessibleDescription('75%');
   await expect(j).toHaveCSS('background-image', /conic-gradient\(.*90deg/);
   await expect(r).toHaveCSS('background-image', /conic-gradient\(.*270deg/);
-  // Back to J alone: 全 (everyone), 全 (nobody), J.
+  // A custom split with everyone on it: 全 would clear it, so it asks first. Cancel keeps the numbers.
   await all.click();
+  await row.getByRole('button', { name: '自訂比例', exact: true }).click();
+  await sheet.getByLabel('R', { exact: true }).fill('2');
+  await sheet.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(r).toHaveAccessibleDescription('50%');
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
   await all.click();
+  await expect(page.getByRole('dialog')).toContainText('自訂比例');
+  await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
+  await expect(r).toHaveAccessibleDescription('50%');
+  // Back to J alone: 全 (confirmed: nobody), J.
+  await all.click();
+  await page.getByRole('dialog').getByRole('button', { name: '確認' }).click();
+  for (const chip of [j, r, c]) await expect(chip).toHaveAttribute('aria-pressed', 'false');
   await j.click();
   await expect(j).toHaveAccessibleDescription('1/1');
   // 衛生紙 → J; 櫻桃 stays with the default member R.
