@@ -4,13 +4,16 @@ import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone,
 import { formatMoney } from '../../core/money.ts';
 import { chargeables, computeOwed, type Chargeable } from '../../core/session.ts';
 import { toNumber } from '../../core/rational.ts';
-import type { Allocation, Money, Session } from '../../core/types.ts';
+import type { Allocation, Member, Money, Session } from '../../core/types.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Badge, Button, Card, confirmDialog, Icon, MemberChip, MoneyInput, type ChipShare, Sheet, toast, useHeight } from '../../components/ui.tsx';
 import { receiptTitle } from '../common.tsx';
+import { readPref, writePref } from '../../app/localPrefs.ts';
+
+type AssignMode = 'line' | 'person';
 
 type Filter = 'all' | 'unassigned' | string; // or a member id
 
@@ -39,7 +42,17 @@ export function AssignPage({ id }: { id: string }) {
   const [custom, setCustom] = useState<Chargeable | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // receipt ids folded away
   const [barRef, barHeight] = useHeight<HTMLDivElement>(144);
+  // By line (tap members on each line) or by person (pick someone, then tap their lines). Remembered on this device.
+  const [mode, setModeState] = useState<AssignMode>(() => (readPref('assignMode') === 'person' ? 'person' : 'line'));
+  const setMode = (m: AssignMode) => {
+    writePref('assignMode', m);
+    setModeState(m);
+    setSelecting(false);
+    setSelected(new Set());
+  };
+  const [brushPick, setBrush] = useState<string | null>(null);
   if (!session) return null;
+  const brush = session.members.find((m) => m.personId === brushPick) ?? session.members[0];
   const order = session.members.map((m) => m.personId);
   const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => void mutateSession(id, (s) => setAssignment(s, c, a));
 
@@ -87,11 +100,27 @@ export function AssignPage({ id }: { id: string }) {
       title={t('assign.title')}
       back={{ name: 'session', id }}
       actions={
-        <Button variant={selecting ? 'primary' : 'ghost'} onClick={() => (setSelecting(!selecting), setSelected(new Set()))}>
-          {t('assign.selectMode')}
-        </Button>
+        mode === 'line' && (
+          <Button variant={selecting ? 'primary' : 'ghost'} onClick={() => (setSelecting(!selecting), setSelected(new Set()))}>
+            {t('assign.selectMode')}
+          </Button>
+        )
       }
     >
+      <div role="tablist" aria-label={t('assign.mode')} className="grid grid-cols-2 gap-1 rounded-control bg-subtle p-1">
+        {(['line', 'person'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="tab"
+            aria-selected={mode === m}
+            onClick={() => setMode(m)}
+            className={`min-h-10 rounded-[0.75rem] text-sm focus-visible:outline-2 focus-visible:outline-focus ${mode === m ? 'bg-card font-semibold text-ink shadow-sm' : 'font-medium text-secondary'}`}
+          >
+            {t(`assign.mode.${m}`)}
+          </button>
+        ))}
+      </div>
       {countable.length > 0 && (
         <Card className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between gap-2">
@@ -109,6 +138,34 @@ export function AssignPage({ id }: { id: string }) {
           <span className="flex-1">{t('assign.toCheck', { n: toCheck.length })}</span>
           <Icon name="next" size={14} />
         </button>
+      )}
+      {mode === 'person' && brush && (
+        <>
+          {/* Pick who the taps are for; each shows what they owe so far. */}
+          <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(session.members.length, 4)}, minmax(0, 1fr))` }} role="radiogroup" aria-label={t('assign.mode.person')}>
+            {session.members.map((m) => {
+              const on = m.personId === brush.personId;
+              return (
+                <button
+                  key={m.personId}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  aria-label={m.name}
+                  onClick={() => setBrush(m.personId)}
+                  className={`flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-card p-2 focus-visible:outline-2 focus-visible:outline-focus ${on ? 'ring-[3px]' : 'bg-card ring-1 ring-line'}`}
+                  style={on ? { backgroundColor: `color-mix(in srgb, ${m.color} 14%, var(--color-card))`, ['--tw-ring-color' as string]: m.color } : undefined}
+                >
+                  <MemberChip member={m} active />
+                  <span className="text-xs font-semibold tabular-nums text-label">{formatMoney(Math.round(toNumber(owed.get(m.personId) ?? { n: 0n, d: 1n }) / 100) * 100)}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="rounded-control px-3 py-2 text-sm font-medium" style={{ backgroundColor: `color-mix(in srgb, ${brush.color} 12%, var(--color-card))` }}>
+            {t('assign.brushHint', { name: brush.name })}
+          </p>
+        </>
       )}
       <div className="flex gap-2 overflow-x-auto pb-1" role="tablist">
         {(['all', 'unassigned'] as const).map((f) => (
@@ -147,7 +204,13 @@ export function AssignPage({ id }: { id: string }) {
               </button>
             </h2>
             <div id={`receipt-${r.id}`} hidden={!isOpen} className="flex flex-col gap-2">
-              {cs.filter(visible).map((c) => (
+              {mode === 'person' && brush ? (
+                <ul className="flex flex-col overflow-hidden rounded-card bg-card shadow-sm ring-1 ring-line">
+                  {cs.filter(visible).map((c) => (
+                    <BrushRow key={c.id} c={c} session={session} brush={brush} t={t} onTap={() => assign(c, (current) => toggleMember(current, brush.personId, order))} />
+                  ))}
+                </ul>
+              ) : cs.filter(visible).map((c) => (
                 <ChargeRow
                   key={c.id}
                   c={c}
@@ -179,7 +242,7 @@ export function AssignPage({ id }: { id: string }) {
           <div ref={barRef} className="pointer-events-none fixed inset-x-0 bottom-0 z-10 mx-auto max-w-lg px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="pointer-events-auto flex flex-col gap-2 rounded-card bg-card/95 p-3 shadow-lg ring-1 ring-line backdrop-blur">
             {/* One line each, scrolling sideways with many members, so the bar stays short. */}
-            <div className="-mx-3 flex items-center gap-x-3 overflow-x-auto whitespace-nowrap px-3 text-sm tabular-nums" aria-live="polite">
+            {mode === 'line' && <div className="-mx-3 flex items-center gap-x-3 overflow-x-auto whitespace-nowrap px-3 text-sm tabular-nums" aria-live="polite">
               {/* First, so it is never scrolled out of sight. */}
               {openTotal !== 0 && <span className="font-medium text-warn-strong">{t('assign.unassigned')} {formatMoney(openTotal)}</span>}
               {session.members.map((m) => (
@@ -187,9 +250,13 @@ export function AssignPage({ id }: { id: string }) {
                   <MemberChip member={m} size="sm" active /> {formatMoney(Math.round(toNumber(owed.get(m.personId) ?? { n: 0n, d: 1n }) / 100) * 100)}
                 </span>
               ))}
-            </div>
+            </div>}
             <div className="flex items-center gap-2">
-              {open.length > 0 ? (
+              {open.length > 0 && mode === 'person' && brush ? (
+                <Button variant="secondary" pill className="min-w-0 flex-1" onClick={() => restTo(brush.personId, brush.name)}>
+                  {t('assign.restToName', { n: open.length, name: brush.name })}
+                </Button>
+              ) : open.length > 0 ? (
                 <>
                   <span className="shrink-0 text-sm text-secondary">{t('assign.restTo')}</span>
                   <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto py-0.5">
@@ -245,7 +312,8 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
 }) {
   const allocation = c.origin === 'manual' ? c.allocation : null;
   const involved = new Set(allocation ? allocationMembers(allocation) : []);
-  // Each chip's ring shows that member's exact part of the line: 1/n for equal splits, a percentage for custom ones.
+  // Each chip reads out that member's exact part of the line: 1/n for equal splits, a percentage for custom ones.
+  // Only a custom split draws it as a pie: an equal split is solid chips, and the line under the name says the amount each.
   const ids = session.members.map((m) => m.personId);
   const ratios = allocation && validateAllocation(allocation, c.net ?? 0, ids).length === 0 ? allocationRatios(allocation, c.net) : null;
   const equal = allocation?.kind === 'sole' || allocation?.kind === 'equal';
@@ -259,7 +327,8 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
   const credits = c.lineIds.length - 1;
   const voided = c.net === 0 && credits > 0;
   const custom = allocation && (allocation.kind === 'fixed' || allocation.kind === 'shares') ? describeAllocation(allocation, session.members) : null;
-  // Row height never changes on tap: state is shown by chip fill, the row's tint and outline, and the custom button label.
+  // Row height never changes on tap: state is shown by chip fill, the row's tint and outline, the custom button and the
+  // line under the name, which is always there.
   const unassigned = c.origin === 'unassigned' && !voided;
   // A line one person takes is tinted with their colour; an unassigned one is warm, with a dashed outline.
   const owner = allocation?.kind === 'sole' ? session.members.find((m) => m.personId === allocation.memberId) : undefined;
@@ -272,25 +341,18 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
       style={tint}
       className={`flex flex-col gap-2 ${unassigned ? 'outline-2 -outline-offset-2 outline-warn outline-dashed' : ''}`}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex items-start gap-2">
         {selecting && <input type="checkbox" className="h-6 w-6" checked={selected} onChange={onSelect} aria-label={c.label} />}
-        {/* relative: the screen-reader-only label must not escape the clipped name and widen the page. */}
-        <div className="relative min-w-0 flex-1 truncate text-[15px] font-medium">
-          {c.label || '—'}
-          {custom && <span className="ml-2 text-xs font-normal text-link">{custom}</span>}
-          {voided && (
-            <span className="ml-2">
-              <Badge>{t('assign.voided')}</Badge>
-            </span>
-          )}
-          {unassigned && <span className="sr-only"> {t('assign.unassigned')}</span>}
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[15px] font-medium">{c.label || '—'}</div>
+          <SplitText c={c} session={session} t={t} />
         </div>
         <span className="text-[15px] font-medium tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
       </div>
       {!selecting && !voided && (
         <div className="flex flex-wrap items-center gap-2">
           {session.members.map((m) => (
-            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} share={shareOf(m.personId)} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
+            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} share={shareOf(m.personId)} pie={!equal} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
           ))}
           {/* A toggle: pressed while everyone is on the line, and tapping it then clears the line. */}
           <button type="button" onClick={onAll} aria-pressed={allIn} aria-label={t('assign.everyone')} title={t('assign.everyone')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${allIn ? 'border-pressed bg-pressed text-on-fill' : 'border-line-strong bg-card text-secondary'}`}>
@@ -303,6 +365,69 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
       )}
     </Card>
   );
+}
+
+/** A line in by-person mode: one tap puts the picked person on it, or takes them off. */
+function BrushRow({ c, session, brush, t, onTap }: { c: Chargeable; session: Session; brush: Member; t: T; onTap: () => void }) {
+  const picked = c.origin === 'manual' && c.allocation ? allocationMembers(c.allocation) : [];
+  const mine = picked.includes(brush.personId);
+  const voided = c.net === 0 && c.lineIds.length > 1;
+  const open = c.origin !== 'manual' && !voided;
+  const tint = mine ? `color-mix(in srgb, ${brush.color} 12%, var(--color-card))` : open ? 'var(--color-warn-soft)' : undefined;
+  return (
+    <li className="border-b border-line-soft last:border-b-0">
+      <button
+        type="button"
+        onClick={onTap}
+        disabled={voided}
+        aria-pressed={mine}
+        className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus disabled:opacity-60"
+        style={{ backgroundColor: tint }}
+      >
+        <span className="flex w-[4.75rem] shrink-0">
+          {picked.length ? (
+            picked.slice(0, 3).map((id) => {
+              const m = session.members.find((x) => x.personId === id);
+              return m ? (
+                <span key={id} className="-mr-1.5 rounded-full ring-2 ring-card">
+                  <MemberChip member={m} size="sm" active />
+                </span>
+              ) : null;
+            })
+          ) : (
+            <span className="h-7 w-7 rounded-full border-2 border-dashed border-warn" aria-hidden />
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] font-medium">{c.label || '—'}</span>
+          <SplitText c={c} session={session} t={t} />
+        </span>
+        <span className="text-[15px] font-medium tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
+      </button>
+    </li>
+  );
+}
+
+/** Who pays what, under the line's name: always one line (so a tap never changes the row's height). */
+function SplitText({ c, session, t }: { c: Chargeable; session: Session; t: T }) {
+  const ids = session.members.map((m) => m.personId);
+  const member = (id: string) => session.members.find((m) => m.personId === id);
+  const a = c.allocation;
+  const voided = c.net === 0 && c.lineIds.length > 1;
+  let text: string;
+  if (voided) text = t('assign.voided');
+  else if (!a) text = t('assign.unassigned');
+  else if (c.origin === 'default' && a.kind === 'sole') text = t('assign.meta.default', { name: member(a.memberId)?.name ?? '?' });
+  else if (a.kind === 'sole') text = t('assign.meta.sole', { name: member(a.memberId)?.name ?? '?' });
+  else if (a.kind === 'equal') {
+    const each = c.net === null ? '?' : formatMoney(Math.round(c.net / a.memberIds.length));
+    text = hasEveryone(a, ids) ? t('assign.meta.everyone', { amount: each }) : t('assign.meta.equal', { names: a.memberIds.map((id) => member(id)?.initials ?? '?').join('·'), amount: each });
+  } else {
+    // A custom split: its rule, then each person's amount (exact to the cent; rounding happens once, on Settle).
+    const parts = c.net !== null && validateAllocation(a, c.net, ids).length === 0 ? [...allocate(c.net, a)].filter(([, v]) => v.n !== 0n).map(([id, v]) => `${member(id)?.initials ?? '?'} ${formatMoney(Math.round(toNumber(v)))}`) : [];
+    text = [describeAllocation(a, session.members), ...parts].join(' · ');
+  }
+  return <span className={`block truncate text-xs ${!a && !voided ? 'font-medium text-warn-deep' : 'text-secondary'}`}>{text}</span>;
 }
 
 type Mode = 'shares' | 'percent' | 'fixed';

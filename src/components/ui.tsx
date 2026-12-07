@@ -267,19 +267,21 @@ function pieGradient(filled: string, empty: string, boundary: string): string {
 /** A member's part of a line: `ratio` in 0..1 draws the ring; `label` ("1/3", "25%") is read out and shown on hover. */
 export type ChipShare = { ratio: number; label: string };
 
-export function MemberChip({ member, active, dashed, onClick, size = 'md', share: part }: {
+export function MemberChip({ member, active, dashed, onClick, size = 'md', share: part, pie = true }: {
   member: Pick<Member, 'initials' | 'color' | 'name'>;
   active?: boolean;
   dashed?: boolean;
   onClick?: () => void;
   size?: 'sm' | 'md';
   share?: ChipShare;
+  /** Draw a part as a pie on the rim. Off: the chip stays solid (an equal split), and the share is only read out. */
+  pie?: boolean;
 }) {
   const dim = size === 'sm' ? 'h-7 min-w-7 text-xs' : 'h-11 min-w-11 text-sm';
   const shown = active ? part : undefined;
   const share = shown?.label;
   // A whole line is a solid chip; anything less is a ring (an empty one for a NT$0 part).
-  const boundary = shown && shown.ratio < 1 ? `${Math.max(0, shown.ratio)}turn` : undefined;
+  const boundary = pie && shown && shown.ratio < 1 ? `${Math.max(0, shown.ratio)}turn` : undefined;
   // Every selected chip (with a share or not: filters, payers, the bar) puts dark or white letters on its colour, whichever reads.
   const text = active ? contrastingText(member.color) : undefined;
   // A split shows its share as a pie on the rim, and the initials on a solid hub in the middle,
