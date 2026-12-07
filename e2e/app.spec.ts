@@ -397,10 +397,32 @@ test('across trips: suggested splits, price changes, a return, and monthly spend
   const where = page.getByRole('navigation', { name: '目前位置' });
   await expect(where).toContainText('退貨 · Trip 2');
   await expect(page.getByRole('listitem').filter({ hasText: 'R → J' })).toContainText('NT$200');
-  await where.getByRole('button', { name: /收起的 1 層/ }).click();
+  const folded = where.getByRole('button', { name: /收起的 1 層/ });
+  // Opening moves focus into the list; Escape closes it and puts focus back on "…"; so does a tap outside.
+  await folded.click();
+  await expect(where.getByRole('link', { name: 'Trip 2', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(folded).toHaveAttribute('aria-expanded', 'false');
+  await expect(folded).toBeFocused();
+  await folded.click();
+  await page.getByRole('heading', { level: 1, name: '結算' }).click();
+  await expect(folded).toHaveAttribute('aria-expanded', 'false');
+  await folded.click();
   await where.getByRole('link', { name: 'Trip 2', exact: true }).click();
   await page.getByRole('button', { name: '分配品項' }).click();
   await expect(row('洗衣精')).toContainText('已退 NT$400');
+
+  // From the return's own page, its trip in the trail opens at the trip's top (session to session, same kind of page).
+  await page.getByRole('button', { name: '返回' }).click();
+  await page.getByRole('button', { name: /· 1 項/ }).click();
+  await where.getByRole('link', { name: '退貨 · Trip 2' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '退貨 · Trip 2' })).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 480 });
+  await page.evaluate(() => window.scrollTo(0, 20));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(20);
+  await where.getByRole('link', { name: 'Trip 2', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Trip 2' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 
   // Insights: December is Trip 2 less the return; the price change is listed.
   await page.goto('./');
@@ -427,4 +449,14 @@ test('breadcrumbs: where each page is, every level a link; Home alone has no ›
   await expect(page.getByRole('heading', { level: 1, name: 'E2E trip' })).toBeVisible();
   await where.getByRole('link', { name: '首頁' }).click();
   await expect(page.getByRole('button', { name: '新增分帳（自選成員）' })).toBeVisible();
+
+  // Scrolled past the large title, the bar shows the title in place of the trail; back at the top, the trail again.
+  await page.setViewportSize({ width: 375, height: 600 });
+  await page.goto('./#/settings');
+  await expect(where).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(where).toHaveCount(0);
+  await expect(page.locator('header span[aria-hidden="true"]', { hasText: '設定' })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(where).toBeVisible();
 });

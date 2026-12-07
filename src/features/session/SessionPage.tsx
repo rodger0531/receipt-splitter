@@ -62,6 +62,7 @@ export function SessionPage({ id }: { id: string }) {
   return (
     <Page
       title={session.name || t('session.new')}
+      back={{ name: 'home' }}
       trail={trail}
       actions={
         <IconButton icon="more" label={t('common.more')} onClick={() => setMenu(true)} />

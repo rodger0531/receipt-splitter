@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { registerSW } from 'virtual:pwa-register';
-import { Icon, IconButton } from '../components/ui.tsx';
+import { Icon, IconButton, useHeight } from '../components/ui.tsx';
 import { useT, type T } from './i18n.ts';
 import { navigate, routePath, type Route } from './router.ts';
 
@@ -20,19 +20,22 @@ export function Page({ title, back, trail, actions, children }: { title: string;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const hasTrail = trail !== undefined;
+  // The bar is taller on a phone with a notch (safe area): the title counts as gone once it is under the bar.
+  const [barRef, barHeight] = useHeight<HTMLElement>(56);
+  const under = Math.round(barHeight);
   useEffect(() => {
     const el = titleRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
-    const io = new IntersectionObserver(([e]) => setScrolled(!e!.isIntersecting), { rootMargin: '-56px 0px 0px 0px' });
+    const io = new IntersectionObserver(([e]) => setScrolled(!e!.isIntersecting), { rootMargin: `-${under}px 0px 0px 0px` });
     io.observe(el);
     return () => io.disconnect();
-  }, [hasTrail]);
+  }, [hasTrail, under]);
   const bar = 'sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-page/95 px-2 pb-1 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur';
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col">
       {trail ? (
         <>
-          <header className={bar}>
+          <header ref={barRef} className={bar}>
             {backButton}
             {scrolled ? (
               <span aria-hidden className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">{title}</span>
@@ -83,10 +86,17 @@ function CrumbLink({ c, cut }: { c: Crumb; cut?: boolean }) {
 function Breadcrumbs({ trail, t }: { trail: Crumb[]; t: T }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLLIElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
+    // Opened: focus its first page, so the keyboard continues in the list.
+    box.current?.querySelector<HTMLElement>('ul a')?.focus();
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false);
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return;
+        setOpen(false);
+        button.current?.focus(); // back where the user was
+      } else if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', close);
     document.addEventListener('keydown', close);
@@ -107,6 +117,7 @@ function Breadcrumbs({ trail, t }: { trail: Crumb[]; t: T }) {
               <>
                 <li ref={box} className="relative flex shrink-0">
                   <button
+                    ref={button}
                     type="button"
                     aria-expanded={open}
                     aria-label={t('nav.folded', { n: folded.length })}

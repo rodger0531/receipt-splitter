@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { ConfirmHost, ToastHost } from '../components/ui.tsx';
 import { db, requestPersistence } from '../storage/db.ts';
 import { getSetting, purgeDraftPhotos } from '../storage/repo.ts';
-import { useRoute } from './router.ts';
+import { routePath, useRoute } from './router.ts';
 import { cacheFallbackCoreIfNeeded, cachePaddleAssets } from '../ocr-browser/warmup.ts';
 import { StatusBar } from './Shell.tsx';
 import { HomePage } from '../features/home/HomePage.tsx';
@@ -43,9 +43,11 @@ export function App() {
     if ('requestIdleCallback' in window) requestIdleCallback(prefetch, { timeout: 2000 });
     else setTimeout(prefetch, 500);
   }, []);
+  // Every new route opens at the top: also session to session (a return's trail links to its trip).
+  const path = routePath(route);
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [route.name]);
+  }, [path]);
 
   let page;
   switch (route.name) {
