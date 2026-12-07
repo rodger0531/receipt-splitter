@@ -19,6 +19,7 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
   - Until PaddleOCR is downloaded (or if it cannot load), Tesseract reads everything: handwriting is then removed for a second read, and each line keeps whichever read's numbers agree.
   - The digits under the barcode give a second, plain-print reading of the date and total.
   - Photos are re-encoded on the device, which drops EXIF/GPS metadata.
+  - E-invoice QR codes (電子發票證明聯), when a photo has them, are read with jsQR. On a Costco receipt they are one more check on the total and date. A photo of another shop's invoice, with no Costco receipt in it, becomes a receipt built from the codes: the merchant is shown by its tax ID until renamed, and a flagged line covers any items the codes leave out. Most invoices go to a mobile carrier or the member account instead, so this is a secondary path.
 - **Review:**
   - Lines show the slice of the photo they were read from.
   - Flagged lines come first, with one-tap alternative readings.
@@ -32,10 +33,14 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
   - Custom splits: shares (1 : 2), percent, or fixed amounts plus an equal split of the rest.
   - Bulk-assign several lines at once.
   - Filter by unassigned lines or by person.
+  - Suggested splits: an item split on an earlier trip (matched by product number, or by name without one) shows that split under its name, with its people's chips dashed. Accept one with a tap or all at once. Nothing counts until accepted.
 - **Settle:**
   - Exact fractions are kept throughout, and rounding to whole NT$ happens once across the session.
   - Shows the transfers first, each with a tick to mark it paid, then each person's owed, paid and balance.
   - Output: copy, Web Share, CSV (spreadsheet-safe) and JSON.
+- **Returns.** From a session's menu, tick the returned lines (the refund can be edited for a partial return) and who got the money back. The return is a small session of its own, split like the original lines, so the original trip and its paid transfers stay as they are. The two link to each other, and Assign marks returned lines.
+- **Insights.** Spending per month: the total against last month, the last six months, each person's share, and where it was spent (Costco sections and other shops). Only settled sessions count, and returns count against their own month. Items whose price changed since the trip before are listed, each with its full price history.
+- **Price history.** Each reviewed item's unit price is kept by product number (or name), in its own table that outlives deleted sessions and goes into backups. Review marks an item whose price differs from last time.
 - **History and backup.**
   - Sessions autosave, and can be duplicated or deleted.
   - Versioned JSON backup and restore (merge or replace) with validation and a preview. Backups never include photos.
