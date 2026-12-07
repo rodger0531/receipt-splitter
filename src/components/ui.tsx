@@ -235,14 +235,20 @@ export function ToastHost() {
 
 // ---- display ------------------------------------------------------------------
 
-function SharePie({ count }: { count: number }) {
-  const angle = (2 * Math.PI) / count;
-  return (
-    <svg viewBox="0 0 12 12" className="pointer-events-none absolute top-px right-2 h-3 w-3" aria-hidden="true" focusable="false">
-      <circle cx="6" cy="6" r="5" fill={count === 1 ? 'currentColor' : 'none'} stroke="currentColor" />
-      {count > 1 && <path d={`M 6 6 V 1 A 5 5 0 0 1 ${6 + 5 * Math.sin(angle)} ${6 - 5 * Math.cos(angle)} Z`} fill="currentColor" />}
-    </svg>
-  );
+function contrastingText(color: string): string {
+  const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(color)?.[1];
+  if (!hex) return '#fff';
+  const width = hex.length / 3;
+  const channel = (index: number) => {
+    const value = Number.parseInt(hex.slice(index * width, (index + 1) * width), 16) / (width === 1 ? 15 : 255);
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
+  return luminance > Math.sqrt(0.05 * 1.05) - 0.05 ? '#000' : '#fff';
+}
+
+function pieGradient(filled: string, empty: string, boundary: string): string {
+  return `conic-gradient(${filled} 0turn ${boundary}, ${empty} ${boundary} 1turn)`;
 }
 
 export function MemberChip({ member, active, dashed, onClick, size = 'md', equalShareCount }: {
@@ -254,18 +260,29 @@ export function MemberChip({ member, active, dashed, onClick, size = 'md', equal
   equalShareCount?: number;
 }) {
   const dim = size === 'sm' ? 'h-7 min-w-7 text-xs' : 'h-11 min-w-11 text-sm';
-  const style = active ? { backgroundColor: member.color, borderColor: member.color } : { borderColor: member.color, color: member.color };
   const count = active ? equalShareCount : undefined;
   const share = count ? `1/${count}` : undefined;
-  const cls = cx('inline-flex items-center justify-center rounded-full border-2 px-2 font-semibold', dim, active ? 'text-white' : 'bg-white', dashed && !active && 'border-dashed', share && 'relative');
+  const boundary = count && count > 1 ? `${1 / count}turn` : undefined;
+  const text = count ? contrastingText(member.color) : undefined;
+  const style = active ? {
+    backgroundColor: member.color,
+    backgroundImage: boundary ? pieGradient(member.color, '#fff', boundary) : undefined,
+    borderColor: member.color,
+    color: text,
+  } : { borderColor: member.color, color: member.color };
+  const initials = boundary && text ? (
+    <span className="bg-clip-text text-transparent forced-colors:text-[ButtonText]" style={{ backgroundImage: pieGradient(text, '#000', boundary) }}>
+      {member.initials}
+    </span>
+  ) : member.initials;
+  const cls = cx('inline-flex items-center justify-center rounded-full border-2 px-2 font-semibold', dim, active ? 'text-white' : 'bg-white', dashed && !active && 'border-dashed');
   return onClick ? (
     <button type="button" className={cls} style={style} onClick={onClick} aria-pressed={!!active} aria-label={member.name} aria-description={share} title={share ? `${member.name} · ${share}` : member.name}>
-      {member.initials}
-      {count ? <SharePie count={count} /> : null}
+      {initials}
     </button>
   ) : (
     <span className={cls} style={style} title={member.name}>
-      {member.initials}
+      {initials}
     </span>
   );
 }
