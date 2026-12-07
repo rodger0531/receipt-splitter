@@ -25,8 +25,8 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.ts',
       manifest: {
-        name: '錢任 Receipt Splitter',
-        short_name: '錢任',
+        name: 'OnlyFunds',
+        short_name: 'OnlyFunds',
         description: 'Split Costco receipts locally on your phone',
         lang: 'zh-Hant-TW',
         start_url: '.',

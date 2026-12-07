@@ -1,4 +1,4 @@
-// The line under 錢任 on Home: a different one each time Home shows.
+// The line under the app's name on Home: a different one each time Home shows.
 import { readPref, writePref } from './localPrefs.ts';
 
 export const SLOGANS = [

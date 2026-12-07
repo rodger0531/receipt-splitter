@@ -9,7 +9,7 @@ import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { useState } from 'react';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
-import { Page } from '../../app/Shell.tsx';
+import { Page, Wordmark } from '../../app/Shell.tsx';
 import { Badge, Button, Icon, IconButton, MemberChip, toast } from '../../components/ui.tsx';
 import { nextSlogan } from '../../app/slogans.ts';
 import { nextLabel, sessionTotal, Steps } from '../common.tsx';
@@ -51,7 +51,7 @@ export function HomePage() {
 
   return (
     <Page
-      title={t('app.title')}
+      title={<Wordmark />}
       subtitle={slogan}
       actions={
         <>
