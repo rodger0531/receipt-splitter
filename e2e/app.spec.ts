@@ -481,17 +481,25 @@ test('splash: once per visit, announced and focused, stamped PAID, skipped by a 
   await second.goto('./');
   await second.getByTestId('splash').click();
   await expect(second.getByTestId('splash')).toHaveCount(0);
-  // Any key skips it; with reduced motion the stamp just appears, and nothing fades or slides.
+  // Any key skips it; with reduced motion the stamp just appears, and nothing fades or slides. The page's clock is
+  // paused and stepped past the stamp, so the splash cannot close while its styles are read.
   const third = await context.newPage();
   await third.emulateMedia({ reducedMotion: 'reduce' });
+  const start = new Date('2026-01-01T00:00:00');
+  await third.clock.install({ time: start });
+  await third.clock.pauseAt(start);
   await third.goto('./');
   const still = third.getByTestId('splash');
   await expect(still).toBeVisible();
   expect(await still.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('none');
   const stamp = third.getByTestId('splash-stamp');
-  await expect(stamp).toBeVisible({ timeout: 3000 });
+  await expect(stamp).toHaveCount(0);
+  await third.clock.runFor(1100); // the stamp lands at 1.0 s; the splash stays until 1.7 s
+  await expect(stamp).toBeVisible();
   expect(await stamp.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
-  expect(await stamp.evaluate((el) => getComputedStyle(el.parentElement!).transitionProperty)).toBe('none');
+  // The receipt (the stamp's hidden ancestor) has no slide or jolt either.
+  expect(await stamp.evaluate((el) => getComputedStyle(el.closest('[aria-hidden]')!).transitionProperty)).toBe('none');
+  expect(await stamp.evaluate((el) => getComputedStyle(el.closest('[aria-hidden]')!).animationName)).toBe('none');
   await third.keyboard.press('x');
   await expect(still).toHaveCount(0);
 });
