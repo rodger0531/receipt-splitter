@@ -20,6 +20,7 @@ export function SettingsPage() {
   const [preview, setPreview] = useState<BackupPreview | null>(null);
   const [storage, setStorage] = useState<{ used: number; quota: number; persisted: boolean } | null>(null);
   const skuNames = useLiveQuery(() => db.skuNames.orderBy('sku').toArray(), []);
+  const priceCounts = useLiveQuery(async () => ({ records: await db.prices.count(), items: (await db.prices.orderBy('key').uniqueKeys()).length }), []);
   const retention = useLiveQuery(() => getSetting(db, 'photoRetentionDays', 7), []);
 
   // PaddleOCR (the text reader) is downloaded in the background; with Data Saver on, or after a failed
@@ -141,6 +142,16 @@ export function SettingsPage() {
         </ul>
         {!!skuNames?.length && (
           <Button variant="danger" onClick={async () => (await confirmDialog(t('settings.clearSkuConfirm'), true)) && void db.skuNames.clear()}>
+            {t('common.clear')}
+          </Button>
+        )}
+      </Card>
+
+      <Card className="flex flex-col gap-2">
+        <h2 className="font-semibold">{t('settings.prices')}</h2>
+        <p className="text-sm text-secondary">{t('settings.pricesHelp', { items: priceCounts?.items ?? 0, records: priceCounts?.records ?? 0 })}</p>
+        {!!priceCounts?.records && (
+          <Button variant="danger" onClick={async () => (await confirmDialog(t('settings.clearPricesConfirm'), true)) && void db.prices.clear()}>
             {t('common.clear')}
           </Button>
         )}

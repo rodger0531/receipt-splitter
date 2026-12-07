@@ -1,6 +1,7 @@
 // Data access. Functions take the db so tests can use an isolated instance.
 import { localDate, memberFromPerson, newId, newSession, nowIso } from '../core/factory.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
+import { priceRecords } from '../core/prices.ts';
 import { receiptStatus } from '../core/session.ts';
 import type { AppDB, DraftPhoto } from './db.ts';
 import { personSchema, presetSchema, sessionSchema } from './schemas.ts';
@@ -57,8 +58,20 @@ export async function savePreset(db: AppDB, p: Preset): Promise<Preset> {
 export async function saveSession(db: AppDB, s: Session): Promise<Session> {
   const session = { ...s, updatedAt: nowIso() };
   sessionSchema.parse(session);
-  await db.sessions.put(session);
+  await db.transaction('rw', db.sessions, db.prices, async () => {
+    await db.sessions.put(session);
+    await syncPrices(db, session);
+  });
   return session;
+}
+
+/**
+ * Keep the price history in step with a saved session: its reviewed receipts' items, and nothing from receipts
+ * reopened or removed. Deleting a session keeps its prices (history outlives trips).
+ */
+export async function syncPrices(db: AppDB, s: Session): Promise<void> {
+  await db.prices.where('sessionId').equals(s.id).delete();
+  await db.prices.bulkPut(priceRecords(s));
 }
 
 export const listSessions = (db: AppDB) => db.sessions.orderBy('updatedAt').reverse().toArray();

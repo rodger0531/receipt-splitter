@@ -1,5 +1,6 @@
 // IndexedDB via Dexie. Everything stays in this browser on this device.
 import Dexie, { type EntityTable } from 'dexie';
+import { priceRecords, type PriceRecord } from '../core/prices.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
 import type { SkuName } from './schemas.ts';
 
@@ -13,6 +14,7 @@ export class AppDB extends Dexie {
   skuNames!: EntityTable<SkuName, 'sku'>;
   draftPhotos!: EntityTable<DraftPhoto, 'id'>;
   settings!: EntityTable<Setting, 'key'>;
+  prices!: EntityTable<PriceRecord, 'id'>;
 
   constructor(name = 'receipt-splitter') {
     super(name);
@@ -25,6 +27,13 @@ export class AppDB extends Dexie {
       draftPhotos: 'id, sessionId, createdAt',
       settings: 'key',
     });
+    // Price history, kept apart from sessions so it outlives them; filled from the sessions already saved.
+    this.version(2)
+      .stores({ prices: 'id, key, date, sessionId' })
+      .upgrade(async (tx) => {
+        const sessions = (await tx.table('sessions').toArray()) as Session[];
+        await tx.table('prices').bulkPut(sessions.flatMap(priceRecords));
+      });
   }
 }
 

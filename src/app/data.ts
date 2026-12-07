@@ -17,7 +17,7 @@ export const usePresets = () => useLiveQuery(() => db.presets.orderBy('name').to
  */
 export async function mutateSession(id: string, recipe: (s: Session) => void): Promise<boolean> {
   try {
-    return await db.transaction('rw', db.sessions, async () => {
+    return await db.transaction('rw', db.sessions, db.prices, async () => {
       const current = await db.sessions.get(id);
       if (!current) return false;
       const next = structuredClone(current);

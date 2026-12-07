@@ -148,6 +148,8 @@ export const en = {
   'line.alternatives': 'Other reading:',
   'line.unknownAmount': 'Amount unknown',
   'line.fromMemory': 'Name from memory',
+  'line.priceUp': 'Up {amount} (was {price} on {date})',
+  'line.priceDown': 'Down {amount} (was {price} on {date})',
   'line.deleteConfirm': 'Delete this line?',
   'line.net': 'Net',
 
@@ -277,6 +279,9 @@ export const en = {
   'settings.restored': 'Restored.',
   'settings.invalidBackup': 'This file is not a valid backup:',
   'settings.skuNames': 'Remembered item names',
+  'settings.prices': 'Price history',
+  'settings.pricesHelp': 'Prices of {items} items from reviewed receipts ({records} in all). Kept when a session is deleted, and included in backups.',
+  'settings.clearPricesConfirm': 'Delete the whole price history? This cannot be undone.',
   'settings.skuNamesHelp': 'Corrected names are remembered by item number and filled in on future scans.',
   'settings.clearSkuConfirm': 'Forget all remembered item names?',
   'settings.photos': 'Draft photos are deleted after (days)',

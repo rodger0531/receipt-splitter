@@ -81,7 +81,7 @@ function makeDemoSessions() {
 }
 
 export async function seedDevReceipts(database: AppDB = db): Promise<void> {
-  await database.transaction('rw', database.settings, database.sessions, database.people, async () => {
+  await database.transaction('rw', database.settings, database.sessions, database.people, database.prices, async () => {
     if (await getSetting(database, seedKey, false)) return;
     const samples = makeDemoSessions();
     const existing = await database.sessions.bulkGet(samples.map((sample) => sample.id));

@@ -149,6 +149,8 @@ export const zhTW: Record<MessageKey, string> = {
   'line.alternatives': '另一種讀法：',
   'line.unknownAmount': '金額未知',
   'line.fromMemory': '品名來自記憶',
+  'line.priceUp': '漲 {amount}（{date} {price}）',
+  'line.priceDown': '降 {amount}（{date} {price}）',
   'line.deleteConfirm': '刪除這個品項？',
   'line.net': '淨額',
 
@@ -278,6 +280,9 @@ export const zhTW: Record<MessageKey, string> = {
   'settings.restored': '已還原。',
   'settings.invalidBackup': '這不是有效的備份檔：',
   'settings.skuNames': '記住的品名',
+  'settings.prices': '價格紀錄',
+  'settings.pricesHelp': '已確認收據中 {items} 個品項的價格（共 {records} 筆）。刪除分帳後仍會保留，備份也會包含。',
+  'settings.clearPricesConfirm': '要刪除全部價格紀錄嗎？刪除後無法復原。',
   'settings.skuNamesHelp': '修正過的品名會依商品編號記住，之後辨識時自動帶入。',
   'settings.clearSkuConfirm': '清除所有記住的品名？',
   'settings.photos': '草稿照片保留天數',

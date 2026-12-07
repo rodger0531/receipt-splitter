@@ -1,0 +1,92 @@
+// Price history: records from reviewed receipts, the previous trip's price, changes, and the table kept beside sessions.
+import 'fake-indexeddb/auto';
+import Dexie from 'dexie';
+import { describe, expect, test } from 'vitest';
+import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
+import { itemKey, unitPriceOf } from '../../src/core/items.ts';
+import { previousPrice, priceChanges, priceHistory, priceRecords } from '../../src/core/prices.ts';
+import type { Session } from '../../src/core/types.ts';
+import { exportBackup, previewBackup, restoreBackup } from '../../src/storage/backup.ts';
+import { AppDB } from '../../src/storage/db.ts';
+import { deleteSession, saveSession } from '../../src/storage/repo.ts';
+
+const trip = (date: string, price: number, opts: { reviewed?: boolean; coupon?: number } = {}): Session => {
+  const milk = newLine({ description: '鮮奶', sku: '123', quantity: 2, unitPrice: price, amount: price * 2 });
+  const lines = [milk];
+  if (opts.coupon) lines.push(newLine({ kind: 'coupon', description: 'COUPON', amount: -opts.coupon, appliesTo: milk.id }));
+  const total = lines.reduce((s, l) => s + l.amount!, 0);
+  return newSession({ date, receipts: [newReceipt({ date, lines, printedTotal: total, reviewed: opts.reviewed ?? true })] });
+};
+
+describe('items', () => {
+  test('the key is the product number, else the normalised name', () => {
+    expect(itemKey({ sku: ' 123 ', description: 'x' })).toBe('123');
+    expect(itemKey({ sku: null, description: '  Hot  Dog ' })).toBe('n:hot dog');
+    expect(itemKey({ sku: null, description: ' ' })).toBeNull();
+  });
+  test('unit price: printed, else amount ÷ quantity, else amount', () => {
+    expect(unitPriceOf({ unitPrice: 5000, amount: 10000, quantity: 2 })).toBe(5000);
+    expect(unitPriceOf({ unitPrice: null, amount: 10000, quantity: 2 })).toBe(5000);
+    expect(unitPriceOf({ unitPrice: null, amount: 10000, quantity: null })).toBe(10000);
+    expect(unitPriceOf({ unitPrice: null, amount: null, quantity: 1 })).toBeNull();
+  });
+});
+
+describe('price records', () => {
+  test('only reviewed receipts that add up; net after linked coupons; returns give none', () => {
+    const [rec] = priceRecords(trip('2026-11-02', 36900, { coupon: 5000 }));
+    expect(rec).toMatchObject({ key: '123', date: '2026-11-02', unitPrice: 36900, quantity: 2, net: 68800 });
+    expect(priceRecords(trip('2026-11-02', 36900, { reviewed: false }))).toEqual([]);
+    const broken = trip('2026-11-02', 36900);
+    broken.receipts[0]!.printedTotal = 1;
+    expect(priceRecords(broken)).toEqual([]);
+    expect(priceRecords({ ...trip('2026-11-02', 36900), returnOf: { sessionId: 'x', name: 'x' } })).toEqual([]);
+  });
+  test('previous price, changes and history', () => {
+    const records = [trip('2026-09-01', 34900), trip('2026-11-02', 36900), trip('2026-12-07', 39900)].flatMap(priceRecords);
+    expect(previousPrice(records, '123', '2026-12-07')?.unitPrice).toBe(36900);
+    expect(previousPrice(records, '123', '2026-09-01')).toBeNull();
+    expect(priceChanges(records)).toMatchObject([{ change: 3000, latest: { date: '2026-12-07' }, previous: { date: '2026-11-02' } }]);
+    expect(priceHistory(records, '123').map((r) => r.unitPrice)).toEqual([39900, 36900, 34900]);
+    // Same price as last time: no change listed.
+    expect(priceChanges([trip('2026-11-02', 36900), trip('2026-12-07', 36900)].flatMap(priceRecords))).toEqual([]);
+  });
+});
+
+describe('price table', () => {
+  test('follows saved sessions, outlives deleted ones, and is backed up', async () => {
+    const db = new AppDB(`test-${crypto.randomUUID()}`);
+    const s = await saveSession(db, trip('2026-11-02', 36900));
+    expect(await db.prices.count()).toBe(1);
+    // Reopened receipt: its prices go until it is reviewed again.
+    await saveSession(db, { ...s, receipts: s.receipts.map((r) => ({ ...r, reviewed: false })) });
+    expect(await db.prices.count()).toBe(0);
+    await saveSession(db, s);
+    await deleteSession(db, s.id);
+    expect(await db.prices.count()).toBe(1);
+
+    const backup = await exportBackup(db);
+    expect(backup.prices).toHaveLength(1);
+    const other = new AppDB(`test-${crypto.randomUUID()}`);
+    const preview = previewBackup(JSON.stringify(backup));
+    if (!preview.ok) throw new Error(preview.errors.join());
+    await restoreBackup(other, preview.backup, 'replace');
+    expect(await other.prices.count()).toBe(1);
+    // An older backup without prices: rebuilt from its sessions.
+    const old = { ...backup, sessions: [trip('2026-12-07', 39900)], prices: undefined };
+    const p2 = previewBackup(JSON.stringify(old));
+    if (!p2.ok) throw new Error(p2.errors.join());
+    await restoreBackup(other, p2.backup, 'replace');
+    expect((await other.prices.toArray()).map((r) => r.unitPrice)).toEqual([39900]);
+  });
+
+  test('upgrading a version 1 database fills the table from its sessions', async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    const v1 = new Dexie(name);
+    v1.version(1).stores({ people: 'id, name', presets: 'id, name', sessions: 'id, updatedAt', skuNames: 'sku', draftPhotos: 'id, sessionId, createdAt', settings: 'key' });
+    await v1.table('sessions').bulkPut([trip('2026-11-02', 36900), trip('2026-12-07', 39900, { reviewed: false })]);
+    v1.close();
+    const db = new AppDB(name);
+    expect((await db.prices.toArray()).map((r) => r.unitPrice)).toEqual([36900]);
+  });
+});

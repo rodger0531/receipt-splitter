@@ -44,6 +44,8 @@ export type ReceiptLine = {
   assignment: Assignment | null; // null = unassigned (falls back to the session default member)
   review: { flagged: boolean; issues: string[]; confirmed: boolean; alternatives: Money[] };
   source: { photoIndex: number; bbox: BBox | null } | null;
+  /** On a return session: the original session line this refunds (in `session.returnOf`). */
+  returnOf?: { receiptId: string; lineId: string };
 };
 
 export type Adjustment = { id: string; label: string; amount: Money; assignment: Assignment | null };
@@ -82,4 +84,6 @@ export type Session = {
   receipts: Receipt[];
   /** Transfers marked as paid on Settle; a mark counts only while the same transfer (people and amount) is still due. */
   paidTransfers?: { from: string; to: string; amount: Money }[];
+  /** A return: refunds for lines of an earlier session, settled on their own. */
+  returnOf?: { sessionId: string; name: string };
 };

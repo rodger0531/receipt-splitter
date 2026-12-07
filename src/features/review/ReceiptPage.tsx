@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { itemKey, unitPriceOf } from '../../core/items.ts';
+import { previousPrice, type PriceRecord } from '../../core/prices.ts';
 import { newId, newLine } from '../../core/factory.ts';
 import { formatMoney } from '../../core/money.ts';
 import { nextReviewAction, receiptStatus } from '../../core/session.ts';
@@ -19,6 +22,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
   const session = useSession(id);
   const [flaggedFirst, setFlaggedFirst] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
+  const prices = useLiveQuery(() => db.prices.toArray(), []);
   if (!session) return null;
   const index = session.receipts.findIndex((r) => r.id === receiptId);
   const receipt = session.receipts[index];
@@ -35,6 +39,14 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
 
   const lines = flaggedFirst ? [...receipt.lines].sort((a, b) => Number(b.review.flagged && !b.review.confirmed) - Number(a.review.flagged && !a.review.confirmed)) : receipt.lines;
   const items = receipt.lines.filter((l) => l.kind === 'item');
+  // An item's price against the last trip it was bought on (a day before this receipt).
+  const day = receipt.date ?? session.date;
+  const priceChange = (l: ReceiptLine): PriceChangeInfo | undefined => {
+    const key = l.kind === 'item' ? itemKey(l) : null;
+    const now = unitPriceOf(l);
+    const previous = key && day && now !== null && prices ? previousPrice(prices, key, day) : null;
+    return previous && now !== null && now !== previous.unitPrice ? { previous, change: now - previous.unitPrice } : undefined;
+  };
 
   const addLine = () => {
     const l = newLine({ description: '' });
@@ -202,6 +214,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
               line={l}
               receipt={receipt}
               items={items}
+              price={priceChange(l)}
               open={open === l.id}
               onToggle={() => setOpen(open === l.id ? null : l.id)}
               editLine={(recipe) => void editLine(l.id, recipe)}
@@ -324,10 +337,14 @@ function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
   );
 }
 
-function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMove, onDelete, t }: {
+type PriceChangeInfo = { previous: PriceRecord; change: number };
+
+function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMove, onMove, onDelete, t }: {
   line: ReceiptLine;
   receipt: Receipt;
   items: ReceiptLine[];
+  /** The unit price differs from the last trip's. */
+  price?: PriceChangeInfo;
   open: boolean;
   onToggle: () => void;
   editLine: (recipe: (l: ReceiptLine) => void) => void;
@@ -359,6 +376,11 @@ function LineRow({ line, receipt, items, open, onToggle, editLine, canMove, onMo
             {linked && <span>→ {linked.description}</span>}
             {needsCheck && <Badge tone="amber">{t('line.flagged')}</Badge>}
             {line.review.issues.includes('name_from_memory') && <Badge tone="teal">{t('line.fromMemory')}</Badge>}
+            {price && (
+              <Badge tone={price.change > 0 ? 'amber' : 'green'}>
+                {t(price.change > 0 ? 'line.priceUp' : 'line.priceDown', { amount: formatMoney(Math.abs(price.change)), date: price.previous.date.slice(5).replace('-', '/'), price: formatMoney(price.previous.unitPrice) })}
+              </Badge>
+            )}
           </div>
         </div>
         <span className={`tabular-nums ${line.amount === null ? 'text-danger' : line.amount < 0 ? 'text-positive' : ''}`}>{line.amount === null ? t('line.unknownAmount') : formatMoney(line.amount)}</span>

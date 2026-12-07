@@ -44,6 +44,7 @@ export const lineSchema = z.object({
   assignment: assignmentSchema.nullable(),
   review: z.object({ flagged: z.boolean(), issues: z.array(z.string()), confirmed: z.boolean(), alternatives: z.array(money) }),
   source: z.object({ photoIndex: z.number().int(), bbox: bbox.nullable() }).nullable(),
+  returnOf: z.object({ receiptId: id, lineId: id }).optional(),
 });
 
 const paymentSchema = z.discriminatedUnion('kind', [
@@ -80,6 +81,7 @@ export const sessionSchema = z.object({
   defaultMemberId: id.nullable(),
   receipts: z.array(receiptSchema),
   paidTransfers: z.array(z.object({ from: id, to: id, amount: money })).optional(),
+  returnOf: z.object({ sessionId: id, name: z.string().max(80) }).optional(),
 }).superRefine((s, ctx) => {
   // A member listed twice would be charged twice (and someone else skipped); a receipt twice, counted twice.
   const dup = (ids: string[]) => ids.find((x, i) => ids.indexOf(x) !== i);
@@ -91,6 +93,19 @@ export const sessionSchema = z.object({
 
 export const skuNameSchema = z.object({ sku: z.string().min(1).max(20), name: z.string().min(1).max(200), updatedAt: z.string() });
 
+export const priceRecordSchema = z.object({
+  id,
+  key: z.string().min(1).max(210),
+  sku: z.string().max(20).nullable(),
+  description: z.string().max(200),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  unitPrice: money,
+  quantity: z.number().int().positive(),
+  net: money,
+  sessionId: id,
+  receiptId: id,
+});
+
 export const BACKUP_FORMAT = 'receipt-splitter-backup';
 export const backupSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
@@ -100,6 +115,8 @@ export const backupSchema = z.object({
   presets: z.array(presetSchema),
   sessions: z.array(sessionSchema),
   skuNames: z.array(skuNameSchema),
+  /** Added later: older backups have none (rebuilt from their sessions on restore). */
+  prices: z.array(priceRecordSchema).optional(),
 });
 export type Backup = z.infer<typeof backupSchema>;
 export type SkuName = z.infer<typeof skuNameSchema>;
