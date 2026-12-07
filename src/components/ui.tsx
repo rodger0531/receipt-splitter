@@ -244,7 +244,8 @@ function contrastingText(color: string): string {
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   };
   const luminance = 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
-  return luminance > Math.sqrt(0.05 * 1.05) - 0.05 ? '#000' : '#fff';
+  // Dark text is the app's own body ink (slate-900), not pure black.
+  return luminance > Math.sqrt(0.05 * 1.05) - 0.05 ? 'var(--color-slate-900)' : '#fff';
 }
 
 function pieGradient(filled: string, empty: string, boundary: string): string {
@@ -264,18 +265,23 @@ export function MemberChip({ member, active, dashed, onClick, size = 'md', equal
   const share = count ? `1/${count}` : undefined;
   const boundary = count && count > 1 ? `${1 / count}turn` : undefined;
   const text = count ? contrastingText(member.color) : undefined;
-  const style = active ? {
-    backgroundColor: member.color,
-    backgroundImage: boundary ? pieGradient(member.color, '#fff', boundary) : undefined,
-    borderColor: member.color,
-    color: text,
-  } : { borderColor: member.color, color: member.color };
-  const initials = boundary && text ? (
-    <span className="bg-clip-text text-transparent forced-colors:text-[ButtonText]" style={{ backgroundImage: pieGradient(text, '#000', boundary) }}>
+  // A split shows its share as a pie on the rim, and the initials on a solid hub in the middle,
+  // so no slice edge ever runs through the letters. The rest of the rim is a tint, never white,
+  // so a split chip never looks unselected.
+  const style = !active
+    ? { borderColor: member.color, color: member.color }
+    : boundary
+      ? { backgroundImage: pieGradient(member.color, `color-mix(in srgb, ${member.color} 20%, white)`, boundary), borderColor: member.color }
+      : { backgroundColor: member.color, borderColor: member.color, color: text };
+  const hub = size === 'sm' ? 'h-5 min-w-5 px-1' : 'h-7 min-w-7 px-1.5';
+  const initials = boundary ? (
+    <span className={cx('inline-flex items-center justify-center rounded-full', hub)} style={{ backgroundColor: member.color, color: text }}>
       {member.initials}
     </span>
   ) : member.initials;
-  const cls = cx('inline-flex items-center justify-center rounded-full border-2 px-2 font-semibold', dim, active ? 'text-white' : 'bg-white', dashed && !active && 'border-dashed');
+  // With a hub, the chip's side padding matches the rim's width (6 px, or 2 px when small), so the ring stays even around wide initials.
+  const pad = boundary ? (size === 'sm' ? 'px-0.5' : 'px-1.5') : 'px-2';
+  const cls = cx('inline-flex items-center justify-center rounded-full border-2 font-semibold', pad, dim, active ? 'text-white' : 'bg-white', dashed && !active && 'border-dashed');
   return onClick ? (
     <button type="button" className={cls} style={style} onClick={onClick} aria-pressed={!!active} aria-label={member.name} aria-description={share} title={share ? `${member.name} · ${share}` : member.name}>
       {initials}

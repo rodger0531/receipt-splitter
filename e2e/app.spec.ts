@@ -66,14 +66,16 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await r.click();
   await expect(j).toHaveAccessibleDescription('1/2');
   await expect(r).toHaveAccessibleDescription('1/2');
-  const initials = j.getByText('J', { exact: true });
+  // The pie is on the rim; the initials sit on a solid hub in the member's colour, never cut by a slice edge.
+  const hub = j.locator('span', { hasText: 'J' });
   await expect(j).toHaveCSS('background-image', /conic-gradient\(.*180deg/);
-  await expect(initials).toHaveCSS('background-clip', 'text');
-  await expect(initials).toHaveCSS('background-image', /rgb\(255, 255, 255\).*180deg, rgb\(0, 0, 0\) 180deg/);
+  await expect(j).not.toHaveCSS('background-image', /(rgb\(255, 255, 255\)|white) 180deg/);
+  await expect(hub).toHaveCSS('background-image', 'none');
+  await expect(hub).toHaveCSS('background-color', await j.evaluate((el) => getComputedStyle(el).borderTopColor));
   await c.click();
   for (const chip of [j, r, c]) await expect(chip).toHaveAccessibleDescription('1/3');
   await expect(j).toHaveCSS('background-image', /conic-gradient\(.*120deg/);
-  await expect(initials).toHaveCSS('background-image', /conic-gradient\(.*120deg/);
+  await expect(hub).toHaveCSS('background-image', 'none');
   await r.click();
   await expect(j).toHaveAccessibleDescription('1/2');
   await expect(j).toHaveCSS('background-image', /conic-gradient\(.*180deg/);
