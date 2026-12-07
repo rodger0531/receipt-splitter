@@ -6,7 +6,7 @@ import type { Receipt } from '../../core/types.ts';
 import { memoEngine, scanPhotos, type OcrMemo, type ScanStage } from '../../ocr/pipeline.ts';
 import { extractionToReceipt } from '../../ocr/toReceipt.ts';
 import type { EInvoice } from '../../ocr/einvoice.ts';
-import { applyInvoices } from '../../ocr/einvoiceReceipt.ts';
+import { applyInvoices, onlyAnInvoice } from '../../ocr/einvoiceReceipt.ts';
 import { findInvoices } from '../../ocr-browser/qr.ts';
 import { createBrowserEngine, type BrowserEngine } from '../../ocr-browser/engine.ts';
 import { blobToRgba } from '../../ocr-browser/photos.ts';
@@ -108,16 +108,22 @@ export function CapturePage({ id }: { id: string }) {
     const enginePromise = getEngine();
     try {
       setProgress({ photo: 0, photos: list.length, stage: 'loading' });
+      // E-invoice QR codes first (a fraction of a second per photo): a photo that is only a complete invoice needs no
+      // text read, since its receipt comes from the codes. Most receipts have none (the invoice went to a carrier).
+      const found = await Promise.all(list.map((p) => invoicesIn(p)));
+      if (ctrl.signal.aborted) return;
       const engine = await enginePromise;
       // Decoded one at a time as the scan reaches them: a full-size photo is ~27 MB of pixels.
-      const res = await scanPhotos(memoEngine(engine, memo.current), list.map((p) => () => blobToRgba(p.blob)), { signal: ctrl.signal, onProgress: (p) => setProgress(p) });
+      const res = await scanPhotos(memoEngine(engine, memo.current), list.map((p) => () => blobToRgba(p.blob)), {
+        signal: ctrl.signal,
+        onProgress: (p) => setProgress(p),
+        skipRead: (photo, regions, size) => onlyAnInvoice(found[photo] ?? [], regions, size),
+      });
       if (ctrl.signal.aborted) return; // left the page or cancelled: never save or redirect
       const names = await skuNameMap(db);
       const read = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
       // A secondary source: invoice QR codes check a Costco receipt's total, or are another shop's receipt.
-      const invoices: { photo: number; invoice: EInvoice }[] = [];
-      for (const [photo, p] of list.entries()) for (const invoice of await invoicesIn(p)) invoices.push({ photo, invoice });
-      if (ctrl.signal.aborted) return;
+      const invoices = found.flatMap((inPhoto, photo) => inPhoto.map((invoice) => ({ photo, invoice })));
       const receipts = applyInvoices(res, read, invoices, list.map((p) => p.id), { merchant: (sellerId) => t('einvoice.merchant', { id: sellerId }), unlisted: t('einvoice.unlisted') });
       // Invoices already in the session are not added again (acceptReceipts skips them): say so.
       const saved = new Set((await db.sessions.get(id))?.receipts.map((r) => r.invoiceNumber).filter(Boolean));

@@ -96,6 +96,15 @@ describe('scan pipeline with a fake engine', () => {
     expect(receipt.lines[0]!.description).toBe('牛肉捲 (memory)');
     expect(receipt.lines[0]!.review.issues).toContain('name_from_memory');
   });
+  test('a photo the caller skips is not read (an invoice read from its QR codes)', async () => {
+    const engine = fakeEngine([fixture('clean-food-court.txt'), fixture('clean-food-court.txt')]);
+    const blank = rgba(10, 10, [255, 255, 255]);
+    const asked: number[] = [];
+    const res = await scanPhotos(engine, [blank, blank], { localize: false, skipRead: (photo, regions) => (asked.push(regions.length), photo === 0) });
+    expect(asked).toEqual([1, 1]);
+    expect(engine.calls).toBe(1); // photo 2 only
+    expect(res.receipts).toHaveLength(1);
+  });
   test('cancellation stops the scan', async () => {
     const ctrl = new AbortController();
     ctrl.abort();

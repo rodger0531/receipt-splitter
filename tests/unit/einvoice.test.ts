@@ -4,8 +4,8 @@ import QRCode from 'qrcode';
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt } from '../../src/core/factory.ts';
 import { receiptStatus } from '../../src/core/session.ts';
-import { decodeCodes, invoiceEncoding, parseInvoice } from '../../src/ocr/einvoice.ts';
-import { applyInvoices } from '../../src/ocr/einvoiceReceipt.ts';
+import { decodeCodes, invoiceEncoding, invoicesInImage, parseInvoice } from '../../src/ocr/einvoice.ts';
+import { applyInvoices, onlyAnInvoice } from '../../src/ocr/einvoiceReceipt.ts';
 import type { ScanResult } from '../../src/ocr/pipeline.ts';
 
 // Invoice AB12345678 of 2024-12-07 (ROC 113), NT$1,000 before tax, NT$1,050 total, no buyer, seller 12345675.
@@ -13,9 +13,9 @@ const HEADER = 'AB12345678' + '1131207' + '1234' + '000003E8' + '0000041A' + '00
 const labels = { merchant: (id: string) => `統編 ${id}`, unlisted: 'QR 未列出的品項' };
 
 /** A code drawn as pixels (4 px a module, quiet zone), for jsQR. */
-function render(bytes: Uint8Array) {
+function render(bytes: Uint8Array, scale = 4) {
   const qr = QRCode.create([{ data: bytes, mode: 'byte' }], { errorCorrectionLevel: 'L' });
-  const n = qr.modules.size, scale = 4, quiet = 4, size = (n + quiet * 2) * scale;
+  const n = qr.modules.size, quiet = 4, size = (n + quiet * 2) * scale;
   const data = new Uint8ClampedArray(size * size * 4).fill(255);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++)
@@ -162,4 +162,47 @@ describe('invoices after a scan', () => {
     const out = applyInvoices(twoPhotos, [], [{ photo: 0, invoice }, { photo: 1, invoice }], ['p0', 'p1'], labels);
     expect(out).toHaveLength(1);
   });
+});
+
+describe('photos that need no text read', () => {
+  const size = { width: 1000, height: 1000 };
+  const at = (inv: ReturnType<typeof parseInvoice>, ...where: [number, number][]) => ({ ...inv!, where: where.map(([x, y]) => ({ x, y })) });
+  const complete = at(parseInvoice(`${HEADER}:**********:1:1:1:鮮奶:1:1050`), [0.3, 0.6], [0.7, 0.6]);
+  const partial = at(parseInvoice(`${HEADER}:**********:1:2:1:鮮奶:1:600`), [0.3, 0.6], [0.7, 0.6]);
+  const region = (x0: number, x1: number, headerText: string[] = []) => ({ x0, y0: 0, x1, y1: 1000, anchored: headerText.length > 0, headerText });
+  test('one complete invoice, every region holding one of its codes, no Costco header: skip', () => {
+    // The paper with the left code, and a column made by the right code beside it.
+    expect(onlyAnInvoice([complete], [region(100, 520, ['台北市松山區民生東路100號']), region(520, 900)], size)).toBe(true);
+    expect(onlyAnInvoice([complete], [], size)).toBe(true);
+  });
+  test('anything less certain is read as usual', () => {
+    expect(onlyAnInvoice([], [region(0, 1000)], size)).toBe(false); // no invoice
+    expect(onlyAnInvoice([partial], [region(0, 1000)], size)).toBe(false); // items left out: may be a Costco receipt
+    expect(onlyAnInvoice([complete], [region(0, 1000, ['COSTCO WHOLESALE'])], size)).toBe(false); // a Costco receipt
+    expect(onlyAnInvoice([complete], [region(100, 900), region(900, 1000)], size)).toBe(false); // another receipt beside it
+    expect(onlyAnInvoice([complete, complete], [region(0, 1000)], size)).toBe(false); // two invoices
+    // Where the codes are unknown: only a photo with a single region.
+    const nowhere = { ...complete, where: undefined };
+    expect(onlyAnInvoice([nowhere], [region(0, 1000)], size)).toBe(true);
+    expect(onlyAnInvoice([nowhere], [region(0, 500), region(500, 1000)], size)).toBe(false);
+  });
+});
+
+test('both codes of an invoice found in one image, paired, with where they are', () => {
+  // Printed at the same size, as on an invoice: the shorter right code has bigger modules (identical module sizes side
+  // by side confuse jsQR's finder-pattern search, which no real invoice does).
+  const left = render(new TextEncoder().encode(`${HEADER}:**********:1:2:1:鮮奶:1:600:`), 4);
+  const right = render(new TextEncoder().encode('**麵包:1:450'), 7);
+  // Side by side on a white image: left code, gap, right code.
+  const gap = 40, w = left.size + gap + right.size, h = Math.max(left.size, right.size);
+  const data = new Uint8ClampedArray(w * h * 4).fill(255);
+  const put = (src: ReturnType<typeof render>, dx: number) => {
+    for (let y = 0; y < src.size; y++) data.set(src.data.subarray(y * src.size * 4, (y + 1) * src.size * 4), (y * w + dx) * 4);
+  };
+  put(left, 0);
+  put(right, left.size + gap);
+  const [inv] = invoicesInImage(jsQR, { data, width: w, height: h });
+  expect(inv?.items.map((i) => i.name)).toEqual(['鮮奶', '麵包']);
+  expect(inv?.complete).toBe(true);
+  expect(inv?.where?.map((c) => c.x < 0.5)).toEqual([true, false]);
 });

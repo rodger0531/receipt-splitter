@@ -79,6 +79,11 @@ export type ScanOptions = {
   marks?: boolean;
   signal?: AbortSignal;
   onProgress?: (p: { photo: number; photos: number; stage: ScanStage }) => void;
+  /**
+   * Asked once a photo's receipt regions are found: true skips reading their text (a photo that is only an e-invoice,
+   * whose QR codes already give the whole receipt). The photo then yields no receipts here.
+   */
+  skipRead?: (photo: number, regions: readonly Region[], size: { width: number; height: number }) => boolean;
 };
 
 const POSTCODE_RE = /[市縣]\s*\S{1,4}[區鄉鎮市]\s*\d{3}/; // "台北市 內湖區 114"
@@ -238,6 +243,7 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
         }
       }
     }
+    if (opts.skipRead?.(photo, regions, { width: img.width, height: img.height })) continue;
     for (const region of regions) {
       check();
       progress('read');

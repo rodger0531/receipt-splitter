@@ -5,7 +5,7 @@ import { MINOR_PER_UNIT } from '../core/money.ts';
 import { receiptStatus } from '../core/session.ts';
 import type { Receipt, ReceiptLine } from '../core/types.ts';
 import type { EInvoice } from './einvoice.ts';
-import type { ScanResult } from './pipeline.ts';
+import type { Region, ScanResult } from './pipeline.ts';
 
 const minor = (ntd: number) => Math.round(ntd * MINOR_PER_UNIT);
 
@@ -71,6 +71,21 @@ function totalIsCertain(r: Receipt): boolean {
 
 /** Printed in a Costco receipt's header (as read by the layout pass). */
 const COSTCO_RE = /costco|好市多|wholesale/i;
+
+/**
+ * A photo whose text need not be read: it holds one invoice whose QR codes list every item and add up to its total,
+ * and every receipt region the layout pass found in it is that invoice (holds one of its codes; the two codes side by
+ * side often make a print column each), none with a Costco header. Its OCR would only be replaced by the codes (see
+ * applyInvoices). Anything less certain (another region, a Costco header, a partial item list, which may be a Costco
+ * receipt whose header was not read) is read as usual. `size`: the image the regions are in.
+ */
+export function onlyAnInvoice(invoices: readonly EInvoice[], regions: readonly Region[], size: { width: number; height: number }): boolean {
+  const inv = invoices[0];
+  if (invoices.length !== 1 || !inv!.complete || regions.some((r) => COSTCO_RE.test(r.headerText.join(' ')))) return false;
+  if (!inv!.where?.length) return regions.length <= 1; // where the codes are is unknown: only a photo with one region
+  const holdsCode = (r: Region) => inv!.where!.some((c) => c.x * size.width >= r.x0 && c.x * size.width <= r.x1 && c.y * size.height >= r.y0 && c.y * size.height <= r.y1);
+  return regions.every(holdsCode);
+}
 
 /**
  * Whether what OCR read is a Costco receipt: its header names Costco, or most of its items carry Costco item numbers.

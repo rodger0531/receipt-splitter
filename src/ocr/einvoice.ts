@@ -18,6 +18,8 @@ export type EInvoice = {
   items: InvoiceItem[];
   /** Every item of the invoice is listed, and they add up to the total. */
   complete: boolean;
+  /** Where its codes are in the photo (centres; in pixels from decodeCodes, fractions of the photo from findInvoices), when known. */
+  where?: { x: number; y: number }[];
 };
 
 const HEADER_RE = /^([A-Z]{2}\d{8})(\d{3})(\d{2})(\d{2})(\d{4})([0-9A-Fa-f]{8})([0-9A-Fa-f]{8})(\d{8})(\d{8})/;
@@ -116,6 +118,42 @@ export function decodeCodes(found: readonly (FoundCode | Uint8Array)[]): EInvoic
     const right = partner(l);
     if (right) used.add(right);
     const inv = parseInvoice(text(l.bytes), right ? text(right.bytes) : null);
-    return inv ? [inv] : [];
+    if (!inv) return [];
+    const where = [l, right].flatMap((c) => (c && c.x !== undefined && c.y !== undefined ? [{ x: c.x, y: c.y }] : []));
+    return [where.length ? { ...inv, where } : inv];
   });
+}
+
+/** jsQR's call shape (passed in, so this module stays free of the library, which loads only when a scan needs it). */
+export type QrReader = (
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  opts: { inversionAttempts: 'dontInvert' },
+) => { binaryData: number[]; location: Record<'topLeftCorner' | 'topRightCorner' | 'bottomLeftCorner' | 'bottomRightCorner', { x: number; y: number }> } | null;
+
+/** An invoice has two codes; a photo may hold two invoices. */
+const MAX_CODES = 4;
+
+/**
+ * Every invoice whose codes are in an RGBA image (blanked in place as they are found). Code centres come back as
+ * fractions of the image, to compare with receipt regions found at another scale.
+ */
+export function invoicesInImage(read: QrReader, img: { data: Uint8ClampedArray; width: number; height: number }): EInvoice[] {
+  const codes: FoundCode[] = [];
+  for (let n = 0; n < MAX_CODES; n++) {
+    const code = read(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    if (!code) break;
+    // One code per call: note where it is (to pair left and right codes), blank it and look again.
+    const l = code.location;
+    const xs = [l.topLeftCorner.x, l.topRightCorner.x, l.bottomLeftCorner.x, l.bottomRightCorner.x];
+    const ys = [l.topLeftCorner.y, l.topRightCorner.y, l.bottomLeftCorner.y, l.bottomRightCorner.y];
+    const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2;
+    codes.push({ bytes: Uint8Array.from(code.binaryData), x: mid(xs), y: mid(ys), size: Math.max(...xs) - Math.min(...xs) });
+    const pad = (Math.max(...xs) - Math.min(...xs)) * 0.1;
+    const x0 = Math.max(0, Math.floor(Math.min(...xs) - pad)), x1 = Math.min(img.width, Math.ceil(Math.max(...xs) + pad));
+    const y0 = Math.max(0, Math.floor(Math.min(...ys) - pad)), y1 = Math.min(img.height, Math.ceil(Math.max(...ys) + pad));
+    for (let y = y0; y < y1; y++) img.data.fill(255, (y * img.width + x0) * 4, (y * img.width + x1) * 4);
+  }
+  return decodeCodes(codes).map((inv) => (inv.where ? { ...inv, where: inv.where.map((c) => ({ x: c.x / img.width, y: c.y / img.height })) } : inv));
 }
