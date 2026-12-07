@@ -460,3 +460,19 @@ test('breadcrumbs: where each page is, every level a link; Home alone has no ›
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(where).toBeVisible();
 });
+
+test('splash: shown when the site opens, gone by itself or with a tap, never on moving between pages', async ({ page }) => {
+  await page.goto('./');
+  const splash = page.getByTestId('splash');
+  await expect(splash).toContainText('沒有情色，只有金額。');
+  await expect(splash).toContainText('No nudity. Just numbers.');
+  await expect(splash).toHaveCount(0, { timeout: 3000 }); // about 1.5 s
+  await page.getByRole('button', { name: '設定' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
+  await expect(splash).toHaveCount(0);
+  // A tap skips it.
+  await page.reload();
+  await expect(splash).toBeVisible();
+  await splash.click();
+  await expect(splash).toHaveCount(0);
+});

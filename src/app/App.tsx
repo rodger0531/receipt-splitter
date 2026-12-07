@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { ConfirmHost, ToastHost } from '../components/ui.tsx';
 import { db, requestPersistence } from '../storage/db.ts';
 import { getSetting, purgeDraftPhotos } from '../storage/repo.ts';
 import { routePath, useRoute } from './router.ts';
 import { cacheFallbackCoreIfNeeded, cachePaddleAssets } from '../ocr-browser/warmup.ts';
 import { StatusBar } from './Shell.tsx';
+import { Splash } from './Splash.tsx';
 import { HomePage } from '../features/home/HomePage.tsx';
 
 // Home is in the main bundle; every other page is its own chunk (the capture page also pulls in the
@@ -32,6 +33,9 @@ const InsightsPage = lazy(pages.insights);
 
 export function App() {
   const route = useRoute();
+  // The opening screen, once per visit to the site (not on every page change).
+  const [splash, setSplash] = useState(true);
+  const endSplash = useCallback(() => setSplash(false), []);
   useEffect(() => {
     void requestPersistence();
     void getSetting(db, 'photoRetentionDays', 7).then((days) => purgeDraftPhotos(db, days));
@@ -88,6 +92,7 @@ export function App() {
       <Suspense fallback={<p className="p-6 text-center text-muted">…</p>}>{page}</Suspense>
       <ConfirmHost />
       <ToastHost />
+      {splash && <Splash onDone={endSplash} />}
     </div>
   );
 }
