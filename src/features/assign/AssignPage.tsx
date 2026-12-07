@@ -323,7 +323,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
   const allocation = c.origin === 'manual' ? c.allocation : null;
   const involved = new Set(allocation ? allocationMembers(allocation) : []);
   // Each chip reads out that member's exact part of the line: 1/n for equal splits, a percentage for custom ones.
-  // Only a custom split draws it as a pie: an equal split is solid chips, and the line under the name says the amount each.
+  // Any part under the whole line is drawn as a pie on the rim; the line under the name gives the exact amounts.
   const ids = session.members.map((m) => m.personId);
   const ratios = allocation && validateAllocation(allocation, c.net ?? 0, ids).length === 0 ? allocationRatios(allocation, c.net) : null;
   const equal = allocation?.kind === 'sole' || allocation?.kind === 'equal';
@@ -362,7 +362,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
       {!selecting && !voided && (
         <div className="flex flex-wrap items-center gap-2">
           {session.members.map((m) => (
-            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} share={shareOf(m.personId)} pie={!equal} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
+            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} share={shareOf(m.personId)} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
           ))}
           {/* A toggle: pressed while everyone is on the line, and tapping it then clears the line. */}
           <button type="button" onClick={onAll} aria-pressed={allIn} aria-label={t('assign.everyone')} title={t('assign.everyone')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${allIn ? 'border-pressed bg-pressed text-on-fill' : 'border-line-strong bg-card text-secondary'}`}>

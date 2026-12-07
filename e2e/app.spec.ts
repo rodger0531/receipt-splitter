@@ -66,18 +66,25 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await r.click();
   await expect(j).toHaveAccessibleDescription('1/2');
   await expect(r).toHaveAccessibleDescription('1/2');
-  // An equal split keeps solid chips; the line under the name says who splits it and the amount each.
-  await expect(j).toHaveCSS('background-image', 'none');
-  await expect(r).toHaveCSS('background-image', 'none');
+  // Every split draws its part as a pie on the rim; the initials sit on a solid hub in the member's colour, never cut by a
+  // slice edge. The line under the name says who splits it and the amount each.
+  const hub = j.locator('span', { hasText: 'J' });
+  await expect(j).toHaveCSS('background-image', /conic-gradient\(.*180deg/);
+  await expect(j).not.toHaveCSS('background-image', /(rgb\(255, 255, 255\)|white) 180deg/);
+  await expect(hub).toHaveCSS('background-image', 'none');
+  await expect(hub).toHaveCSS('background-color', await j.evaluate((el) => getComputedStyle(el).borderTopColor));
   await expect(row).toContainText('R·J 平分 · 各 NT$209.50');
   await c.click();
   for (const chip of [j, r, c]) await expect(chip).toHaveAccessibleDescription('1/3');
-  for (const chip of [j, r, c]) await expect(chip).toHaveCSS('background-image', 'none');
+  await expect(j).toHaveCSS('background-image', /conic-gradient\(.*120deg/);
   await expect(row).toContainText('全部人平分 · 各 NT$139.67');
   await r.click();
   await expect(j).toHaveAccessibleDescription('1/2');
+  await expect(j).toHaveCSS('background-image', /conic-gradient\(.*180deg/);
+  await expect(r).toHaveCSS('background-image', 'none');
   await c.click();
   await expect(j).toHaveAccessibleDescription('1/1');
+  await expect(j).toHaveCSS('background-image', 'none');
   await expect(row).toContainText('歸 J');
   // 全 is a toggle: everyone on, then everyone off.
   const all = row.getByRole('button', { name: '全部人', exact: true });
@@ -97,13 +104,8 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await sheet.getByRole('button', { name: '儲存', exact: true }).click();
   await expect(j).toHaveAccessibleDescription('25%');
   await expect(r).toHaveAccessibleDescription('75%');
-  // Only a custom split draws the pie: on the rim, with the initials on a solid hub in the member's colour, never cut by a slice edge.
   await expect(j).toHaveCSS('background-image', /conic-gradient\(.*90deg/);
-  await expect(j).not.toHaveCSS('background-image', /(rgb\(255, 255, 255\)|white) 90deg/);
   await expect(r).toHaveCSS('background-image', /conic-gradient\(.*270deg/);
-  const hub = j.locator('span', { hasText: 'J' });
-  await expect(hub).toHaveCSS('background-image', 'none');
-  await expect(hub).toHaveCSS('background-color', await j.evaluate((el) => getComputedStyle(el).borderTopColor));
   await expect(row).toContainText('R NT$314.25 · J NT$104.75');
   // A custom split with everyone on it: 全 would clear it, so it asks first. Cancel keeps the numbers.
   await all.click();
