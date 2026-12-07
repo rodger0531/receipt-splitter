@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt } from '../../src/core/factory.ts';
 import { receiptStatus } from '../../src/core/session.ts';
 import { decodeCodes, invoiceEncoding, invoicesInImage, parseInvoice } from '../../src/ocr/einvoice.ts';
-import { applyInvoices, onlyAnInvoice } from '../../src/ocr/einvoiceReceipt.ts';
+import { applyInvoices, onlyAnInvoice, skipTextRead } from '../../src/ocr/einvoiceReceipt.ts';
 import type { ScanResult } from '../../src/ocr/pipeline.ts';
 
 // Invoice AB12345678 of 2024-12-07 (ROC 113), NT$1,000 before tax, NT$1,050 total, no buyer, seller 12345675.
@@ -185,6 +185,11 @@ describe('photos that need no text read', () => {
     const nowhere = { ...complete, where: undefined };
     expect(onlyAnInvoice([nowhere], [region(0, 1000)], size)).toBe(true);
     expect(onlyAnInvoice([nowhere], [region(0, 500), region(500, 1000)], size)).toBe(false);
+  });
+  test('only in a scan of that one photo: in several, it may be the bottom of a long receipt started in another', () => {
+    const regions = [region(100, 520), region(520, 900)];
+    expect(skipTextRead(1, [complete], regions, size)).toBe(true);
+    expect(skipTextRead(2, [complete], regions, size)).toBe(false);
   });
 });
 

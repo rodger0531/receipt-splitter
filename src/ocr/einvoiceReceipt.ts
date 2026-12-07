@@ -88,6 +88,15 @@ export function onlyAnInvoice(invoices: readonly EInvoice[], regions: readonly R
 }
 
 /**
+ * Whether a scan may skip a photo's text read: only in a scan of that one photo. With several photos, a photo may be
+ * the bottom of a long receipt that starts in another (its header there): skipped, the receipt would lose its lower
+ * half and the codes would add the same items again as a receipt of their own.
+ */
+export function skipTextRead(photosInScan: number, invoices: readonly EInvoice[], regions: readonly Region[], size: { width: number; height: number }): boolean {
+  return photosInScan === 1 && onlyAnInvoice(invoices, regions, size);
+}
+
+/**
  * Whether what OCR read is a Costco receipt: its header names Costco, or most of its items carry Costco item numbers.
  * Not "a header was found": a shop's address alone looks like a receipt header to the layout pass.
  */
