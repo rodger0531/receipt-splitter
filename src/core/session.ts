@@ -75,7 +75,7 @@ export function receiptStatus(r: Receipt): ReceiptStatus {
   };
 }
 
-/** The one thing to do next on a receipt, in order of what blocks it most. Null once reviewed. */
+/** The one thing to do next on a receipt, in order of what blocks it most. Null once reviewed (unless it no longer adds up). */
 export type ReviewAction =
   | { kind: 'unknown'; lineId: string; count: number }
   | { kind: 'check'; lineId: string; count: number; suspect: { lineId: string; amount: number } | null }
@@ -85,8 +85,9 @@ export type ReviewAction =
   | { kind: 'done' };
 
 export function nextReviewAction(r: Receipt, lineOrder: readonly string[] = r.lines.map((l) => l.id)): ReviewAction | null {
-  if (r.reviewed) return null;
   const st = receiptStatus(r);
+  // Reviewed and still sound: nothing to do. A receipt marked reviewed that no longer adds up (an old backup) still says what to fix.
+  if (r.reviewed && st.canMarkReviewed) return null;
   const first = (ids: string[]) => lineOrder.find((id) => ids.includes(id)) ?? ids[0]!;
   if (st.unknownLines.length) return { kind: 'unknown', lineId: first(st.unknownLines), count: st.unknownLines.length };
   // A line whose other reading closes the difference exactly (unconfirmed lines first).

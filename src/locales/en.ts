@@ -327,6 +327,7 @@ export const en = {
   'settle.allPaid': 'All paid',
   'settle.paidCount': '{paid} of {n} paid',
   'settle.markPaid': 'Mark {from} → {to} as paid',
+  'assign.replaceCustom': 'Clear this custom split? The line will be split equally between the people left on it.',
   'settle.perPerson': 'Per person',
 } as const;
 

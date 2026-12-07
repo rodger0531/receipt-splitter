@@ -52,3 +52,16 @@ describe('transfers marked as paid', () => {
     expect(s.paidTransfers).toEqual([]);
   });
 });
+
+describe('review findings', () => {
+  test('an empty session is not settled (it shows as in progress, with Scan next)', () => {
+    const p = sessionProgress(newSession({ members }));
+    expect(p).toMatchObject({ settled: false, next: 'scan' });
+  });
+  test('a split that no longer fits the line sends the user to Assign', () => {
+    // Fixed NT$300 + rest on a line now read as NT$250.
+    const line = newLine({ amount: 25000, assignment: { allocation: { kind: 'fixed', fixed: [{ memberId: 'J', amount: 30000 }], remainder: { kind: 'sole', memberId: 'R' } }, origin: 'manual' } });
+    const r = newReceipt({ printedTotal: 25000, lines: [line], payment: { kind: 'single', memberId: 'R' } });
+    expect(sessionProgress(newSession({ members, receipts: [r] }))).toMatchObject({ next: 'assign', unassigned: 1, settled: false });
+  });
+});

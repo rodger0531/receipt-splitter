@@ -328,5 +328,6 @@ export const zhTW: Record<MessageKey, string> = {
   'settle.allPaid': '全部結清',
   'settle.paidCount': '已轉 {paid}/{n}',
   'settle.markPaid': '標記 {from} → {to} 已轉帳',
+  'assign.replaceCustom': '要清除這個自訂比例嗎？這一項會改為由剩下的人平分。',
   'settle.perPerson': '每人明細',
 };

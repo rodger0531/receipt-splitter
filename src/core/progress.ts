@@ -14,7 +14,7 @@ export type SessionProgress = {
   /** Lines that cost something, and how many someone picked (default-member lines are still open, as on Assign). */
   lines: number;
   picked: number;
-  /** Lines nobody pays for (no pick and no default member): these block settling. */
+  /** Lines to fix on Assign before settling: nobody pays for them (no pick and no default member), or their split is not valid. */
   unassigned: number;
   /** The one obvious next step. */
   next: Step;
@@ -45,7 +45,9 @@ export function sessionProgress(s: Session): SessionProgress {
   const toCheck = s.receipts.filter(needsCheck);
   const cs = s.receipts.flatMap((r) => chargeables(r, s.defaultMemberId)).filter((c) => c.net !== 0);
   const picked = cs.filter((c) => c.origin === 'manual').length;
-  const unassigned = computeOwed(s).problems.filter((p) => p.message === 'unassigned').length;
+  // Every owed problem but an unknown amount (fixed on the receipt) is fixed on Assign: no one on the line, or a split that
+  // no longer fits (fixed amounts over the line's amount, a member no longer in the session).
+  const unassigned = computeOwed(s).problems.filter((p) => p.message !== 'unknown amount').length;
   const st = settleSession(s);
   const transfers = st.ok ? st.transfers : [];
   const next: Step = s.receipts.length === 0 ? 'scan' : toCheck.length ? 'review' : unassigned ? 'assign' : 'settle';
@@ -57,7 +59,7 @@ export function sessionProgress(s: Session): SessionProgress {
     picked,
     unassigned,
     next,
-    settled: st.ok,
+    settled: s.receipts.length > 0 && st.ok, // an empty session settles to nothing, but is not done
     transfers,
     paid: transfers.filter((tr) => isTransferPaid(s, tr)).length,
   };

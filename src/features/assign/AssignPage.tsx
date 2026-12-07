@@ -76,6 +76,16 @@ export function AssignPage({ id }: { id: string }) {
   const done = countable.length - open.length;
   const progress = t('assign.progress', { done, total: countable.length });
 
+  /**
+   * By person: put the picked person on the line, or take them off. A custom split (1 : 2, fixed + rest) would lose its
+   * numbers to a plain equal split, and a row is an easy thing to brush while scrolling, so that asks first.
+   */
+  const tapBrush = async (c: Chargeable, memberId: string) => {
+    const custom = c.origin === 'manual' && (c.allocation?.kind === 'shares' || c.allocation?.kind === 'fixed');
+    if (custom && !(await confirmDialog(t('assign.replaceCustom'), true))) return;
+    assign(c, (current) => toggleMember(current, memberId, order));
+  };
+
   /** Give every line nobody picked yet (including default-member lines) to one person. */
   const restTo = (memberId: string, name: string) => {
     const ids = new Set(open.map((c) => c.id));
@@ -207,7 +217,7 @@ export function AssignPage({ id }: { id: string }) {
               {mode === 'person' && brush ? (
                 <ul className="flex flex-col overflow-hidden rounded-card bg-card shadow-sm ring-1 ring-line">
                   {cs.filter(visible).map((c) => (
-                    <BrushRow key={c.id} c={c} session={session} brush={brush} t={t} onTap={() => assign(c, (current) => toggleMember(current, brush.personId, order))} />
+                    <BrushRow key={c.id} c={c} session={session} brush={brush} t={t} onTap={() => void tapBrush(c, brush.personId)} />
                   ))}
                 </ul>
               ) : cs.filter(visible).map((c) => (

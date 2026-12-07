@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { formatMoney } from '../../core/money.ts';
 import { sessionProgress } from '../../core/progress.ts';
-import type { Session } from '../../core/types.ts';
+import type { Person, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { getSetting, listSessions, startQuickSession } from '../../storage/repo.ts';
 import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
@@ -16,7 +16,8 @@ import { nextLabel, sessionTotal, Steps } from '../common.tsx';
 export function HomePage() {
   const t = useT();
   const sessions = useLiveQuery(() => listSessions(db), []);
-  const hasPeople = useLiveQuery(async () => (await db.people.toArray()).some((p) => !p.archived), []);
+  const people = useLiveQuery(() => db.people.toArray(), []);
+  const hasPeople = people?.some((p) => !p.archived);
   const [busy, setBusy] = useState(false);
 
   /** One tap: new session with last time's people, store the photos, scan on the capture page. */
@@ -41,7 +42,9 @@ export function HomePage() {
   const all = sessions?.map((s) => ({ s, p: sessionProgress(s) })) ?? [];
   const open = all.filter(({ p }) => !p.settled);
   const done = all.filter(({ p }) => p.settled);
-  const last = sessions?.[0];
+  // The people a quick scan will use, as startQuickSession picks them: last session's, with current names and colours,
+  // archived ones dropped.
+  const lastPeople = (sessions?.[0]?.members ?? []).map((m) => people?.find((p) => p.id === m.personId)).filter((p): p is Person => !!p && !p.archived);
 
   return (
     <Page
@@ -67,12 +70,12 @@ export function HomePage() {
             </span>
             <div className="flex min-w-0 flex-col gap-1">
               <h2 className="text-xl font-bold">{busy ? t('home.preparing') : t('home.quickScan')}</h2>
-              {last?.members.length ? (
+              {lastPeople.length ? (
                 <span className="flex flex-wrap items-center gap-1.5 text-sm opacity-90">
                   {t('home.lastPeople')}
                   {/* A thin light ring keeps a teal (or dark) member colour visible on the teal card. */}
-                  {last.members.map((m) => (
-                    <span key={m.personId} className="inline-flex rounded-full ring-2 ring-on-fill/70">
+                  {lastPeople.map((m) => (
+                    <span key={m.id} className="inline-flex rounded-full ring-2 ring-on-fill/70">
                       <MemberChip member={m} size="sm" active />
                     </span>
                   ))}
@@ -104,15 +107,14 @@ export function HomePage() {
           <h2 className="px-1 pt-2 text-sm font-semibold text-muted">{t('home.inProgress')}</h2>
           <ul className="flex flex-col gap-2">
             {open.map(({ s, p }) => (
-              <li key={s.id}>
-                <button className="flex w-full flex-col gap-3 rounded-card bg-card p-4 text-left shadow-sm ring-1 ring-line" onClick={() => navigate({ name: 'session', id: s.id })}>
-                  <SessionHeading s={s} t={t} />
-                  <Steps progress={p} t={t} compact />
-                  <span className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-accent-tint px-3 text-sm font-semibold text-accent-deep">
-                    {t('home.continue', { action: nextLabel(p, t) })}
-                    <Icon name="next" size={14} />
-                  </span>
-                </button>
+              <li key={s.id} className="relative flex flex-col gap-3 rounded-card bg-card p-4 shadow-sm ring-1 ring-line">
+                {/* The session's name is the control; its tap area stretches over the whole card, so the steps stay a real list. */}
+                <SessionHeading s={s} t={t} onOpen={() => navigate({ name: 'session', id: s.id })} />
+                <Steps progress={p} t={t} compact />
+                <span className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-accent-tint px-3 text-sm font-semibold text-accent-deep">
+                  {t('home.continue', { action: nextLabel(p, t) })}
+                  <Icon name="next" size={14} />
+                </span>
               </li>
             ))}
           </ul>
@@ -156,12 +158,18 @@ export function HomePage() {
   );
 }
 
-function SessionHeading({ s, t }: { s: Session; t: T }) {
+function SessionHeading({ s, t, onOpen }: { s: Session; t: T; onOpen: () => void }) {
   const total = sessionTotal(s);
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <div className="truncate font-semibold">{s.name || s.date}</div>
+        <button
+          type="button"
+          onClick={onOpen}
+          className="block max-w-full truncate text-left font-semibold focus-visible:outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:outline-2 focus-visible:after:outline-focus"
+        >
+          {s.name || s.date}
+        </button>
         <div className="text-xs text-muted">
           {s.date} · {t('home.receipts', { n: s.receipts.length })} · {s.members.map((m) => m.initials).join(' ')}
         </div>

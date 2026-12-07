@@ -150,3 +150,12 @@ describe('device preferences', () => {
     expect(readThemePref()).toBe('system');
   });
 });
+
+describe('review actions on a receipt marked reviewed', () => {
+  test('still sound: nothing to do; no longer adds up: says what to fix', () => {
+    const r = newReceipt({ printedTotal: 10000, lines: [newLine({ amount: 10000 })], payment: { kind: 'single', memberId: 'R' }, reviewed: true });
+    expect(nextReviewAction(r)).toBeNull();
+    r.printedTotal = 12000; // e.g. an old backup
+    expect(nextReviewAction(r)).toMatchObject({ kind: 'difference', difference: -2000 });
+  });
+});
