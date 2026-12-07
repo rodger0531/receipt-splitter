@@ -5,7 +5,7 @@ import { getSetting, purgeDraftPhotos } from '../storage/repo.ts';
 import { routePath, useRoute } from './router.ts';
 import { cacheFallbackCoreIfNeeded, cachePaddleAssets } from '../ocr-browser/warmup.ts';
 import { StatusBar } from './Shell.tsx';
-import { Splash } from './Splash.tsx';
+import { Splash, splashDue } from './Splash.tsx';
 import { HomePage } from '../features/home/HomePage.tsx';
 
 // Home is in the main bundle; every other page is its own chunk (the capture page also pulls in the
@@ -33,8 +33,8 @@ const InsightsPage = lazy(pages.insights);
 
 export function App() {
   const route = useRoute();
-  // The opening screen, once per visit to the site (not on every page change).
-  const [splash, setSplash] = useState(true);
+  // The opening screen, once per visit to the site: not on page changes, nor on a reload in the same tab.
+  const [splash, setSplash] = useState(splashDue);
   const endSplash = useCallback(() => setSplash(false), []);
   useEffect(() => {
     void requestPersistence();

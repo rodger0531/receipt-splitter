@@ -461,18 +461,31 @@ test('breadcrumbs: where each page is, every level a link; Home alone has no ›
   await expect(where).toBeVisible();
 });
 
-test('splash: shown when the site opens, gone by itself or with a tap, never on moving between pages', async ({ page }) => {
+test('splash: once per visit, announced and focused, skipped by a tap or any key, no fade with reduced motion', async ({ page, context }) => {
   await page.goto('./');
   const splash = page.getByTestId('splash');
-  await expect(splash).toContainText('沒有情色，只有金額。');
-  await expect(splash).toContainText('No nudity. Just numbers.');
+  await expect(splash).toHaveAccessibleName(/OnlyFunds：沒有情色，只有金額。No nudity\. Just numbers\./);
+  await expect(splash).toBeFocused();
   await expect(splash).toHaveCount(0, { timeout: 3000 }); // about 1.5 s
   await page.getByRole('button', { name: '設定' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
   await expect(splash).toHaveCount(0);
-  // A tap skips it.
+  // A reload in the same tab (an update, iOS reopening the app) does not show it again.
   await page.reload();
-  await expect(splash).toBeVisible();
-  await splash.click();
+  await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
   await expect(splash).toHaveCount(0);
+  // A new visit (another tab) does; a tap skips it.
+  const second = await context.newPage();
+  await second.goto('./');
+  await second.getByTestId('splash').click();
+  await expect(second.getByTestId('splash')).toHaveCount(0);
+  // Any key skips it; with reduced motion it has no fade.
+  const third = await context.newPage();
+  await third.emulateMedia({ reducedMotion: 'reduce' });
+  await third.goto('./');
+  const still = third.getByTestId('splash');
+  await expect(still).toBeVisible();
+  expect(await still.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('none');
+  await third.keyboard.press('x');
+  await expect(still).toHaveCount(0);
 });
