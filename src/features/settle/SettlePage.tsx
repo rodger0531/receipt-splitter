@@ -11,8 +11,9 @@ import { PayerChips } from '../session/PayerChips.tsx';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Button, Card, MemberChip, toast, useHeight } from '../../components/ui.tsx';
-import { download, receiptTitle } from '../common.tsx';
+import { Button, Card, Icon, MemberChip, toast, useHeight } from '../../components/ui.tsx';
+import { download, memberById, receiptTitle } from '../common.tsx';
+import { isTransferPaid, setTransferPaid } from '../../core/progress.ts';
 
 type Problem = { chargeableId: string; message: string };
 type ReceiptOf = (chargeableId: string) => Receipt | undefined;
@@ -45,6 +46,7 @@ export function SettlePage({ id }: { id: string }) {
   const label: SummaryLabel = (key, vars) =>
     key === 'section' ? `${vars?.n} ${t(`section.${vars?.section as 'main'}`)}` : t(`summary.${key}`, vars);
   const summary = ok ? settlementText(session, st, label, detail) : '';
+  const paidCount = st.transfers.filter((tr) => isTransferPaid(session, tr)).length;
   const file = `${session.name || 'session'}-${session.date ?? ''}`.replace(/[^\p{L}\p{N}-]+/gu, '_');
 
   const canShare = typeof navigator.share === 'function';
@@ -162,9 +164,61 @@ export function SettlePage({ id }: { id: string }) {
 
       {ok && (
         <>
+          {/* The result first: who sends whom how much, each ticked off once paid. */}
+          <section className="flex flex-col gap-2" aria-labelledby="transfers-heading">
+            <div className="flex items-baseline justify-between gap-2 px-1">
+              <h2 id="transfers-heading" className="text-xl font-bold">
+                {st.transfers.length === 0 ? t('settle.nothing') : paidCount === st.transfers.length ? t('settle.allPaid') : t('settle.toPay', { n: st.transfers.length - paidCount })}
+              </h2>
+              {st.transfers.length > 0 && <span className="text-sm text-secondary tabular-nums">{t('settle.paidCount', { paid: paidCount, n: st.transfers.length })}</span>}
+            </div>
+            <ul className="flex flex-col gap-2">
+              {st.transfers.map((tr) => {
+                const paid = isTransferPaid(session, tr);
+                const from = memberById(session, tr.from);
+                const to = memberById(session, tr.to);
+                return (
+                  <li key={`${tr.from}-${tr.to}`} className={`flex items-center gap-2 rounded-card p-3 pl-4 ring-1 ring-line ${paid ? 'bg-inset' : 'bg-card shadow-sm'}`}>
+                    {from && <MemberChip member={from} active />}
+                    <Icon name="next" size={14} className="text-muted" />
+                    {to && <MemberChip member={to} active />}
+                    <span className="flex min-w-0 flex-1 flex-col items-end">
+                      <span className={`text-2xl font-bold tabular-nums ${paid ? 'text-muted line-through' : ''}`}>{formatMoney(tr.amount)}</span>
+                      <span className="truncate text-xs text-secondary">
+                        {name(tr.from)} → {name(tr.to)}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      aria-pressed={paid}
+                      aria-label={t('settle.markPaid', { from: name(tr.from), to: name(tr.to) })}
+                      title={t('settle.markPaid', { from: name(tr.from), to: name(tr.to) })}
+                      onClick={() => void mutateSession(id, (s) => setTransferPaid(s, st.transfers, tr, !paid))}
+                      className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-focus ${paid ? 'bg-accent text-on-fill' : 'bg-card text-faint ring-2 ring-line-strong'}`}
+                    >
+                      <Icon name="check" size={18} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+          <Card>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h2 className="font-semibold">{t('summary.preview')}</h2>
+              <div className="flex gap-1" role="tablist" aria-label={t('summary.preview')}>
+                {(['transfers', 'full'] as const).map((d) => (
+                  <Button key={d} role="tab" aria-selected={detail === d} variant={detail === d ? 'primary' : 'secondary'} size="sm" onClick={() => void setSetting(db, 'summaryDetail', d)}>
+                    {t(`summary.detail.${d}`)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <pre className="whitespace-pre-wrap rounded-control bg-inset p-3 font-sans text-sm leading-relaxed">{summary}</pre>
+          </Card>
           <Card>
             <div className="mb-2 flex items-baseline justify-between">
-              <h2 className="font-semibold">{t('common.total')}</h2>
+              <h2 className="font-semibold">{t('settle.perPerson')}</h2>
               <span className="text-lg font-semibold tabular-nums">{formatMoney(st.total)}</span>
             </div>
             <table className="w-full text-sm">
@@ -197,34 +251,6 @@ export function SettlePage({ id }: { id: string }) {
             <p className="mt-2 text-xs text-muted">{st.quantum === 100 ? t('settle.rounding') : t('settle.roundingCents')}</p>
           </Card>
 
-          <Card>
-            <h2 className="mb-2 font-semibold">{t('settle.transfers')}</h2>
-            {st.transfers.length === 0 && <p className="text-sm text-muted">{t('settle.nothing')}</p>}
-            <ul className="flex flex-col gap-2">
-              {st.transfers.map((tr) => (
-                <li key={`${tr.from}-${tr.to}`} className="flex items-center justify-between rounded-control bg-inset p-3 text-base">
-                  <span>
-                    {name(tr.from)} → {name(tr.to)}
-                  </span>
-                  <span className="font-semibold tabular-nums">{formatMoney(tr.amount)}</span>
-                </li>
-              ))}
-            </ul>
-          </Card>
-
-          <Card>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h2 className="font-semibold">{t('summary.preview')}</h2>
-              <div className="flex gap-1" role="tablist" aria-label={t('summary.preview')}>
-                {(['transfers', 'full'] as const).map((d) => (
-                  <Button key={d} role="tab" aria-selected={detail === d} variant={detail === d ? 'primary' : 'secondary'} size="sm" onClick={() => void setSetting(db, 'summaryDetail', d)}>
-                    {t(`summary.detail.${d}`)}
-                  </Button>
-                ))}
-              </div>
-            </div>
-            <pre className="whitespace-pre-wrap rounded-control bg-inset p-3 font-sans text-sm leading-relaxed">{summary}</pre>
-          </Card>
           <details className="rounded-card bg-card p-4 ring-1 ring-line">
             <summary className="font-semibold">{t('settle.moreExports')}</summary>
             <div className="mt-3 grid grid-cols-2 gap-2">
