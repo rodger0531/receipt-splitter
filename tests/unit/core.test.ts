@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import fc from 'fast-check';
 import { formatMoney, parseMoney, toDecimalString } from '../../src/core/money.ts';
 import { frac, floor, add, eq } from '../../src/core/rational.ts';
-import { allocate, validateAllocation } from '../../src/core/allocation.ts';
+import { allocate, allocationRatios, validateAllocation } from '../../src/core/allocation.ts';
 import { chargeables, receiptStatus } from '../../src/core/session.ts';
 import { checkSettlement, roundShares, settleSession } from '../../src/core/settle.ts';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
@@ -65,6 +65,21 @@ describe('allocation', () => {
     expect(validateAllocation({ kind: 'fixed', fixed: [{ memberId: 'J', amount: 200 }], remainder: { kind: 'sole', memberId: 'R' } }, 100, ids)).toContain('fixed amounts exceed the line amount');
     expect(validateAllocation({ kind: 'fixed', fixed: [{ memberId: 'J', amount: 0 }], remainder: { kind: 'sole', memberId: 'R' } }, -100, ids)).toContain('fixed amounts are not allowed on a credit');
     expect(validateAllocation({ kind: 'equal', memberIds: [] }, 100, ids).length).toBeGreaterThan(0);
+  });
+  test('ratios: each member’s exact part of the line, adding up to 1', () => {
+    const shares = allocationRatios({ kind: 'shares', shares: [{ memberId: 'J', weight: 1 }, { memberId: 'R', weight: 3 }] }, null)!;
+    expect(shares.get('J')).toEqual(frac(1, 4));
+    expect(shares.get('R')).toEqual(frac(3, 4));
+    expect(allocationRatios({ kind: 'equal', memberIds: ['a', 'b', 'c'] }, NT(100))!.get('b')).toEqual(frac(1, 3));
+    expect(allocationRatios({ kind: 'sole', memberId: 'J' }, null)!.get('J')).toEqual(frac(1));
+    // Fixed NT$100 of NT$1,000, the rest split R and C: J 1/10, R and C 9/20 each.
+    const fixed: Allocation = { kind: 'fixed', fixed: [{ memberId: 'J', amount: NT(100) }], remainder: { kind: 'equal', memberIds: ['R', 'C'] } };
+    const f = allocationRatios(fixed, NT(1000))!;
+    expect([f.get('J'), f.get('R'), f.get('C')]).toEqual([frac(1, 10), frac(9, 20), frac(9, 20)]);
+    expect(eq([...f.values()].reduce(add, frac(0)), frac(1))).toBe(true);
+    // A fixed split needs the amount.
+    expect(allocationRatios(fixed, null)).toBeNull();
+    expect(allocationRatios(fixed, 0)).toBeNull();
   });
 });
 

@@ -252,19 +252,23 @@ function pieGradient(filled: string, empty: string, boundary: string): string {
   return `conic-gradient(${filled} 0turn ${boundary}, ${empty} ${boundary} 1turn)`;
 }
 
-export function MemberChip({ member, active, dashed, onClick, size = 'md', equalShareCount }: {
+/** A member's part of a line: `ratio` in 0..1 draws the ring; `label` ("1/3", "25%") is read out and shown on hover. */
+export type ChipShare = { ratio: number; label: string };
+
+export function MemberChip({ member, active, dashed, onClick, size = 'md', share: part }: {
   member: Pick<Member, 'initials' | 'color' | 'name'>;
   active?: boolean;
   dashed?: boolean;
   onClick?: () => void;
   size?: 'sm' | 'md';
-  equalShareCount?: number;
+  share?: ChipShare;
 }) {
   const dim = size === 'sm' ? 'h-7 min-w-7 text-xs' : 'h-11 min-w-11 text-sm';
-  const count = active ? equalShareCount : undefined;
-  const share = count ? `1/${count}` : undefined;
-  const boundary = count && count > 1 ? `${1 / count}turn` : undefined;
-  const text = count ? contrastingText(member.color) : undefined;
+  const shown = active ? part : undefined;
+  const share = shown?.label;
+  // A whole line is a solid chip; anything less is a ring (an empty one for a NT$0 part).
+  const boundary = shown && shown.ratio < 1 ? `${Math.max(0, shown.ratio)}turn` : undefined;
+  const text = shown ? contrastingText(member.color) : undefined;
   // A split shows its share as a pie on the rim, and the initials on a solid hub in the middle,
   // so no slice edge ever runs through the letters. The rest of the rim is a tint, never white,
   // so a split chip never looks unselected.

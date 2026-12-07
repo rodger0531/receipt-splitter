@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { allocate, allocationMembers, validateAllocation } from '../../core/allocation.ts';
+import { allocate, allocationMembers, allocationRatios, validateAllocation } from '../../core/allocation.ts';
 import { customEditorValues, describeAllocation, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
 import { chargeables, computeOwed, type Chargeable } from '../../core/session.ts';
@@ -9,7 +9,7 @@ import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, Icon, MemberChip, MoneyInput, Sheet, toast, useHeight } from '../../components/ui.tsx';
+import { Badge, Button, Card, Icon, MemberChip, MoneyInput, type ChipShare, Sheet, toast, useHeight } from '../../components/ui.tsx';
 import { receiptTitle } from '../common.tsx';
 
 type Filter = 'all' | 'unassigned' | string; // or a member id
@@ -215,8 +215,17 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
 }) {
   const allocation = c.origin === 'manual' ? c.allocation : null;
   const involved = new Set(allocation ? allocationMembers(allocation) : []);
-  const equalShareCount = allocation?.kind === 'sole' || allocation?.kind === 'equal' ? involved.size : undefined;
-  const allIn = hasEveryone(allocation, session.members.map((m) => m.personId));
+  // Each chip's ring shows that member's exact part of the line: 1/n for equal splits, a percentage for custom ones.
+  const ids = session.members.map((m) => m.personId);
+  const ratios = allocation && validateAllocation(allocation, c.net ?? 0, ids).length === 0 ? allocationRatios(allocation, c.net) : null;
+  const equal = allocation?.kind === 'sole' || allocation?.kind === 'equal';
+  const shareOf = (memberId: string): ChipShare | undefined => {
+    const r = ratios?.get(memberId);
+    if (!r) return undefined;
+    const ratio = toNumber(r);
+    return { ratio, label: equal ? `1/${involved.size}` : `${Math.round(ratio * 1000) / 10}%` };
+  };
+  const allIn = hasEveryone(allocation, ids);
   const credits = c.lineIds.length - 1;
   const voided = c.net === 0 && credits > 0;
   const custom = allocation && (allocation.kind === 'fixed' || allocation.kind === 'shares') ? describeAllocation(allocation, session.members) : null;
@@ -242,7 +251,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
       {!selecting && !voided && (
         <div className="flex flex-wrap items-center gap-2">
           {session.members.map((m) => (
-            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} equalShareCount={equalShareCount} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
+            <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} share={shareOf(m.personId)} dashed={c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
           ))}
           {/* A toggle: pressed while everyone is on the line, and tapping it then clears the line. */}
           <button type="button" onClick={onAll} aria-pressed={allIn} aria-label={t('assign.everyone')} title={t('assign.everyone')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${allIn ? 'border-slate-700 bg-slate-700 text-white' : 'border-slate-300 bg-white text-slate-600'}`}>

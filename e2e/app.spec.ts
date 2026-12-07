@@ -94,6 +94,20 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   for (const chip of [j, r, c]) await expect(chip).toHaveAttribute('aria-pressed', 'false');
   await j.click();
   await expect(j).toHaveAccessibleDescription('1/1');
+  // A custom split shows each member's percentage on the same ring: J 1 : R 3 → 25% / 75%.
+  await row.getByRole('button', { name: '自訂比例', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('R', { exact: true }).fill('3');
+  await sheet.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(j).toHaveAccessibleDescription('25%');
+  await expect(r).toHaveAccessibleDescription('75%');
+  await expect(j).toHaveCSS('background-image', /conic-gradient\(.*90deg/);
+  await expect(r).toHaveCSS('background-image', /conic-gradient\(.*270deg/);
+  // Back to J alone: 全 (everyone), 全 (nobody), J.
+  await all.click();
+  await all.click();
+  await j.click();
+  await expect(j).toHaveAccessibleDescription('1/1');
   // 衛生紙 → J; 櫻桃 stays with the default member R.
   await page.getByRole('button', { name: '結算', exact: true }).click();
   const transfer = page.getByRole('listitem').filter({ hasText: 'J → R' });

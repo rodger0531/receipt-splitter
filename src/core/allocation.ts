@@ -1,6 +1,6 @@
 // Splitting one chargeable amount between members, exactly.
 import type { Allocation, Money } from './types.ts';
-import { add, frac, sub, sumFrac, ZERO, type Frac } from './rational.ts';
+import { add, div, frac, sub, sumFrac, ZERO, type Frac } from './rational.ts';
 
 export type Shares = Map<string, Frac>;
 
@@ -79,3 +79,16 @@ export function allocate(net: Money, a: Allocation): Shares {
 }
 
 export const sharesTotal = (s: Shares): Frac => sumFrac([...s.values()]);
+
+/**
+ * Each member's exact fraction of the line, adding up to 1. Sole, equal and shares
+ * splits do not depend on the amount; a fixed split does, so it needs a known, non-zero `net`
+ * (null otherwise). Assumes validateAllocation passed.
+ */
+export function allocationRatios(a: Allocation, net: Money | null): Shares | null {
+  if (a.kind !== 'fixed') return allocate(1, a);
+  if (!net) return null;
+  const out: Shares = new Map();
+  for (const [m, v] of allocate(net, a)) out.set(m, div(v, frac(net)));
+  return out;
+}
