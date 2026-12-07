@@ -8,6 +8,16 @@
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <title>分帳 Receipt Splitter</title>
+    <script>
+      // Light or dark before the first paint (src/app/theme.ts keeps it in step afterwards).
+      try {
+        var pref = localStorage.getItem('theme');
+        var dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.mode = dark ? 'dark' : 'light';
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#020617');
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

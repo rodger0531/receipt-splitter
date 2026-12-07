@@ -262,6 +262,10 @@ export const zhTW: Record<MessageKey, string> = {
 
   'settings.title': '設定',
   'settings.language': '語言',
+  'settings.theme': '外觀',
+  'settings.theme.system': '跟隨手機設定',
+  'settings.theme.light': '淺色',
+  'settings.theme.dark': '深色',
   'settings.backup': '備份',
   'settings.backupHelp': '匯出成員、常用組合、分帳紀錄與記住的品名（JSON）。不含照片。',
   'settings.export': '匯出備份',

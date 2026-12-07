@@ -5,6 +5,7 @@ import type { Allocation, ReceiptLine } from '../../src/core/types.ts';
 import { customEditorValues, describeAllocation, everyone, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../src/core/allocationEdit.ts';
 import { parseRoute, routePath, type Route } from '../../src/app/router.ts';
 import { translate } from '../../src/app/i18n.ts';
+import { resolveMode } from '../../src/app/theme.ts';
 import { en } from '../../src/locales/en.ts';
 import { zhTW } from '../../src/locales/zh-TW.ts';
 
@@ -109,5 +110,14 @@ describe('shares → percent', () => {
     expect(sharesToPercent({ a: '1', b: '2' })).toEqual({ a: '33.3', b: '66.7' });
     expect(sharesToPercent({ a: '1', b: '1', c: '1' })).toEqual({ a: '33.4', b: '33.3', c: '33.3' });
     expect(sharesToPercent({ a: '', b: '0' })).toEqual({});
+  });
+});
+
+describe('theme', () => {
+  test('a choice wins; "system" follows the phone', () => {
+    expect(resolveMode('dark', false)).toBe('dark');
+    expect(resolveMode('light', true)).toBe('light');
+    expect(resolveMode('system', true)).toBe('dark');
+    expect(resolveMode('system', false)).toBe('light');
   });
 });

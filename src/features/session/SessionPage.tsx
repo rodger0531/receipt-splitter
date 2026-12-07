@@ -56,7 +56,7 @@ export function SessionPage({ id }: { id: string }) {
             <MemberChip key={m.personId} member={m} size="sm" active dashed={false} />
           ))}
         </span>
-        <span className="text-sm text-accent-strong">{t('common.edit')}</span>
+        <span className="text-sm text-link">{t('common.edit')}</span>
       </button>
 
       <div className="flex items-baseline justify-between px-1 pt-1">
@@ -128,7 +128,7 @@ export function SessionPage({ id }: { id: string }) {
       )}
       <div className="flex flex-wrap justify-center gap-1">
         {next !== 'scan' && (
-          <PhotoPicker className="min-h-11 px-3 text-sm text-accent-strong" onFiles={(f) => void scanPhotos(f)}>
+          <PhotoPicker className="min-h-11 px-3 text-sm text-link" onFiles={(f) => void scanPhotos(f)}>
             <Icon name="camera" size={16} />
             {t('session.addReceipt')}
           </PhotoPicker>

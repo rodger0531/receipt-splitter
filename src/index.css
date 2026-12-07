@@ -40,6 +40,7 @@
   --color-accent-tint: var(--color-teal-100);
   --color-accent-line: var(--color-teal-200);
   --color-focus: var(--color-teal-600);
+  --color-link: var(--color-teal-800); /* teal text: links, ghost buttons */
 
   /* Money direction */
   --color-positive: var(--color-teal-700); /* credits, money back, balanced */
@@ -75,6 +76,65 @@
 :root {
   color-scheme: light;
   -webkit-tap-highlight-color: transparent;
+  --member-lift: 0%; /* how much white member colours take for outlines and pie slices (see MemberChip) */
+}
+
+/*
+ * Night mode: data-mode="dark" is set on <html> by index.html (before the first paint) and src/app/theme.ts,
+ * from the Settings choice or the phone's setting. Only token values change here; components stay as they are.
+ */
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  --member-lift: 38%;
+
+  --color-page: var(--color-slate-950);
+  --color-card: var(--color-slate-900);
+  --color-inset: var(--color-slate-950);
+  --color-subtle: var(--color-slate-800);
+  --color-subtle-strong: var(--color-slate-700);
+  --color-pressed: var(--color-slate-500);
+  --color-inverse: var(--color-slate-700);
+  /* on-fill (white), on-pale (dark) and scrim (black) keep their light values. */
+
+  --color-ink: var(--color-slate-50);
+  --color-ink-soft: var(--color-slate-100);
+  --color-label: var(--color-slate-200);
+  --color-secondary: var(--color-slate-300);
+  --color-muted: var(--color-slate-400);
+  --color-faint: var(--color-slate-500);
+  --color-dim: var(--color-slate-600);
+
+  --color-line-soft: var(--color-slate-800);
+  --color-line: var(--color-slate-700);
+  --color-line-strong: var(--color-slate-600);
+
+  /* accent and accent-strong stay teal-700/800: white text on them keeps its contrast. */
+  --color-accent-deep: var(--color-teal-200);
+  --color-accent-soft: var(--color-teal-950);
+  --color-accent-tint: var(--color-teal-900);
+  --color-accent-line: var(--color-teal-800);
+  --color-focus: var(--color-teal-400);
+  --color-link: var(--color-teal-300);
+
+  --color-positive: var(--color-teal-400);
+  --color-negative: var(--color-red-400);
+
+  --color-warn-strong: var(--color-amber-300);
+  --color-warn-deep: var(--color-amber-200);
+  --color-warn-soft: color-mix(in oklab, var(--color-amber-950) 55%, var(--color-slate-900));
+  --color-warn-tint: var(--color-amber-900);
+  --color-warn-line: var(--color-amber-800);
+
+  --color-danger: var(--color-red-400);
+  --color-danger-strong: var(--color-red-300);
+  --color-danger-deep: var(--color-red-200);
+  --color-danger-faint: var(--color-red-900);
+  --color-danger-soft: color-mix(in oklab, var(--color-red-950) 55%, var(--color-slate-900));
+  --color-danger-tint: var(--color-red-900);
+  --color-danger-line: var(--color-red-900);
+
+  --color-success-strong: var(--color-emerald-200);
+  --color-success-tint: var(--color-emerald-900);
 }
 html, body, #root { height: 100%; }
 body {

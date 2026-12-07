@@ -261,6 +261,10 @@ export const en = {
 
   'settings.title': 'Settings',
   'settings.language': 'Language',
+  'settings.theme': 'Appearance',
+  'settings.theme.system': 'Match phone',
+  'settings.theme.light': 'Light',
+  'settings.theme.dark': 'Dark',
   'settings.backup': 'Backup',
   'settings.backupHelp': 'Exports people, presets, sessions and remembered item names as JSON. Photos are never included.',
   'settings.export': 'Export backup',

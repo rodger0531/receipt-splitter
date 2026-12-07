@@ -5,6 +5,7 @@ import { db } from '../../storage/db.ts';
 import { exportBackup, previewBackup, restoreBackup, type BackupPreview } from '../../storage/backup.ts';
 import { getSetting, rememberSkuName, setSetting } from '../../storage/repo.ts';
 import { useLang, useT, type Lang } from '../../app/i18n.ts';
+import { useTheme, type ThemePref } from '../../app/theme.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, CommitInput, confirmDialog, Field, IconButton, Select, toast } from '../../components/ui.tsx';
 import { download } from '../common.tsx';
@@ -15,6 +16,7 @@ const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
 export function SettingsPage() {
   const t = useT();
   const { lang, setLang } = useLang();
+  const { pref: theme, setPref: setTheme } = useTheme();
   const [preview, setPreview] = useState<BackupPreview | null>(null);
   const [storage, setStorage] = useState<{ used: number; quota: number; persisted: boolean } | null>(null);
   const skuNames = useLiveQuery(() => db.skuNames.orderBy('sku').toArray(), []);
@@ -65,9 +67,23 @@ export function SettingsPage() {
 
   return (
     <Page title={t('settings.title')} back={{ name: 'home' }}>
-      <Card>
+      <Card className="flex flex-col gap-3">
         <Field label={t('settings.language')}>
           {(id) => <Select<Lang> id={id} value={lang} onChange={setLang} options={[{ value: 'zh-TW', label: '繁體中文' }, { value: 'en', label: 'English' }]} />}
+        </Field>
+        <Field label={t('settings.theme')}>
+          {(id) => (
+            <Select<ThemePref>
+              id={id}
+              value={theme}
+              onChange={setTheme}
+              options={[
+                { value: 'system', label: t('settings.theme.system') },
+                { value: 'light', label: t('settings.theme.light') },
+                { value: 'dark', label: t('settings.theme.dark') },
+              ]}
+            />
+          )}
         </Field>
       </Card>
 

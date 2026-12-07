@@ -265,7 +265,7 @@ function ChargeRow({ c, session, t, selecting, selected, onSelect, onToggle, onA
         {/* relative: the screen-reader-only label must not escape the clipped name and widen the page. */}
         <div className="relative min-w-0 flex-1 truncate text-[15px] font-medium">
           {c.label || '—'}
-          {custom && <span className="ml-2 text-xs font-normal text-accent-strong">{custom}</span>}
+          {custom && <span className="ml-2 text-xs font-normal text-link">{custom}</span>}
           {voided && (
             <span className="ml-2">
               <Badge>{t('assign.voided')}</Badge>

@@ -286,3 +286,22 @@ test('backup round trip; a malformed file changes nothing', async ({ page }) => 
   await page.goto('./');
   await expect(page.getByText('E2E trip')).toBeVisible();
 });
+
+test('appearance: dark from Settings survives a reload; "match phone" follows the phone', async ({ page }) => {
+  const html = page.locator('html');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('./#/settings');
+  await expect(html).toHaveAttribute('data-mode', 'light');
+  const appearance = page.getByLabel('外觀');
+  await appearance.selectOption('dark');
+  await expect(html).toHaveAttribute('data-mode', 'dark');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#020617');
+  // Set before the first paint (index.html), so no light flash on reload.
+  await page.reload();
+  await expect(html).toHaveAttribute('data-mode', 'dark');
+  await expect(page.locator('body')).toHaveCSS('color-scheme', 'dark');
+  await appearance.selectOption('system');
+  await expect(html).toHaveAttribute('data-mode', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(html).toHaveAttribute('data-mode', 'dark');
+});

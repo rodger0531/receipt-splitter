@@ -18,7 +18,7 @@ const variantStyles: Record<Variant, string> = {
   primary: 'bg-accent text-on-fill hover:bg-accent-strong disabled:bg-dim',
   secondary: 'bg-card text-ink-soft ring-1 ring-line-strong hover:bg-subtle disabled:text-faint',
   danger: 'bg-card text-danger ring-1 ring-danger-faint hover:bg-danger-soft disabled:text-danger-faint',
-  ghost: 'text-accent-strong hover:bg-accent-soft disabled:text-dim',
+  ghost: 'text-link hover:bg-accent-soft disabled:text-dim',
 };
 const buttonBase = 'inline-flex items-center justify-center transition focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed';
 
@@ -284,10 +284,14 @@ export function MemberChip({ member, active, dashed, onClick, size = 'md', share
   // A split shows its share as a pie on the rim, and the initials on a solid hub in the middle,
   // so no slice edge ever runs through the letters. The rest of the rim is a tint, never white,
   // so a split chip never looks unselected.
+  // Outlines, letters on the card and pie slices take the member colour lifted by --member-lift (0 in light,
+  // lighter in dark mode, where a deep colour would vanish against the card). Solid fills keep the real colour,
+  // which the text contrast above is worked out for.
+  const vivid = `color-mix(in oklab, ${member.color}, white var(--member-lift))`;
   const style = !active
-    ? { borderColor: member.color, color: member.color }
+    ? { borderColor: vivid, color: vivid }
     : boundary
-      ? { backgroundImage: pieGradient(member.color, `color-mix(in srgb, ${member.color} 20%, var(--color-card))`, boundary), borderColor: member.color }
+      ? { backgroundImage: pieGradient(vivid, `color-mix(in srgb, ${member.color} 20%, var(--color-card))`, boundary), borderColor: member.color }
       : { backgroundColor: member.color, borderColor: member.color, color: text };
   const hub = size === 'sm' ? 'h-5 min-w-5 px-1' : 'h-7 min-w-7 px-1.5';
   const initials = boundary ? (
