@@ -121,10 +121,18 @@ export function SessionPage({ id }: { id: string }) {
           {t('session.scan')}
         </PhotoPicker>
       ) : (
-        <Button variant="primary" size="xl" className="w-full" onClick={() => navigate({ name: next, id })}>
-          {next === 'assign' ? t('session.assign') : t('session.settle')}
-          <Icon name="next" size={16} />
-        </Button>
+        <>
+          {/* Ready to settle, but the split can still change: Assign sits just above, outlined, so 結算 stays the main step. */}
+          {next === 'settle' && (
+            <Button variant="secondary" size="lg" className="w-full" onClick={() => navigate({ name: 'assign', id })}>
+              {t('session.assign')}
+            </Button>
+          )}
+          <Button variant="primary" size="xl" className="w-full" onClick={() => navigate({ name: next, id })}>
+            {next === 'assign' ? t('session.assign') : t('session.settle')}
+            <Icon name="next" size={16} />
+          </Button>
+        </>
       )}
       <div className="flex flex-wrap justify-center gap-1">
         {next !== 'scan' && (
@@ -136,11 +144,6 @@ export function SessionPage({ id }: { id: string }) {
         <Button variant="ghost" onClick={() => void addManual()}>
           {t('session.addManual')}
         </Button>
-        {next === 'settle' && (
-          <Button variant="ghost" onClick={() => navigate({ name: 'assign', id })}>
-            {t('session.assign')}
-          </Button>
-        )}
       </div>
 
       {details && <DetailsSheet session={session} onClose={() => setDetails(false)} />}
