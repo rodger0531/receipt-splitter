@@ -128,6 +128,11 @@ export function CapturePage({ id }: { id: string }) {
       const receipts = applyInvoices(res, read, invoices, list.map((p) => p.id), { merchant: (sellerId) => t('einvoice.merchant', { id: sellerId }), unlisted: t('einvoice.unlisted') });
       // Invoices already in the session are not added again (acceptReceipts skips them): say so.
       const saved = new Set((await db.sessions.get(id))?.receipts.map((r) => r.invoiceNumber).filter(Boolean));
+      // Cancelled (or left) during those lookups: still never save or redirect.
+      if (ctrl.signal.aborted) {
+        if (!left.current) toast(t('capture.cancelled'));
+        return;
+      }
       if (receipts.some((r) => r.invoiceNumber && saved.has(r.invoiceNumber))) toast(t('capture.duplicateInvoice'));
       void setSetting(db, 'captureHelpSeen', true);
       // Clean scans (every receipt matches its printed total, nothing read without a header) go straight to assigning.
