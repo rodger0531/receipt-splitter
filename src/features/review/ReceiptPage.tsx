@@ -4,7 +4,7 @@ import { itemKey, unitPriceOf } from '../../core/items.ts';
 import { previousPrice, type PriceRecord } from '../../core/prices.ts';
 import { newId, newLine } from '../../core/factory.ts';
 import { formatMoney } from '../../core/money.ts';
-import { nextReviewAction, receiptStatus } from '../../core/session.ts';
+import { nextReviewAction, receiptStatus, suggestedSessionName } from '../../core/session.ts';
 import type { LineKind, Receipt, ReceiptLine } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { rememberSkuName } from '../../storage/repo.ts';
@@ -41,6 +41,26 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
       if (r.reviewed && !receiptStatus(r).canMarkReviewed) r.reviewed = false;
     });
   const editLine = (lineId: string, recipe: (l: ReceiptLine) => void) => edit((r) => recipe(r.lines.find((l) => l.id === lineId)!));
+  /**
+   * The shop's name. On another shop's invoice it is remembered for its tax ID (used on later scans of that seller);
+   * cleared, it goes back to the tax ID. A session still named after its receipts follows the new name.
+   */
+  const renameShop = (value: string) =>
+    mutateSession(id, (s) => {
+      const r = s.receipts.find((x) => x.id === receiptId)!;
+      const before = suggestedSessionName(s);
+      // Invoice receipts saved before the tax ID was kept: it is in their default name ("統編 00690819").
+      const seller = r.sellerId ?? (r.invoiceNumber ? /^\D*(\d{8})$/.exec(r.merchant)?.[1] : undefined);
+      const fallback = seller ? t('einvoice.merchant', { id: seller }) : 'Costco';
+      const name = value.trim();
+      r.merchant = name || fallback;
+      if (seller) {
+        r.sellerId = seller;
+        if (name && name !== fallback) r.merchantNamed = true;
+        else delete r.merchantNamed;
+      }
+      if (s.name === before) s.name = suggestedSessionName(s) ?? s.name;
+    });
 
   const lines = flaggedFirst ? [...receipt.lines].sort((a, b) => Number(b.review.flagged && !b.review.confirmed) - Number(a.review.flagged && !a.review.confirmed)) : receipt.lines;
   const items = receipt.lines.filter((l) => l.kind === 'item');
@@ -197,7 +217,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
           </Field>
         </div>
         {receipt.section === 'manual' && (
-          <Field label={t('receipt.merchant')}>{(fid) => <CommitInput id={fid} value={receipt.merchant} maxLength={60} onCommit={(v) => void edit((r) => void (r.merchant = v.trim() || 'Costco'))} />}</Field>
+          <Field label={t('receipt.merchant')}>{(fid) => <CommitInput id={fid} value={receipt.merchant} maxLength={60} onCommit={(v) => void renameShop(v)} />}</Field>
         )}
         <div id="printed-total">
         <Field label={t('receipt.printedTotal')}>

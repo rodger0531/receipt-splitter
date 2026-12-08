@@ -16,6 +16,8 @@ export type InvoiceLabels = {
   unlisted: string;
   /** The line for a discount the code does not list (the total is less than its items). */
   discount: string;
+  /** The name someone gave this seller's shop before (by tax ID), which wins over what the scan read. */
+  knownName?: (sellerId: string) => string | undefined;
 };
 
 /** A receipt built from an invoice's codes: its items, and one line to check for anything they leave out. */
@@ -35,8 +37,10 @@ export function invoiceToReceipt(inv: EInvoice, photoId: string, labels: Invoice
   }
   return newReceipt({
     section: 'manual',
-    // The shop's name as printed above the invoice title, when it was read; else its tax ID (all the codes carry).
-    merchant: (storeName || labels.merchant(inv.sellerId)).slice(0, 60),
+    // The name someone gave this shop before, else the one printed above the invoice title (when it was read), else
+    // its tax ID (all the codes carry).
+    merchant: (labels.knownName?.(inv.sellerId) || storeName || labels.merchant(inv.sellerId)).slice(0, 60),
+    sellerId: inv.sellerId,
     date: inv.date,
     lines,
     printedTotal: minor(inv.total),

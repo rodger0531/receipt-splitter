@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { AppDB } from '../../src/storage/db.ts';
-import { addDraftPhoto, deleteSession, duplicateSession, purgeDraftPhotos, removePerson, RepoError, savePerson, savePreset, saveSession, saveCaptureOrder, unscannedPhotos } from '../../src/storage/repo.ts';
+import { addDraftPhoto, deleteSession, duplicateSession, purgeDraftPhotos, removePerson, RepoError, savePerson, savePreset, saveSession, saveCaptureOrder, sellerNameMap, unscannedPhotos } from '../../src/storage/repo.ts';
 import { exportBackup, previewBackup, restoreBackup } from '../../src/storage/backup.ts';
 import { csvCell, settlementCsv } from '../../src/core/export.ts';
 import { memberFromPerson, newLine, newReceipt, newSession } from '../../src/core/factory.ts';
@@ -113,6 +113,11 @@ describe('sessions', () => {
     await saveCaptureOrder(db, s.id, [c.id, a.id]);
     const d = await addDraftPhoto(db, s.id, new Blob(['d']), 1, 1);
     expect((await unscannedPhotos(db, s.id)).map((p) => p.id)).toEqual([c.id, a.id, b.id, d.id]);
+  });
+  test('shop names by tax ID: only names someone gave, the latest session winning', async () => {
+    const at = (iso: string, merchant: string, named: boolean, sellerId = '00690819') => ({ ...newSession({ receipts: [newReceipt({ merchant, sellerId, ...(named ? { merchantNamed: true as const } : {}) })] }), updatedAt: iso });
+    await db.sessions.bulkPut([at('2026-11-01T00:00:00Z', '盛禾', true), at('2026-12-01T00:00:00Z', '盛禾商行', true), at('2026-12-05T00:00:00Z', '_馬商行', false), at('2026-12-06T00:00:00Z', '富澤', false, '69390600')]);
+    expect(Object.fromEntries(await sellerNameMap(db))).toEqual({ '00690819': '盛禾商行' });
   });
   test('draft photos are stored as bytes (Safari fails on Blobs) and read back as Blobs; older Blob rows still read', async () => {
     const s = await saveSession(db, newSession());

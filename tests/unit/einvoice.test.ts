@@ -148,6 +148,13 @@ describe("the shop's name above an invoice's title", () => {
     expect(storeNameFrom([line('— . 1', 0, 100)])).toBeNull();
     expect(storeNameFrom([])).toBeNull();
   });
+  test('a name someone gave this seller before wins over the one read; the tax ID is kept on the receipt', () => {
+    const inv = { ...parseInvoice(`${HEADER}:**********:1:1:1:鮮奶:1:1050`)!, where: [{ x: 0.3, y: 0.7 }] };
+    const scan = { receipts: [], segments: [], uncoveredColumns: 0, stores: [{ photo: 0, name: '盛禾商行', x0: 0.1, x1: 0.9, y0: 0.2, y1: 0.95 }] } as ScanResult;
+    const known = { ...labels, knownName: (id: string) => (id === '12345675' ? '巷口早餐' : undefined) };
+    expect(applyInvoices(scan, [], [{ photo: 0, invoice: inv }], ['p0'], known)[0]).toMatchObject({ merchant: '巷口早餐', sellerId: '12345675' });
+    expect(applyInvoices({ ...scan, stores: [] }, [], [{ photo: 0, invoice: inv }], ['p0'], known)[0]!.merchant).toBe('巷口早餐');
+  });
   test('an invoice receipt takes the name read in its photo, over its tax ID', () => {
     const inv = { ...parseInvoice(`${HEADER}:**********:1:1:1:鮮奶:1:1050`)!, where: [{ x: 0.3, y: 0.7 }] };
     const scan = { receipts: [], segments: [], uncoveredColumns: 0, stores: [{ photo: 0, name: '盛禾商行', x0: 0.1, x1: 0.9, y0: 0.2, y1: 0.95 }] } as ScanResult;

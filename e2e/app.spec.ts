@@ -355,6 +355,18 @@ test('e-invoice QR codes: another shop\'s invoice becomes the receipt', async ({
   await page.getByText(/1\. 統編 22099131 · 2026-12-05/).click();
   await expect(page.getByText('發票 QR NT$380')).toBeVisible();
   await expect(page.getByLabel('商店')).toHaveValue('統編 22099131');
+  // Naming the shop: remembered for its tax ID. (This session was named by hand, so its name stays.)
+  await page.getByLabel('商店').fill('巷口超市');
+  await page.getByLabel('商店').blur();
+  await expect(page.getByRole('heading', { name: /巷口超市/ })).toBeVisible();
+  // A new session, unnamed: the same seller's invoice comes in under that name, and names the session.
+  await page.goto('./#/new');
+  await page.getByRole('button', { name: 'R', exact: true }).click();
+  await page.getByRole('button', { name: '建立' }).click();
+  await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(invoiceImage);
+  await expect(page.getByText('已加入 1 張收據')).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByText(/1\. 巷口超市/)).toBeVisible();
+  await expect(page.getByLabel('名稱')).toHaveValue('巷口超市 12/05');
   noExternal();
 });
 

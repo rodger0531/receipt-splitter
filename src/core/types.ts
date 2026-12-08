@@ -71,6 +71,10 @@ export type Receipt = {
   reviewed: boolean;
   /** The e-invoice number from its QR code, when one was read: the same invoice is never added twice. */
   invoiceNumber?: string;
+  /** Another shop's invoice: the seller's tax ID (統編), the only thing its codes say about the shop. */
+  sellerId?: string;
+  /** Someone named this shop (edited its name): the name is used for the same tax ID on later scans. */
+  merchantNamed?: true;
 };
 
 export type Session = {

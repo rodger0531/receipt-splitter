@@ -68,6 +68,8 @@ export const receiptSchema = z.object({
   photos: z.array(z.object({ photoId: z.string(), region: bbox.nullable() })),
   reviewed: z.boolean(),
   invoiceNumber: z.string().regex(/^[A-Z]{2}\d{8}$/).optional(),
+  sellerId: z.string().regex(/^\d{8}$/).optional(),
+  merchantNamed: z.literal(true).optional(),
 });
 
 export const sessionSchema = z.object({

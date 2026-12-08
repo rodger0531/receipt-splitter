@@ -11,7 +11,7 @@ import { findInvoices } from '../../ocr-browser/qr.ts';
 import { createBrowserEngine, type BrowserEngine, type Reader } from '../../ocr-browser/engine.ts';
 import { blobToRgba } from '../../ocr-browser/photos.ts';
 import { db, type DraftPhoto } from '../../storage/db.ts';
-import { getSetting, saveCaptureOrder, setSetting, skuNameMap, unscannedPhotos } from '../../storage/repo.ts';
+import { getSetting, saveCaptureOrder, sellerNameMap, setSetting, skuNameMap, unscannedPhotos } from '../../storage/repo.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
@@ -134,11 +134,11 @@ export function CapturePage({ id }: { id: string }) {
       });
       if (ctrl.signal.aborted) return; // left the page or cancelled: never save or redirect
       if (queued.current) return; // photos were added meanwhile: scanned again with them (finally)
-      const names = await skuNameMap(db);
+      const [names, sellers] = await Promise.all([skuNameMap(db), sellerNameMap(db)]);
       const read = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
       // A secondary source: invoice QR codes check a Costco receipt's total, or are another shop's receipt.
       const invoices = found.flatMap((inPhoto, photo) => inPhoto.map((invoice) => ({ photo, invoice })));
-      const receipts = applyInvoices(res, read, invoices, list.map((p) => p.id), { merchant: (sellerId) => t('einvoice.merchant', { id: sellerId }), unlisted: t('einvoice.unlisted'), discount: t('einvoice.discount') });
+      const receipts = applyInvoices(res, read, invoices, list.map((p) => p.id), { merchant: (sellerId) => t('einvoice.merchant', { id: sellerId }), unlisted: t('einvoice.unlisted'), discount: t('einvoice.discount'), knownName: (sellerId) => sellers.get(sellerId) });
       // Invoices already in the session are not added again (acceptReceipts skips them): say so.
       const saved = new Set((await db.sessions.get(id))?.receipts.map((r) => r.invoiceNumber).filter(Boolean));
       // Cancelled (or left) during those lookups: still never save or redirect.
