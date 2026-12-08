@@ -56,7 +56,8 @@ function markShown() {
   }
 }
 
-type Phase = 'shown' | 'stamped' | 'burning' | 'fading';
+/** Burning: taps on the splash do nothing. Open: most of it has burned, and taps go through to the page. */
+type Phase = 'shown' | 'stamped' | 'burning' | 'open' | 'fading';
 
 export function Splash({ onDone }: { onDone: () => void }) {
   const [phase, setPhase] = useState<Phase>('shown');
@@ -106,13 +107,18 @@ export function Splash({ onDone }: { onDone: () => void }) {
         return null; // no canvas, out of memory: a fade
       }
     };
+    // Once it starts to go, it lets go of focus (keys then reach the page, not the splash), and with it the screen
+    // reader's attention.
+    const letGo = () => button.current?.blur();
     const fade = () => {
+      letGo();
       setPhase('fading');
       after(FADE_MS, done);
     };
     const burn = (b: Burn | null, ms: number) => {
       if (!alive) return;
       if (!b || !button.current || !char.current || !fx.current) return fade();
+      letGo();
       setPhase('burning');
       stopBurn = runBurn({
         burn: b,
@@ -121,6 +127,7 @@ export function Splash({ onDone }: { onDone: () => void }) {
         fx: fx.current,
         durationMs: ms,
         smoke: !lowEndDevice(),
+        onOpen: () => alive && setPhase('open'),
         onSettled: done,
       });
     };
@@ -170,15 +177,17 @@ export function Splash({ onDone }: { onDone: () => void }) {
   return (
     <>
       {/* One full-screen button over the page, which loads underneath: what it says is its name, and pressing it skips
-          it. While it burns (or fades), taps go through the holes to the page. */}
+          it. Once most of it has burned (or as it fades), it is inert and taps go through to the page; until then, taps
+          on what is left of it do nothing, so none lands on a button of the page that cannot be seen yet. */}
       <button
         ref={button}
         type="button"
         aria-label="OnlyFunds：沒有情色，只有金額。No nudity. Just numbers.（點一下略過）"
         data-testid="splash"
+        inert={phase === 'open' || phase === 'fading'}
         className={`fixed inset-0 z-50 flex cursor-default items-center justify-center overflow-hidden bg-page px-5 outline-none ${
           phase === 'fading' ? 'pointer-events-none opacity-0 transition-opacity duration-200 ease-out' : 'transition-none'
-        } ${phase === 'burning' ? 'pointer-events-none' : ''}`}
+        } ${phase === 'open' ? 'pointer-events-none' : ''}`}
       >
         {/* The receipt: jolts when the stamp hits. */}
         <span

@@ -3,6 +3,8 @@ import { describe, expect, test } from 'vitest';
 import {
   CHAR,
   END,
+  OPEN_AT,
+  frameWatch,
   GLOW,
   SCORCH,
   ignitionField,
@@ -77,5 +79,34 @@ describe('splash burn', () => {
     expect(alphaAt((GLOW + CHAR) / 2)).toBe(255);
     expect(px[0]).toBeLessThan(80); // charred: dark
     expect(alphaAt(CHAR + 0.001)).toBe(0);
+  });
+
+  test('taps go through only once most of the screen has burned, well before the end', () => {
+    expect(OPEN_AT).toBeGreaterThan(END / 2);
+    expect(OPEN_AT).toBeLessThan(END);
+  });
+
+  test('the frame watch: a steady 30, 60 or 120 Hz screen, or lone hiccups, are not falling behind', () => {
+    const steady = (dt: number) => {
+      const watch = frameWatch();
+      return Array.from({ length: 300 }, () => watch(dt)).some(Boolean);
+    };
+    expect(steady(1 / 30)).toBe(false); // iOS Low Power Mode
+    expect(steady(1 / 60)).toBe(false);
+    expect(steady(1 / 120)).toBe(false);
+    const watch = frameWatch();
+    const frames = Array.from({ length: 300 }, (_, i) => (i % 5 === 4 ? 0.04 : 1 / 60)); // a slow frame now and then
+    expect(frames.map(watch).some(Boolean)).toBe(false);
+  });
+
+  test('the frame watch: 6 slow frames in a row trip it, once', () => {
+    const watch = frameWatch();
+    for (let i = 0; i < 30; i++) expect(watch(1 / 60)).toBe(false);
+    const said = Array.from({ length: 20 }, () => watch(0.035)); // 60 Hz screen, now at under 30 fps
+    expect(said.indexOf(true)).toBe(5);
+    expect(said.filter(Boolean)).toHaveLength(1);
+    const late = frameWatch(); // anything over 45 ms is slow, even if it is all that was ever seen
+    expect(Array.from({ length: 6 }, () => late(0.05)).at(-1)).toBe(true);
+    expect(frameWatch()(0)).toBe(false); // the first frame (no time passed)
   });
 });

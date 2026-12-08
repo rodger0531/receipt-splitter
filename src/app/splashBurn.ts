@@ -23,6 +23,8 @@ const MAX_SCALE = 0.4;
 const MAX_CELLS = 60_000;
 /** How long embers, ash and smoke may linger once the screen has burned through. */
 const TAIL_MS = 900;
+/** How far the burn must be before taps go through to the page: by then most of the screen has gone. */
+export const OPEN_AT = 0.6 * END;
 const MAX_PARTICLES = 260;
 
 /** Smooth fractal noise in 0..1 (4 octaves of value noise), the same for the same seed. */
@@ -188,6 +190,27 @@ export function burnSupported(): boolean {
   }
 }
 
+/**
+ * Watches the burn's frame times (seconds) and says true, once, when it keeps falling behind: 6 slow frames in a row.
+ * Slow is half again the display's own frame time (the shortest seen), but never under 20 ms, so a 30 Hz screen (iOS
+ * Low Power Mode) or a 120 Hz one settling at 60 is not slow; anything over 45 ms (under ~22 fps) always is. A lone
+ * hiccup resets nothing it shouldn't: the run starts again.
+ */
+export function frameWatch(): (dt: number) => boolean {
+  let base = Infinity;
+  let run = 0;
+  let tripped = false;
+  return (dt) => {
+    if (tripped || !(dt > 0)) return false;
+    base = Math.min(base, dt);
+    const slow = dt > 0.045 || dt > Math.max(0.02, base * 1.5 + 0.002);
+    run = slow ? run + 1 : 0;
+    if (run < 6) return false;
+    tripped = true;
+    return true;
+  };
+}
+
 /** A phone that says it has little memory (Chrome on Android tells): no smoke from the start. */
 export function lowEndDevice(): boolean {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
@@ -288,12 +311,14 @@ export type RunOptions = {
   fx: HTMLCanvasElement;
   durationMs: number;
   smoke: boolean;
+  /** Once most of the screen has burned (OPEN_AT): from then, taps may go through to the page. */
+  onOpen: () => void;
   /** Once burned through and the last embers have gone (or after TAIL_MS). */
   onSettled: () => void;
 };
 
 /** Runs the burn; returns a stop. */
-export function runBurn({ burn, target, char, fx, durationMs, smoke, onSettled }: RunOptions): () => void {
+export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onSettled }: RunOptions): () => void {
   const { field, masks } = burn;
   const { cols, rows, ignite } = field;
   char.width = cols;
@@ -301,6 +326,7 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onSettled }
   const cctx = char.getContext('2d');
   const fctx = fx.getContext('2d');
   if (!cctx || !fctx) {
+    onOpen();
     onSettled();
     return () => undefined;
   }
@@ -328,7 +354,8 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onSettled }
   const lights: Point[] = [];
   let smokeOn = smoke;
   let emberRate = 0.1;
-  let slowFrames = 0;
+  const behind = frameWatch();
+  let opened = false;
   let start = -1;
   let last = -1;
   let shown = -1;
@@ -337,10 +364,12 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onSettled }
 
   const frame = (now: number) => {
     if (start < 0) start = last = now;
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const raw = (now - last) / 1000;
+    const dt = Math.min(0.05, raw);
     last = now;
-    // Falling behind (a slow phone): the smoke goes first, then half the embers.
-    if (now - start > 150 && dt > 0.024 && ++slowFrames === 6) {
+    // Falling behind (a slow phone): the smoke goes first, then half the embers. Not judged in the first 150 ms, while
+    // the first masks go up.
+    if (now - start > 150 && behind(raw)) {
       smokeOn = false;
       emberRate = 0.05;
     }
@@ -352,6 +381,10 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onSettled }
       if (m !== shown) setMask(target, masks[(shown = m)]!);
       paintChar(image.data, field, p, now);
       cctx.putImageData(image, 0, 0);
+      if (!opened && p >= OPEN_AT) {
+        opened = true;
+        onOpen();
+      }
       // Embers and smoke from the burning edge, ash from the char as it crumbles; a little orange light on what's near.
       for (let n = 0; n < 220 && parts.length < MAX_PARTICLES; n++) {
         const i = (Math.random() * ignite.length) | 0;

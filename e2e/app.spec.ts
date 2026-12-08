@@ -474,7 +474,11 @@ test('splash: once per visit, announced and focused, stamped PAID, burns away (s
   // The stamp lands, then the screen burns open (and taps go through the holes) until it is gone.
   await expect(page.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
   await burning(splash);
-  expect(await splash.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+  // It lets go of focus as it starts to burn; once most of it has gone, taps go through to the page.
+  await expect(splash).not.toBeFocused();
+  await expect
+    .poll(() => splash.evaluate((el) => getComputedStyle(el).pointerEvents).catch(() => 'none'), { intervals: [50] })
+    .toBe('none');
   await expect(splash).toHaveCount(0, { timeout: 6000 });
   await page.getByRole('button', { name: '設定' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
@@ -524,6 +528,7 @@ test('splash: once per visit, announced and focused, stamped PAID, burns away (s
   await expect(stamp).toBeVisible();
   await fourth.clock.runFor(1);
   expect(await still.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('opacity');
+  await expect(still).not.toBeFocused();
   expect(await still.evaluate((el) => el.style.getPropertyValue('mask-image'))).toBe('');
   await fourth.clock.runFor(200);
   await expect(still).toHaveCount(0);
