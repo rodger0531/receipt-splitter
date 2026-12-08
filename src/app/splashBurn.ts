@@ -1,0 +1,421 @@
+// The splash's exit: the whole opening screen burns open, from the stamp and a few stray sparks, and Home shows through
+// the holes. Plain canvas, no libraries.
+//
+// A noise map gives every point of the screen the moment it catches (0 to 1). As the burn runs, a point just past its
+// moment glows, a little later it chars, then it is gone. "Gone" is a CSS mask on the splash: a few dozen small images
+// made ahead (while the receipt is on show, in slices so nothing stutters), so the burn itself only swaps them. The glow
+// and char are painted each frame on a small canvas inside the splash, scaled up; embers, ash and smoke on one canvas
+// over it, which never takes taps. On a phone that cannot keep up, the smoke goes first, then half the embers.
+
+export type Point = { x: number; y: number };
+/** Where the fire starts, and how late (in units of the burn) it catches there. */
+export type Seed = Point & { delay: number };
+
+/** The bands, in units of the normalised ignition time: paper browns ahead of the flame, glows, chars, then is gone. */
+export const SCORCH = 0.07;
+export const GLOW = 0.035;
+export const CHAR = 0.1;
+/** Where the burn ends: every point past its char band. */
+export const END = 1 + CHAR + 0.02;
+
+/** The noise map's (and mask's) size: at most 0.4 of a CSS pixel per cell, and at most this many cells in all. */
+const MAX_SCALE = 0.4;
+const MAX_CELLS = 60_000;
+/** How long embers, ash and smoke may linger once the screen has burned through. */
+const TAIL_MS = 900;
+const MAX_PARTICLES = 260;
+
+/** Smooth fractal noise in 0..1 (4 octaves of value noise), the same for the same seed. */
+export function makeNoise(seed: number): (x: number, y: number) => number {
+  let s = seed >>> 0;
+  const rand = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const perm = Array.from({ length: 256 }, (_, i) => i);
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [perm[i], perm[j]] = [perm[j]!, perm[i]!];
+  }
+  const val = Float32Array.from({ length: 256 }, rand);
+  const at = (i: number, j: number) => val[perm[(perm[i & 255]! + j) & 255]!]!;
+  const value = (x: number, y: number) => {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const xf = x - xi;
+    const yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const a = at(xi, yi);
+    const b = at(xi + 1, yi);
+    const c = at(xi, yi + 1);
+    const d = at(xi + 1, yi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+  return (x, y) => {
+    let sum = 0;
+    let amp = 0.5;
+    let freq = 1;
+    for (let o = 0; o < 4; o++) {
+      sum += amp * value(x * freq, y * freq);
+      amp *= 0.5;
+      freq *= 2.03;
+    }
+    return sum / 0.9375;
+  };
+}
+
+/** The first seed, then `extra` stray sparks anywhere on the screen that catch a little later. */
+export function scatterSeeds(first: Point, width: number, height: number, extra: number, rand = Math.random): Seed[] {
+  return [
+    { ...first, delay: 0 },
+    ...Array.from({ length: extra }, () => ({ x: rand() * width, y: rand() * height, delay: 0.18 + 0.16 * rand() })),
+  ];
+}
+
+/**
+ * The screen's noise, cell by cell: where the edge runs ragged, and the glow's flicker. It does not depend on where
+ * the fire starts, so it is made once, ahead, and a skip only adds the distances from its seeds.
+ */
+export type Grid = { width: number; height: number; cols: number; rows: number; noise: Float32Array; flicker: Float32Array };
+
+export function makeGrid(width: number, height: number, seed: number): Grid {
+  const scale = Math.min(MAX_SCALE, Math.sqrt(MAX_CELLS / Math.max(1, width * height)));
+  const cols = Math.max(8, Math.round(width * scale));
+  const rows = Math.max(8, Math.round(height * scale));
+  const rough = makeNoise(seed);
+  const shimmer = makeNoise(seed + 77);
+  const noise = new Float32Array(cols * rows);
+  const flicker = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = ((c + 0.5) / cols) * width;
+      const y = ((r + 0.5) / rows) * height;
+      noise[r * cols + c] = rough(x / 55, y / 55);
+      flicker[r * cols + c] = shimmer(x / 8, y / 8);
+    }
+  }
+  return { width, height, cols, rows, noise, flicker };
+}
+
+/** Every cell's ignition time (0 first, 1 last), and the grid's flicker. */
+export type Field = { cols: number; rows: number; ignite: Float32Array; flicker: Float32Array };
+
+export function ignitionField(grid: Grid, seeds: readonly Seed[]): Field {
+  const { width, height, cols, rows, noise, flicker } = grid;
+  const diag = Math.hypot(width, height);
+  const ignite = new Float32Array(cols * rows);
+  let min = Infinity;
+  let max = -Infinity;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = ((c + 0.5) / cols) * width;
+      const y = ((r + 0.5) / rows) * height;
+      let near = Infinity;
+      for (const s of seeds) near = Math.min(near, (Math.hypot(x - s.x, y - s.y) / diag) * 1.5 + s.delay);
+      const i = r * cols + c;
+      const t = near + 0.32 * noise[i]!;
+      ignite[i] = t;
+      if (t < min) min = t;
+      if (t > max) max = t;
+    }
+  }
+  const span = max - min || 1;
+  for (let i = 0; i < ignite.length; i++) ignite[i] = (ignite[i]! - min) / span;
+  return { cols, rows, ignite, flicker };
+}
+
+/** The mask's opacity for a point `d` past its ignition: whole until well into the char, then crumbling away. */
+export function maskAlpha(d: number): number {
+  const from = CHAR * 0.55;
+  if (d < from) return 255;
+  if (d >= CHAR) return 0;
+  return Math.round(255 * (1 - (d - from) / (CHAR - from)));
+}
+
+/** How far the burn is (0..END) at a fraction of its run: slow to catch, then quicker. */
+export function progressAt(t: number): number {
+  return END * Math.min(1, Math.max(0, t)) ** 1.3;
+}
+
+const STOPS = [
+  [255, 248, 214],
+  [255, 198, 80],
+  [246, 112, 26],
+  [176, 40, 12],
+  [72, 24, 9],
+] as const;
+
+/** Paints the glow and char (RGBA, one pixel per cell) for progress `p`; `now` makes the glow flicker. */
+export function paintChar(px: Uint8ClampedArray, field: Field, p: number, now: number) {
+  const { ignite, flicker } = field;
+  for (let i = 0; i < ignite.length; i++) {
+    const d = p - ignite[i]!;
+    const o = i * 4;
+    if (d < -SCORCH || d >= CHAR) {
+      px[o + 3] = 0;
+    } else if (d < 0) {
+      const q = 1 + d / SCORCH;
+      px[o] = 120;
+      px[o + 1] = 66;
+      px[o + 2] = 22;
+      px[o + 3] = q * q * 140;
+    } else if (d < GLOW) {
+      const q = (d / GLOW) * 0.75 + 0.3 * Math.sin(now / 55 + flicker[i]! * 30) * (1 - d / GLOW);
+      const x = Math.min(0.9999, Math.max(0, q)) * (STOPS.length - 1);
+      const k = Math.floor(x);
+      const f = x - k;
+      const a = STOPS[k]!;
+      const b = STOPS[k + 1]!;
+      px[o] = a[0] + (b[0] - a[0]) * f;
+      px[o + 1] = a[1] + (b[1] - a[1]) * f;
+      px[o + 2] = a[2] + (b[2] - a[2]) * f;
+      px[o + 3] = 255;
+    } else {
+      const q = (d - GLOW) / (CHAR - GLOW);
+      px[o] = 72 - 50 * q;
+      px[o + 1] = 24 - 12 * q;
+      px[o + 2] = 9 - q;
+      px[o + 3] = 255;
+    }
+  }
+}
+
+/** Whether this browser can mask an element with an image and draw on a canvas. */
+export function burnSupported(): boolean {
+  try {
+    const css = typeof CSS !== 'undefined' && (CSS.supports('mask-image', 'none') || CSS.supports('-webkit-mask-image', 'none'));
+    return css && !!document.createElement('canvas').getContext('2d');
+  } catch {
+    return false;
+  }
+}
+
+/** A phone that says it has little memory (Chrome on Android tells): no smoke from the start. */
+export function lowEndDevice(): boolean {
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  return memory !== undefined && memory <= 2;
+}
+
+export type Burn = { field: Field; masks: string[]; images: HTMLImageElement[] };
+
+const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/**
+ * Makes the ignition map and `frames` mask images from the screen's noise, yielding to the page every `sliceMs` of work
+ * (Infinity: all at once, for a skip). The images are decoded before it resolves, so swapping in a mask never shows an
+ * unloaded (fully transparent) one. Null if cancelled or there is no canvas.
+ */
+export async function prepareBurn(
+  grid: Grid,
+  seeds: readonly Seed[],
+  frames: number,
+  sliceMs: number,
+  cancelled: () => boolean,
+): Promise<Burn | null> {
+  const field = ignitionField(grid, seeds);
+  const canvas = document.createElement('canvas');
+  canvas.width = field.cols;
+  canvas.height = field.rows;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const image = ctx.createImageData(field.cols, field.rows);
+  const masks: string[] = [];
+  let slice = performance.now();
+  for (let f = 0; f < frames; f++) {
+    const p = (f / (frames - 1)) * END;
+    for (let i = 0; i < field.ignite.length; i++) image.data[i * 4 + 3] = maskAlpha(p - field.ignite[i]!);
+    ctx.putImageData(image, 0, 0);
+    masks.push(canvas.toDataURL());
+    if (performance.now() - slice > sliceMs) {
+      await pause();
+      if (cancelled()) return null;
+      slice = performance.now();
+    }
+  }
+  const images = masks.map((src) => Object.assign(new Image(), { src }));
+  await Promise.all(images.map((im) => im.decode().catch(() => undefined)));
+  return cancelled() ? null : { field, masks, images };
+}
+
+type Particle = {
+  kind: 'ember' | 'ash' | 'smoke';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  life: number;
+  size: number;
+  spin: number;
+  turn: number;
+};
+
+function spawn(kind: Particle['kind'], x: number, y: number): Particle {
+  const r = Math.random;
+  if (kind === 'ember')
+    return { kind, x, y, vx: (r() - 0.5) * 40, vy: -40 - r() * 90, age: 0, life: 0.5 + r() * 0.9, size: 0.8 + r() * 1.6, spin: r() * 6, turn: 0 };
+  if (kind === 'ash')
+    return { kind, x, y, vx: (r() - 0.5) * 50, vy: -15 - r() * 45, age: 0, life: 1 + r(), size: 1.5 + r() * 2.5, spin: r() * 6, turn: (r() - 0.5) * 8 };
+  return { kind, x, y, vx: (r() - 0.5) * 12, vy: -18 - r() * 18, age: 0, life: 1.6 + r() * 0.9, size: 6 + r() * 6, spin: 0, turn: 0 };
+}
+
+/** A soft round sprite, drawn once, so smoke and the fire's light cost one image draw each instead of a gradient. */
+function sprite(rgb: string, alpha: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, `rgba(${rgb},${alpha})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  return c;
+}
+
+function setMask(el: HTMLElement, url: string) {
+  const value = `url(${url})`;
+  el.style.setProperty('-webkit-mask-image', value);
+  el.style.setProperty('mask-image', value);
+}
+
+export type RunOptions = {
+  burn: Burn;
+  /** What burns away: masked, frame by frame, until nothing of it shows. */
+  target: HTMLElement;
+  /** Inside the target, covering it: the glow and char. */
+  char: HTMLCanvasElement;
+  /** Over the target, covering it: embers, ash and smoke. */
+  fx: HTMLCanvasElement;
+  durationMs: number;
+  smoke: boolean;
+  /** Once burned through and the last embers have gone (or after TAIL_MS). */
+  onSettled: () => void;
+};
+
+/** Runs the burn; returns a stop. */
+export function runBurn({ burn, target, char, fx, durationMs, smoke, onSettled }: RunOptions): () => void {
+  const { field, masks } = burn;
+  const { cols, rows, ignite } = field;
+  char.width = cols;
+  char.height = rows;
+  const cctx = char.getContext('2d');
+  const fctx = fx.getContext('2d');
+  if (!cctx || !fctx) {
+    onSettled();
+    return () => undefined;
+  }
+  const maskProps: [string, string][] = [
+    ['mask-size', '100% 100%'],
+    ['-webkit-mask-size', '100% 100%'],
+    ['mask-repeat', 'no-repeat'],
+    ['-webkit-mask-repeat', 'no-repeat'],
+  ];
+  for (const [name, value] of maskProps) target.style.setProperty(name, value);
+  const image = cctx.createImageData(cols, rows);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const box = target.getBoundingClientRect();
+  const over = fx.getBoundingClientRect();
+  fx.width = Math.round(over.width * dpr);
+  fx.height = Math.round(over.height * dpr);
+  const ox = box.left - over.left;
+  const oy = box.top - over.top;
+  const sx = box.width / cols;
+  const sy = box.height / rows;
+  const smokeSprite = sprite('110,105,110', 1);
+  const lightSprite = sprite('255,120,30', 0.1);
+
+  const parts: Particle[] = [];
+  const lights: Point[] = [];
+  let smokeOn = smoke;
+  let emberRate = 0.1;
+  let slowFrames = 0;
+  let start = -1;
+  let last = -1;
+  let shown = -1;
+  let burntAt = -1;
+  let raf = 0;
+
+  const frame = (now: number) => {
+    if (start < 0) start = last = now;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    // Falling behind (a slow phone): the smoke goes first, then half the embers.
+    if (now - start > 150 && dt > 0.024 && ++slowFrames === 6) {
+      smokeOn = false;
+      emberRate = 0.05;
+    }
+
+    if (burntAt < 0) {
+      const t = (now - start) / durationMs;
+      const p = progressAt(t);
+      const m = Math.round((p / END) * (masks.length - 1));
+      if (m !== shown) setMask(target, masks[(shown = m)]!);
+      paintChar(image.data, field, p, now);
+      cctx.putImageData(image, 0, 0);
+      // Embers and smoke from the burning edge, ash from the char as it crumbles; a little orange light on what's near.
+      for (let n = 0; n < 220 && parts.length < MAX_PARTICLES; n++) {
+        const i = (Math.random() * ignite.length) | 0;
+        const d = p - ignite[i]!;
+        if (d < 0 || d >= CHAR) continue;
+        const x = ox + ((i % cols) + 0.5) * sx;
+        const y = oy + (Math.floor(i / cols) + 0.5) * sy;
+        if (d < GLOW) {
+          if (Math.random() < emberRate) parts.push(spawn('ember', x, y));
+          if (smokeOn && Math.random() < 0.012) parts.push(spawn('smoke', x, y));
+          if (lights.length < 10 && Math.random() < 0.1) lights.push({ x, y });
+        } else if (d > CHAR * 0.7 && Math.random() < 0.05) parts.push(spawn('ash', x, y));
+      }
+      if (t >= 1) burntAt = now;
+    }
+
+    fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    fctx.clearRect(0, 0, over.width, over.height);
+    fctx.globalCompositeOperation = 'lighter';
+    for (const l of lights) fctx.drawImage(lightSprite, l.x - 46, l.y - 46, 92, 92);
+    lights.length = 0;
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const q = parts[i]!;
+      q.age += dt;
+      if (q.age >= q.life) {
+        parts.splice(i, 1);
+        continue;
+      }
+      const a = 1 - q.age / q.life;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      if (q.kind === 'ember') {
+        q.x += Math.sin(q.age * 9 + q.spin) * 12 * dt;
+        fctx.globalCompositeOperation = 'lighter';
+        fctx.fillStyle = `hsla(${18 + 22 * a},100%,${45 + 20 * a}%,${a})`;
+        fctx.beginPath();
+        fctx.arc(q.x, q.y, q.size * (0.6 + 0.4 * a), 0, 7);
+        fctx.fill();
+      } else if (q.kind === 'ash') {
+        q.spin += q.turn * dt;
+        fctx.globalCompositeOperation = 'source-over';
+        fctx.save();
+        fctx.translate(q.x, q.y);
+        fctx.rotate(q.spin);
+        fctx.scale(1, Math.abs(Math.cos(q.spin * 1.3)) + 0.2);
+        fctx.fillStyle = `rgba(40,34,30,${a * 0.85})`;
+        fctx.fillRect(-q.size / 2, -q.size / 2, q.size, q.size);
+        fctx.restore();
+      } else {
+        const r = q.size + q.age * 22;
+        fctx.globalCompositeOperation = 'source-over';
+        fctx.globalAlpha = 0.16 * a;
+        fctx.drawImage(smokeSprite, q.x - r, q.y - r, r * 2, r * 2);
+        fctx.globalAlpha = 1;
+      }
+    }
+    fctx.globalCompositeOperation = 'source-over';
+
+    if (burntAt >= 0 && (parts.length === 0 || now - burntAt > TAIL_MS)) {
+      onSettled();
+      return;
+    }
+    raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
+  return () => cancelAnimationFrame(raf);
+}
