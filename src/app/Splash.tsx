@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Wordmark } from './Shell.tsx';
 
 /** When the stamp lands, how long the stamped receipt stays to be read, and how long it takes to slide away. */
-const STAMP_MS = 1000;
-const HOLD_MS = 700;
+const STAMP_MS = 1500;
+const HOLD_MS = 1200;
 const LEAVE_MS = STAMP_MS + HOLD_MS;
 const SLIDE_MS = 450;
 

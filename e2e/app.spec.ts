@@ -466,7 +466,7 @@ test('splash: once per visit, announced and focused, stamped PAID, skipped by a 
   const splash = page.getByTestId('splash');
   await expect(splash).toHaveAccessibleName(/OnlyFunds：沒有情色，只有金額。No nudity\. Just numbers\./);
   await expect(splash).toBeFocused();
-  // The stamp lands, then the receipt slides away: about 2.2 s in all.
+  // The stamp lands, then the receipt slides away.
   await expect(page.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
   await expect(splash).toHaveCount(0, { timeout: 3000 });
   await page.getByRole('button', { name: '設定' }).click();
@@ -493,13 +493,16 @@ test('splash: once per visit, announced and focused, stamped PAID, skipped by a 
   await expect(still).toBeVisible();
   expect(await still.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('none');
   const stamp = third.getByTestId('splash-stamp');
+  await third.clock.runFor(1499);
   await expect(stamp).toHaveCount(0);
-  await third.clock.runFor(1100); // the stamp lands at 1.0 s; the splash stays until 1.7 s
+  await third.clock.runFor(1);
   await expect(stamp).toBeVisible();
   expect(await stamp.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
   // The receipt (the stamp's hidden ancestor) has no slide or jolt either.
   expect(await stamp.evaluate((el) => getComputedStyle(el.closest('[aria-hidden]')!).transitionProperty)).toBe('none');
   expect(await stamp.evaluate((el) => getComputedStyle(el.closest('[aria-hidden]')!).animationName)).toBe('none');
+  await third.clock.runFor(1199);
+  await expect(stamp).toBeVisible();
   await third.keyboard.press('x');
   await expect(still).toHaveCount(0);
 });
