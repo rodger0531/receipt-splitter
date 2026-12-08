@@ -10,6 +10,7 @@ import {
   lowEndDevice,
   makeGrid,
   prepareBurn,
+  primeMask,
   runBurn,
   scatterSeeds,
   type Burn,
@@ -105,7 +106,11 @@ export function Splash({ onDone }: { onDone: () => void }) {
       try {
         const seeds = scatterSeeds(from, width, height, sparks);
         const b = await prepareBurn(gridFor(width, height), seeds, frames, sliceMs, () => mine.cancelled || !alive);
-        if (b) made.push(b);
+        if (b) {
+          made.push(b);
+          // On the splash at once (still whole), so the browser has painted it by the time the burn shows holes.
+          if (button.current) primeMask(button.current, b);
+        }
         return b;
       } catch {
         return null; // no canvas, out of memory: a fade

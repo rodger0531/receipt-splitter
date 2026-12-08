@@ -462,17 +462,20 @@ test('breadcrumbs: where each page is, every level a link; Home alone has no ›
 });
 
 test('splash: once per visit, announced and focused, stamped PAID, burns away (sooner on a tap or any key), fades with reduced motion', async ({ page, context }) => {
-  // The burn shows as a mask on the splash: one sheet of frames (a blob: image), stepped through by its position.
+  // The burn shows as a mask on the splash: one sheet of frames (a blob: image), stepped through by its position. It is
+  // put on ahead with a solid second layer that keeps the splash whole (so the browser has painted it before it
+  // matters; WebKit shows an image it has not painted yet as an empty mask, and Home would flash); the burn has begun
+  // once that layer is gone.
+  const mask = (splash: Locator) => splash.evaluate((el) => el.style.getPropertyValue('mask-image')).catch(() => '');
   const burning = (splash: Locator) =>
-    expect
-      .poll(() => splash.evaluate((el) => el.style.getPropertyValue('mask-image')).catch(() => ''), { intervals: [50], timeout: 6000 })
-      .toContain('blob:');
+    expect.poll(() => mask(splash), { intervals: [50], timeout: 6000 }).toMatch(/^url\([^,]*blob:[^,]*\)$/);
   await page.goto('./');
   const splash = page.getByTestId('splash');
   await expect(splash).toHaveAccessibleName(/OnlyFunds：沒有情色，只有金額。No nudity\. Just numbers\./);
   await expect(splash).toBeFocused();
   // The stamp lands, then the screen burns open (and taps go through the holes) until it is gone.
   await expect(page.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
+  expect(await mask(splash)).toMatch(/blob:.*linear-gradient/);
   await burning(splash);
   // While it burns, the mask's image stays the same and only its position moves: a new image per frame flickers on
   // iOS (WebKit shows an image not yet loaded as an empty mask).

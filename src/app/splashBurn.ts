@@ -248,18 +248,18 @@ export type Burn = {
   frames: number;
   /** The sheet as a blob: URL; free it with `dispose`. */
   url: string;
-  /** Lets go of the sheet's image (and its warm-up element). */
+  /** Lets go of the sheet's image. */
   dispose: () => void;
+  /** When `primeMask` put it on the splash (performance.now()). */
+  primedAt?: number;
 };
 
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 /**
  * Makes the ignition map and a sheet of `frames` mask frames from the screen's noise, yielding to the page every
- * `sliceMs` of work (Infinity: all at once, for a skip). Before it resolves the sheet is decoded and already in use
- * as a CSS image (on a 1px element off screen), so the burn's mask shows at once, with no empty frame. Null if
- * cancelled or there is no canvas.
+ * `sliceMs` of work (Infinity: all at once, for a skip). Null if cancelled or there is no canvas. Put it on the target
+ * with `primeMask` as soon as it is made.
  */
 export async function prepareBurn(
   grid: Grid,
@@ -299,19 +299,10 @@ export async function prepareBurn(
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
   if (!blob || cancelled()) return null;
   const url = URL.createObjectURL(blob);
-  const warm = document.createElement('div');
-  warm.setAttribute('aria-hidden', 'true');
-  warm.style.cssText = `position:fixed;left:-2px;top:-2px;width:1px;height:1px;pointer-events:none;background:url(${url}) no-repeat`;
-  document.body.append(warm);
-  const dispose = () => {
-    warm.remove();
-    URL.revokeObjectURL(url);
-  };
-  const image = Object.assign(new Image(), { src: url });
-  await image.decode().catch(() => undefined);
-  // Two frames, so the warm-up element's style (and with it the CSS image) has been resolved and loaded.
-  await nextFrame();
-  await nextFrame();
+  const dispose = () => URL.revokeObjectURL(url);
+  await Object.assign(new Image(), { src: url })
+    .decode()
+    .catch(() => undefined);
   if (cancelled()) {
     dispose();
     return null;
@@ -363,6 +354,50 @@ function setStyle(el: HTMLElement, props: Record<string, string>) {
   }
 }
 
+/**
+ * How long the sheet must have been on the target (primed) before the burn may rely on it. WebKit decodes a large
+ * image the first time it paints it, and paints nothing for it until then: as a mask, nothing hides the whole splash,
+ * so Home would flash for a frame. Primed, the sheet is painted (and decoded) behind a solid second layer that keeps
+ * the splash whole, long before the burn drops that layer.
+ */
+const PRIME_MS = 200;
+
+type MaskFit = { sx: number; sy: number };
+
+/** The sheet's layer at frame `f` (and, while `whole`, a solid layer under it that keeps the target fully shown). */
+function setMask(target: HTMLElement, burn: Burn, fit: MaskFit, f: number, whole: boolean, all: boolean) {
+  const at = frameOrigin(burn.sheet, f);
+  const position = `${-at.x * fit.sx}px ${-at.y * fit.sy}px`;
+  if (!all) {
+    setStyle(target, { 'mask-position': whole ? `${position}, 0 0` : position });
+    return;
+  }
+  const size = `${burn.sheet.width * fit.sx}px ${burn.sheet.height * fit.sy}px`;
+  const image = `url(${burn.url})`;
+  setStyle(
+    target,
+    whole
+      ? {
+          'mask-position': `${position}, 0 0`,
+          'mask-size': `${size}, 100% 100%`,
+          'mask-repeat': 'no-repeat, no-repeat',
+          'mask-image': `${image}, linear-gradient(#000, #000)`,
+        }
+      : { 'mask-position': position, 'mask-size': size, 'mask-repeat': 'no-repeat', 'mask-image': image },
+  );
+}
+
+const fitOf = (target: HTMLElement, field: Field): MaskFit => {
+  const box = target.getBoundingClientRect();
+  return { sx: box.width / field.cols, sy: box.height / field.rows };
+};
+
+/** Puts the burn's mask on the target, still whole, so it is painted and decoded before the burn needs it. */
+export function primeMask(target: HTMLElement, burn: Burn) {
+  setMask(target, burn, fitOf(target, burn.field), 0, true, true);
+  burn.primedAt = performance.now();
+}
+
 export type RunOptions = {
   burn: Burn;
   /** What burns away: masked, frame by frame, until nothing of it shows. */
@@ -381,7 +416,7 @@ export type RunOptions = {
 
 /** Runs the burn; returns a stop. */
 export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onSettled }: RunOptions): () => void {
-  const { field, sheet, frames, url } = burn;
+  const { field, frames } = burn;
   const { cols, rows, ignite } = field;
   char.width = cols;
   char.height = rows;
@@ -402,14 +437,11 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onS
   const oy = box.top - over.top;
   const sx = box.width / cols;
   const sy = box.height / rows;
-  // The sheet, scaled so one frame covers the target; set once (frame 0 first, which is whole), then only moved.
-  const showFrame = (f: number) => {
-    const at = frameOrigin(sheet, f);
-    setStyle(target, { 'mask-position': `${-at.x * sx}px ${-at.y * sy}px` });
-  };
-  showFrame(0);
-  setStyle(target, { 'mask-size': `${sheet.width * sx}px ${sheet.height * sy}px`, 'mask-repeat': 'no-repeat' });
-  setStyle(target, { 'mask-image': `url(${url})` });
+  // The sheet, scaled so one frame covers the target: put on whole (if not already primed), the solid layer dropped
+  // once it has been there PRIME_MS, then only moved from frame to frame.
+  if (burn.primedAt === undefined) primeMask(target, burn);
+  const fit = { sx, sy };
+  let whole = true;
   const smokeSprite = sprite('110,105,110', 1);
   const lightSprite = sprite('255,120,30', 0.1);
 
@@ -441,7 +473,10 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onS
       const t = (now - start) / durationMs;
       const p = progressAt(t);
       const m = Math.round((p / END) * (frames - 1));
-      if (m !== shown) showFrame((shown = m));
+      if (whole && now - (burn.primedAt ?? 0) >= PRIME_MS) {
+        whole = false;
+        setMask(target, burn, fit, (shown = m), false, true);
+      } else if (m !== shown) setMask(target, burn, fit, (shown = m), whole, false);
       paintChar(image.data, field, p, now);
       cctx.putImageData(image, 0, 0);
       if (!opened && p >= OPEN_AT) {
