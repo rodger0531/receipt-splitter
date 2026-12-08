@@ -12,8 +12,10 @@ const minor = (ntd: number) => Math.round(ntd * MINOR_PER_UNIT);
 export type InvoiceLabels = {
   /** Merchant name for another shop's invoice (only its tax ID is in the code). */
   merchant: (sellerId: string) => string;
-  /** The line for items the code does not list. */
+  /** The line for items the code does not list (the total is more than its items). */
   unlisted: string;
+  /** The line for a discount the code does not list (the total is less than its items). */
+  discount: string;
 };
 
 /** A receipt built from an invoice's codes: its items, and one line to check for anything they leave out. */
@@ -29,7 +31,7 @@ export function invoiceToReceipt(inv: EInvoice, photoId: string, labels: Invoice
   });
   const rest = minor(inv.total) - lines.reduce((s, l) => s + l.amount!, 0);
   if (rest !== 0) {
-    lines.push(newLine({ description: labels.unlisted, amount: rest, review: { flagged: true, issues: ['qr_partial'], confirmed: false, alternatives: [] } }));
+    lines.push(newLine({ description: rest < 0 ? labels.discount : labels.unlisted, amount: rest, review: { flagged: true, issues: ['qr_partial'], confirmed: false, alternatives: [] } }));
   }
   return newReceipt({
     section: 'manual',

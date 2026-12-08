@@ -4,13 +4,13 @@ import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt } from '../../src/core/factory.ts';
 import { receiptStatus } from '../../src/core/session.ts';
 import { decodeCodes, invoiceEncoding, invoicesInImage, parseInvoice } from '../../src/ocr/einvoice.ts';
-import { applyInvoices, onlyAnInvoice, skipTextRead } from '../../src/ocr/einvoiceReceipt.ts';
+import { applyInvoices, invoiceToReceipt, onlyAnInvoice, skipTextRead } from '../../src/ocr/einvoiceReceipt.ts';
 import type { ScanResult } from '../../src/ocr/pipeline.ts';
 import { readQr } from '../../bench/qr-node.ts';
 
 // Invoice AB12345678 of 2024-12-07 (ROC 113), NT$1,000 before tax, NT$1,050 total, no buyer, seller 12345675.
 const HEADER = 'AB12345678' + '1131207' + '1234' + '000003E8' + '0000041A' + '00000000' + '12345675' + 'ABCDEFGHIJKLMNOPQRSTUVWX';
-const labels = { merchant: (id: string) => `統編 ${id}`, unlisted: 'QR 未列出的品項' };
+const labels = { merchant: (id: string) => `統編 ${id}`, unlisted: 'QR 未列出的品項', discount: 'QR 未列出的折扣' };
 
 /** A code drawn as pixels (4 px a module, quiet zone), for the QR reader. */
 function render(bytes: Uint8Array, scale = 4) {
@@ -99,6 +99,33 @@ describe('e-invoice codes', () => {
     const [inv] = decodeCodes([await readBack(right), await readBack(left)]);
     expect(inv?.items.map((i) => i.name)).toEqual(['鮮奶', '麵包']);
     expect(inv?.complete).toBe(true);
+  });
+});
+
+describe('codes as stores print them (from real invoices; numbers changed)', () => {
+  test('all items in the left code, a right code of spaces; a ™ the store printed as "?" stays as printed', () => {
+    const left = 'XY12345678' + '1151112' + '6400' + '00000000' + '000013b0' + '00000000' + '88324074' + 'NU4rJBtNSFlWqJb6XOQoGw==' +
+      ':**********:3:3:1:lululemon Align? No Line HR Short 6" PIAR 2:1:1580:FlexyFlex Double-Strap Yoga Bra A-C PIAR XXS/XS:1:1180:lululemon Align? No Line HR Short 6" BLK 4:1:2280:';
+    const inv = parseInvoice(left, `**${' '.repeat(249)}`)!;
+    expect(inv.items.map((i) => i.unitPrice)).toEqual([1580, 1180, 2280]);
+    expect(inv.items[0]!.name).toBe('lululemon Align? No Line HR Short 6" PIAR 2');
+    expect(inv.complete).toBe(true);
+  });
+  test('no items in the left code, product numbers for names and decimal prices in the right, a discount left out', () => {
+    const left = 'XY87654321' + '1151012' + '0056' + '00000000' + '00002288' + '00000000' + '69390600' + '+L2tLK+lS/YUbVOLPkMYKA==' + ':**********:1:0:1';
+    const inv = parseInvoice(left, `**:81480012:1:4650.000:81480254:2:580.000:81480329:1:4099.000${' '.repeat(35)}`)!;
+    expect(inv.items).toEqual([
+      { name: '81480012', quantity: 1, unitPrice: 4650 },
+      { name: '81480254', quantity: 2, unitPrice: 580 },
+      { name: '81480329', quantity: 1, unitPrice: 4099 },
+    ]);
+    expect(inv.total).toBe(8840);
+    expect(inv.complete).toBe(false); // 9,909 of items for 8,840
+    // The receipt adds up to the total through one line to check, named for what it is: a discount.
+    const r = invoiceToReceipt(inv, 'p0', labels);
+    expect(r.lines.map((l) => [l.description, l.amount])).toEqual([['81480012', 465000], ['81480254', 116000], ['81480329', 409900], ['QR 未列出的折扣', -106900]]);
+    expect(r.lines[3]!.review.flagged).toBe(true);
+    expect(invoiceToReceipt(parseInvoice(`${HEADER}:**********:1:2:1:鮮奶:1:600`)!, 'p0', labels).lines.at(-1)?.description).toBe('QR 未列出的品項');
   });
 });
 

@@ -140,7 +140,7 @@ export function CapturePage({ id }: { id: string }) {
       const read = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
       // A secondary source: invoice QR codes check a Costco receipt's total, or are another shop's receipt.
       const invoices = found.flatMap((inPhoto, photo) => inPhoto.map((invoice) => ({ photo, invoice })));
-      const receipts = applyInvoices(res, read, invoices, list.map((p) => p.id), { merchant: (sellerId) => t('einvoice.merchant', { id: sellerId }), unlisted: t('einvoice.unlisted') });
+      const receipts = applyInvoices(res, read, invoices, list.map((p) => p.id), { merchant: (sellerId) => t('einvoice.merchant', { id: sellerId }), unlisted: t('einvoice.unlisted'), discount: t('einvoice.discount') });
       // Invoices already in the session are not added again (acceptReceipts skips them): say so.
       const saved = new Set((await db.sessions.get(id))?.receipts.map((r) => r.invoiceNumber).filter(Boolean));
       // Cancelled (or left) during those lookups: still never save or redirect.

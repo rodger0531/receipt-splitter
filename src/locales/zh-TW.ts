@@ -118,6 +118,7 @@ export const zhTW: Record<MessageKey, string> = {
   'receipt.merchant': '商店',
   'einvoice.merchant': '統編 {id}',
   'einvoice.unlisted': 'QR 未列出的品項',
+  'einvoice.discount': 'QR 未列出的折扣',
   'receipt.check.coupon_count': '折價券數量：收據 {printed}，辨識 {found}',
   'receipt.check.item_count': '商品數：收據 {printed}，辨識 {found}',
   'receipt.flaggedFirst': '需確認的品項優先',

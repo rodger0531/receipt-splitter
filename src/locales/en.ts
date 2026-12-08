@@ -117,6 +117,7 @@ export const en = {
   'receipt.merchant': 'Shop',
   'einvoice.merchant': 'Tax ID {id}',
   'einvoice.unlisted': 'Items not listed in the QR code',
+  'einvoice.discount': 'Discount not listed in the QR code',
   'receipt.check.coupon_count': 'Coupon count: printed {printed}, found {found}',
   'receipt.check.item_count': 'Item count: printed {printed}, found {found}',
   'receipt.flaggedFirst': 'Show flagged lines first',
