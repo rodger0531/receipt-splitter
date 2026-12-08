@@ -158,6 +158,14 @@ export function progressAt(t: number): number {
   return END * Math.min(1, Math.max(0, t)) ** 1.3;
 }
 
+/**
+ * The mask frame for progress `p`, of a sheet of `frames`: the last one at or before it, never one ahead (a mask ahead
+ * of the fire opens points that are still glowing or charring, and the char ring blinks out for a frame).
+ */
+export function frameAt(p: number, frames: number): number {
+  return Math.max(0, Math.min(frames - 1, Math.floor((p / END) * (frames - 1) + 1e-9)));
+}
+
 /** The fraction of its run at which the burn reaches `p` (progressAt's inverse). */
 export function timeAt(p: number): number {
   return (Math.min(END, Math.max(0, p)) / END) ** (1 / 1.3);
@@ -173,15 +181,22 @@ const STOPS = [
 
 /**
  * Paints the glow and char (RGBA, one pixel per cell) for progress `p`; `now` makes the glow flicker. `cool` (0..1):
- * how far a doused fire has gone out, its glow turned to char.
+ * how far a doused fire has gone out, its glow turned to char. `maskP`: the progress of the mask frame showing, which
+ * lags `p` by up to a frame of the sheet: a point past its char band that the mask has not opened yet stays charred,
+ * so no unburnt patch shows between the char and the hole.
  */
-export function paintChar(px: Uint8ClampedArray, field: Field, p: number, now: number, cool = 0) {
+export function paintChar(px: Uint8ClampedArray, field: Field, p: number, now: number, cool = 0, maskP = p) {
   const { ignite, flicker } = field;
   for (let i = 0; i < ignite.length; i++) {
     const d = p - ignite[i]!;
     const o = i * 4;
-    if (d < -SCORCH || d >= CHAR) {
+    if (d < -SCORCH || (d >= CHAR && maskP - ignite[i]! >= CHAR)) {
       px[o + 3] = 0;
+    } else if (d >= CHAR) {
+      px[o] = 22;
+      px[o + 1] = 12;
+      px[o + 2] = 8;
+      px[o + 3] = 255;
     } else if (d < 0) {
       const q = 1 + d / SCORCH;
       px[o] = 120;
@@ -321,10 +336,21 @@ export async function makeMask(field: Field, frames: number, sliceMs: number, ca
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
   if (!blob || cancelled()) return null;
   const url = URL.createObjectURL(blob);
-  const dispose = () => URL.revokeObjectURL(url);
-  await Object.assign(new Image(), { src: url })
-    .decode()
-    .catch(() => undefined);
+  // Loaded as a CSS image before it goes on the splash, and kept so: a 2 px element off screen masked by it. Chrome and
+  // WebKit paint nothing of an element while one of its mask images is still loading (the solid layer does not
+  // help), and an <img> of the same blob does not count: only CSS's own load does. Without this, Home flashed for a
+  // frame as the mask went on. Ready a couple of frames later.
+  const warm = document.createElement('div');
+  warm.setAttribute('aria-hidden', 'true');
+  warm.style.cssText = 'position:fixed;left:-4px;top:-4px;width:2px;height:2px;pointer-events:none;background:#000';
+  warm.style.setProperty('mask-image', `url(${url})`);
+  warm.style.setProperty('-webkit-mask-image', `url(${url})`);
+  document.body.append(warm);
+  const dispose = () => {
+    warm.remove();
+    URL.revokeObjectURL(url);
+  };
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100))));
   if (cancelled()) {
     dispose();
     return null;
@@ -380,7 +406,9 @@ function setStyle(el: HTMLElement, props: Record<string, string>) {
  * How long the sheet must have been on the target (primed) before the burn may open holes with it. WebKit decodes a
  * large image the first time it paints it, and paints nothing for it until then: as a mask, nothing hides the whole
  * splash, so Home would flash for a frame. Primed, the sheet is painted (and decoded) behind a solid second layer
- * that keeps the splash whole; the burn drops that layer once this has passed.
+ * that keeps the splash whole; the burn drops that layer once this has passed. (Priming needs the sheet already
+ * loaded as a CSS image, which makeMask sees to: a mask image still loading hides the whole element, solid layer or
+ * not.)
  */
 const PRIME_MS = 200;
 /**
@@ -538,7 +566,7 @@ export function runBurn({ field, mask: given, target, char, fx, durationMs, smok
 
     if (dousedAt >= 0) {
       // Put out: the glow cools to char where it stopped, the holes stay, the smoke rises and clears.
-      paintChar(image.data, field, p, now, Math.min(1, (now - dousedAt) / 400));
+      paintChar(image.data, field, p, now, Math.min(1, (now - dousedAt) / 400), whole || !mask ? p : (shown / (mask.frames - 1)) * END);
       cctx.putImageData(image, 0, 0);
       if (now - dousedAt > DOUSE_MS) {
         stop();
@@ -564,15 +592,16 @@ export function runBurn({ field, mask: given, target, char, fx, durationMs, smok
           // The mask can open holes now: the clock goes on from where it was held.
           whole = false;
           start = now - timeAt(held) * durationMs;
-          setMask(target, mask, { sx, sy }, (shown = Math.round((held / END) * (mask.frames - 1))), false, true);
+          setMask(target, mask, { sx, sy }, (shown = frameAt(held, mask.frames)), false, true);
         }
         p = held;
       }
       if (mask) {
-        const m = Math.round((p / END) * (mask.frames - 1));
+        const m = frameAt(p, mask.frames);
         if (m !== shown) setMask(target, mask, { sx, sy }, (shown = m), whole, false);
       }
-      paintChar(image.data, field, p, now);
+      // What the mask has opened: nothing while whole; else its frame's progress, never ahead of the fire.
+      paintChar(image.data, field, p, now, 0, whole || !mask ? p : (shown / (mask.frames - 1)) * END);
       cctx.putImageData(image, 0, 0);
       if (!opened && p >= OPEN_AT) {
         opened = true;

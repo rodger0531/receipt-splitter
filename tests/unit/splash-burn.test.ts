@@ -4,6 +4,7 @@ import {
   CHAR,
   END,
   OPEN_AT,
+  frameAt,
   frameOrigin,
   frameWatch,
   GLOW,
@@ -149,5 +150,20 @@ describe('splash burn', () => {
     for (const p of [0, 0.05, 0.3, 0.8, END]) expect(progressAt(timeAt(p))).toBeCloseTo(p, 9);
     expect(timeAt(-1)).toBe(0);
     expect(timeAt(END + 1)).toBe(1);
+  });
+
+  test('the mask frame is never ahead of the fire, and the char covers what it has not opened yet', () => {
+    for (const frames of [14, 36]) {
+      expect(frameAt(0, frames)).toBe(0);
+      expect(frameAt(END, frames)).toBe(frames - 1);
+      for (let p = 0; p <= END; p += 0.001) expect((frameAt(p, frames) / (frames - 1)) * END).toBeLessThanOrEqual(p + 1e-9);
+    }
+    const field = { cols: 1, rows: 1, ignite: Float32Array.from([0.2]), flicker: new Float32Array(1) };
+    const px = new Uint8ClampedArray(4);
+    paintChar(px, field, 0.2 + CHAR + 0.03, 0, 0, 0.2 + CHAR - 0.02); // burnt, the mask a frame behind
+    expect(px[3]).toBe(255);
+    expect(px[0]).toBeLessThan(40);
+    paintChar(px, field, 0.2 + CHAR + 0.03, 0, 0, 0.2 + CHAR + 0.01); // the mask has opened it
+    expect(px[3]).toBe(0);
   });
 });
