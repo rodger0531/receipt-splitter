@@ -7,6 +7,7 @@
 //         ─► read each region (Tesseract only: again with pen marks removed if there were any, merged) ─► parse
 //         ─► second reads (total box, barcode digits, date)
 //         ─► group regions into receipts ─► merge photos ─► reconcile
+import { INVOICE_TITLE_RE } from './einvoice.ts';
 import { binarise, crop, findBarcodeDigits, findDarkBox, findPrintColumns, LAYOUT_WIDTH, removeMarks, mean, normalise, prepareBoth, resize, type Gray, type InkFilter, type Rgba } from './image.ts';
 import { buildExtraction, groupSegments, mergeReadings } from './merge.ts';
 import { moneyTokens, parseBarcodeDigits, parseDate, parseImage, sectionFromHeader } from './parse.ts';
@@ -70,7 +71,9 @@ export function memoEngine(engine: OcrEngine, memo: OcrMemo): OcrEngine {
 export type Region = BBox & { anchored: boolean; headerText: string[]; separate?: boolean };
 export type Segment = { photo: number; region: Region; parsed: ParsedImage };
 /** `uncoveredColumns`: print columns read without a header of their own. Never accept such a scan unseen. */
-export type ScanResult = { receipts: ReceiptExtraction[]; segments: Segment[]; uncoveredColumns: number };
+/** A shop's name read above an e-invoice's title, and the region it heads (fractions of its photo). */
+export type StoreName = { photo: number; name: string; x0: number; y0: number; x1: number; y1: number };
+export type ScanResult = { receipts: ReceiptExtraction[]; segments: Segment[]; uncoveredColumns: number; stores?: StoreName[] };
 export type ScanStage = 'prepare' | 'layout' | 'read' | 'verify';
 export type ScanOptions = {
   ink?: InkFilter;
@@ -211,6 +214,7 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
   const { signal, onProgress } = opts;
   let uncovered = 0;
   const segments: Segment[] = [];
+  const stores: StoreName[] = [];
   const check = () => {
     if (signal?.aborted) throw new DOMException('Scan cancelled', 'AbortError');
   };
@@ -241,6 +245,18 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
           regions.push({ ...c, anchored: false, headerText: [], separate: true });
           uncovered++;
         }
+      }
+      // An e-invoice names its shop on the line above its title: read just that line (the layout pass reads it poorly).
+      for (const region of regions) {
+        const title = layout.find((l) => INVOICE_TITLE_RE.test(l.text) && l.bbox.x0 < region.x1 && l.bbox.x1 > region.x0 && l.bbox.y0 >= region.y0 && l.bbox.y0 < region.y1);
+        if (!title) continue;
+        check();
+        const h = title.bbox.y1 - title.bbox.y0;
+        // Two title heights above it, stopping at it (a sliver of the title would read as a line of its own).
+        const strip = { x0: region.x0, x1: region.x1, y0: Math.max(0, Math.round(title.bbox.y0 - h * 2)), y1: Math.round(title.bbox.y0) };
+        if (strip.y1 - strip.y0 < 8) continue;
+        const name = storeNameFrom(await guarded.lines(crop(img, strip), 'block'), h / 3);
+        if (name) stores.push({ photo, name, x0: region.x0 / img.width, x1: region.x1 / img.width, y0: region.y0 / img.height, y1: region.y1 / img.height });
       }
     }
     if (opts.skipRead?.(photo, regions, { width: img.width, height: img.height })) continue;
@@ -292,7 +308,29 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
   const receipts = groupSegments(segments.map((s) => s.parsed))
     .filter((g) => g.some((s) => s.entries.length || s.hasFooter))
     .map((g) => buildExtraction(g));
-  return { receipts, segments, uncoveredColumns: uncovered };
+  return { receipts, segments, uncoveredColumns: uncovered, stores };
+}
+
+/**
+ * The shop's name among the lines read just above an e-invoice's title: on the lowest line at least `minHeight` tall
+ * (not the title, nor a sliver of it) with a name on it, its longest segment (print from the back of thin paper shows
+ * through beside it as segments of its own), without stray marks at its ends ("_盛禾商行", "Q》lululemon").
+ */
+export function storeNameFrom(lines: readonly { text: string; bbox: BBox }[], minHeight = 0): string | null {
+  const letters = (s: string) => (s.match(/[\p{Script=Han}A-Za-z]/gu) ?? []).length;
+  const names = lines
+    .filter((l) => !INVOICE_TITLE_RE.test(l.text) && l.bbox.y1 - l.bbox.y0 >= minHeight)
+    .sort((a, b) => a.bbox.y1 - b.bbox.y1)
+    .map((l) =>
+      l.text
+        .normalize('NFKC')
+        .split(/\s{2,}/) // segments read apart (engine lines join them with two spaces)
+        .map((seg) => seg.trim().replace(/^[^\p{L}\p{N}(]+|[^\p{L}\p{N})]+$/gu, ''))
+        .filter((seg) => letters(seg) >= 2)
+        .sort((a, b) => b.length - a.length)[0],
+    )
+    .filter((n): n is string => !!n);
+  return names.at(-1)?.slice(0, 60) ?? null;
 }
 
 /**

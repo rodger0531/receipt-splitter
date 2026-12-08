@@ -5,7 +5,7 @@ import { newLine, newReceipt } from '../../src/core/factory.ts';
 import { receiptStatus } from '../../src/core/session.ts';
 import { decodeCodes, invoiceEncoding, invoicesInImage, parseInvoice } from '../../src/ocr/einvoice.ts';
 import { applyInvoices, invoiceToReceipt, onlyAnInvoice, skipTextRead } from '../../src/ocr/einvoiceReceipt.ts';
-import type { ScanResult } from '../../src/ocr/pipeline.ts';
+import { storeNameFrom, type ScanResult } from '../../src/ocr/pipeline.ts';
 import { readQr } from '../../bench/qr-node.ts';
 
 // Invoice AB12345678 of 2024-12-07 (ROC 113), NT$1,000 before tax, NT$1,050 total, no buyer, seller 12345675.
@@ -126,6 +126,28 @@ describe('codes as stores print them (from real invoices; numbers changed)', () 
     expect(r.lines.map((l) => [l.description, l.amount])).toEqual([['81480012', 465000], ['81480254', 116000], ['81480329', 409900], ['QR 未列出的折扣', -106900]]);
     expect(r.lines[3]!.review.flagged).toBe(true);
     expect(invoiceToReceipt(parseInvoice(`${HEADER}:**********:1:2:1:鮮奶:1:600`)!, 'p0', labels).lines.at(-1)?.description).toBe('QR 未列出的品項');
+  });
+});
+
+describe("the shop's name above an invoice's title", () => {
+  const line = (text: string, y0: number, y1: number) => ({ text, bbox: { x0: 0, x1: 1000, y0, y1 } });
+  test('the longest segment of the lowest real line; print showing through from the back and stray marks dropped', () => {
+    expect(storeNameFrom([line('盛禾商行  す  批式', 189, 298)], 40)).toBe('盛禾商行');
+    expect(storeNameFrom([line('富澤電子商務(股)  一  ・マンコ  正よマロ日な', 71, 281)], 40)).toBe('富澤電子商務(股)');
+    // A logo read as text, then a sliver of the title under it (too short to be a line of its own).
+    expect(storeNameFrom([line('n  lululemon', 58, 269), line('—t + gct mrt', 275, 316)], 48)).toBe('lululemon');
+    expect(storeNameFrom([line('_盛禾商行', 0, 100)])).toBe('盛禾商行');
+  });
+  test('nothing when only the title or marks were read', () => {
+    expect(storeNameFrom([line('電子發票證明聯', 0, 100)])).toBeNull();
+    expect(storeNameFrom([line('— . 1', 0, 100)])).toBeNull();
+    expect(storeNameFrom([])).toBeNull();
+  });
+  test('an invoice receipt takes the name read in its photo, over its tax ID', () => {
+    const inv = { ...parseInvoice(`${HEADER}:**********:1:1:1:鮮奶:1:1050`)!, where: [{ x: 0.3, y: 0.7 }] };
+    const scan = { receipts: [], segments: [], uncoveredColumns: 0, stores: [{ photo: 0, name: '盛禾商行', x0: 0.1, x1: 0.9, y0: 0.2, y1: 0.95 }] } as ScanResult;
+    expect(applyInvoices(scan, [], [{ photo: 0, invoice: inv }], ['p0'], labels)[0]!.merchant).toBe('盛禾商行');
+    expect(applyInvoices({ ...scan, stores: [] }, [], [{ photo: 0, invoice: inv }], ['p0'], labels)[0]!.merchant).toBe('統編 12345675');
   });
 });
 

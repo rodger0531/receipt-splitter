@@ -22,6 +22,12 @@ export type EInvoice = {
   where?: { x: number; y: number }[];
 };
 
+/**
+ * The title printed large at the top of every e-invoice, 電子發票證明聯 (as the layout pass reads it, so a part of it
+ * counts). A Costco receipt prints its invoice at the bottom, under the items: never at the top of a print column.
+ */
+export const INVOICE_TITLE_RE = /電子發票|發票證明|證明聯/;
+
 const HEADER_RE = /^([A-Z]{2}\d{8})(\d{3})(\d{2})(\d{2})(\d{4})([0-9A-Fa-f]{8})([0-9A-Fa-f]{8})(\d{8})(\d{8})/;
 
 /** A left code: starts with an invoice number and a date. */

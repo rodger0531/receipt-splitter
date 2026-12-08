@@ -4,7 +4,7 @@ import { newLine, newReceipt } from '../core/factory.ts';
 import { MINOR_PER_UNIT } from '../core/money.ts';
 import { receiptStatus } from '../core/session.ts';
 import type { Receipt, ReceiptLine } from '../core/types.ts';
-import type { EInvoice } from './einvoice.ts';
+import { INVOICE_TITLE_RE, type EInvoice } from './einvoice.ts';
 import type { Region, ScanResult } from './pipeline.ts';
 
 const minor = (ntd: number) => Math.round(ntd * MINOR_PER_UNIT);
@@ -19,7 +19,7 @@ export type InvoiceLabels = {
 };
 
 /** A receipt built from an invoice's codes: its items, and one line to check for anything they leave out. */
-export function invoiceToReceipt(inv: EInvoice, photoId: string, labels: InvoiceLabels): Receipt {
+export function invoiceToReceipt(inv: EInvoice, photoId: string, labels: InvoiceLabels, storeName?: string): Receipt {
   const lines: ReceiptLine[] = inv.items.map((it) => {
     const whole = Number.isInteger(it.quantity);
     return newLine({
@@ -35,7 +35,8 @@ export function invoiceToReceipt(inv: EInvoice, photoId: string, labels: Invoice
   }
   return newReceipt({
     section: 'manual',
-    merchant: labels.merchant(inv.sellerId).slice(0, 60),
+    // The shop's name as printed above the invoice title, when it was read; else its tax ID (all the codes carry).
+    merchant: (storeName || labels.merchant(inv.sellerId)).slice(0, 60),
     date: inv.date,
     lines,
     printedTotal: minor(inv.total),
@@ -73,11 +74,6 @@ function totalIsCertain(r: Receipt): boolean {
 
 /** Printed in a Costco receipt's header (as read by the layout pass). */
 const COSTCO_RE = /costco|好市多|wholesale/i;
-/**
- * The title printed large at the top of every e-invoice, 電子發票證明聯 (as read by the layout pass, so a part of it
- * counts). A Costco receipt prints its invoice at the bottom, under the items: never at the top of a print column.
- */
-const INVOICE_TITLE_RE = /電子發票|發票證明|證明聯/;
 
 /**
  * A photo whose text need not be read: it holds one invoice whose QR codes list every item and add up to its total,
@@ -139,7 +135,8 @@ export function applyInvoices(scan: ScanResult, receipts: Receipt[], invoices: {
     }
     // Another shop's invoice: what was read from this photo alone, other than Costco receipts, is replaced by the codes.
     const only = new Set(onPhoto.filter(({ x, r }) => !costco.some((c) => c.r === r) && x.photoIndexes.every((p) => p === photo)).map(({ r }) => r));
-    out = [...out.filter((r) => !only.has(r)), invoiceToReceipt(invoice, photoIds[photo] ?? '', labels)];
+    const store = scan.stores?.find((s) => s.photo === photo && invoice.where?.some((c) => c.x >= s.x0 && c.x <= s.x1 && c.y >= s.y0 && c.y <= s.y1));
+    out = [...out.filter((r) => !only.has(r)), invoiceToReceipt(invoice, photoIds[photo] ?? '', labels, store?.name)];
   }
   return out;
 }
