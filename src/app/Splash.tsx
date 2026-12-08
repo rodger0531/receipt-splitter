@@ -73,16 +73,18 @@ function markShown() {
 /** Burning: taps on the splash do nothing. Open: most of it has burned, and taps go through to the page. */
 type Phase = 'shown' | 'stamped' | 'burning' | 'open' | 'doused' | 'fading';
 
-/** Hold the burning splash this long and the fire goes out (until most of it has burned). */
-const HOLD_TO_DOUSE_MS = 350;
+/** Hold the burning splash this long, still, and the fire goes out (until most of it has burned): longer than a tap. */
+const HOLD_TO_DOUSE_MS = 600;
+/** Moving the pointer this far (px) is not holding still. */
+const HOLD_SLOP = 10;
 
 const TAGLINE = { zh: '沒有情色，只有金額。', en: 'No nudity. Just numbers.' };
 const NIGHT_TAGLINE = { zh: '這麼晚還在分帳？', en: 'Splitting bills at this hour?' };
 /** Creases of a crumpled receipt: faint folds, each a shadow beside a highlight. */
 const CREASES = [
-  'linear-gradient(112deg, transparent 31%, rgba(15,23,42,0.07) 32%, rgba(255,255,255,0.35) 33%, transparent 35%)',
-  'linear-gradient(64deg, transparent 58%, rgba(15,23,42,0.06) 59%, rgba(255,255,255,0.3) 60%, transparent 62%)',
-  'linear-gradient(170deg, transparent 70%, rgba(15,23,42,0.05) 71%, rgba(255,255,255,0.25) 72%, transparent 74%)',
+  'linear-gradient(112deg, transparent 31%, var(--color-crease-shade) 32%, var(--color-crease-light) 33%, transparent 35%)',
+  'linear-gradient(64deg, transparent 58%, var(--color-crease-shade) 59%, var(--color-crease-light) 60%, transparent 62%)',
+  'linear-gradient(170deg, transparent 70%, var(--color-crease-shade) 71%, var(--color-crease-light) 72%, transparent 74%)',
 ].join(', ');
 
 /**
@@ -111,6 +113,7 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
     let control: BurnControl | undefined;
     // Held down (to douse the fire, once it burns).
     let pressed = false;
+    let pressedAt = { x: 0, y: 0 };
     let holdTimer: number | undefined;
     // What is being made; a newer start (a skip) cancels the one before.
     let making = { cancelled: false };
@@ -262,6 +265,7 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
     const el = button.current;
     const onDown = (e: PointerEvent) => {
       pressed = true;
+      pressedAt = { x: e.clientX, y: e.clientY };
       // Kept until it is let go, even once taps go through.
       el?.setPointerCapture?.(e.pointerId);
       if (control) armHold();
@@ -270,9 +274,13 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
       pressed = false;
       window.clearTimeout(holdTimer);
     };
+    const onMove = (e: PointerEvent) => {
+      if (pressed && Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > HOLD_SLOP) onUp();
+    };
     window.addEventListener('keydown', onKey);
     el?.addEventListener('click', onClick);
     el?.addEventListener('pointerdown', onDown);
+    el?.addEventListener('pointermove', onMove);
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el?.addEventListener(type, onUp);
     return () => {
       alive = false;
@@ -284,6 +292,7 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
       window.removeEventListener('keydown', onKey);
       el?.removeEventListener('click', onClick);
       el?.removeEventListener('pointerdown', onDown);
+      el?.removeEventListener('pointermove', onMove);
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el?.removeEventListener(type, onUp);
     };
   }, [onDone, onRelease, stamp]);

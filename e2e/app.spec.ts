@@ -592,15 +592,14 @@ test('splash extras: a different stamp each visit, a crumpled one at 3 am, and h
   await expect(night.getByTestId('splash-creases')).toBeAttached();
   await night.close();
   // Held while it burns (before most of it has gone), the fire goes out, the receipt objects, and the splash fades.
+  // Pressed on the stamped receipt and held through the start of the burn, so no race with how fast it burns.
   const p = await visit('2026-01-01T12:00:00');
   const splash = p.getByTestId('splash');
-  await expect
-    .poll(() => splash.evaluate((el) => el.style.getPropertyValue('mask-image')).catch(() => ''), { intervals: [50], timeout: 6000 })
-    .toMatch(/^url\([^,]*blob:[^,]*\)$/);
+  await expect(p.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
   const box = (await splash.boundingBox())!;
   await p.mouse.move(box.x + box.width / 2, box.y + box.height * 0.9);
   await p.mouse.down();
-  await expect(p.getByTestId('splash-doused')).toBeVisible({ timeout: 2000 });
+  await expect(p.getByTestId('splash-doused')).toBeVisible({ timeout: 4000 });
   await p.mouse.up();
   await expect(p.getByTestId('splash-doused')).toContainText('還沒結清，不准燒');
   await expect(splash).toHaveCount(0, { timeout: 4000 });

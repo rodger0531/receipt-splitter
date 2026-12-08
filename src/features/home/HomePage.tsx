@@ -63,7 +63,7 @@ export function HomePage() {
   return (
     <Page
       title={
-        <span className="cursor-default select-none" onClick={tapName}>
+        <span className="cursor-default touch-manipulation select-none" onClick={tapName}>
           <Wordmark />
         </span>
       }

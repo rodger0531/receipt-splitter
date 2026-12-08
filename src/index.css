@@ -12,6 +12,9 @@
   --color-brand: var(--color-teal-900);
   /* The rubber stamp (the splash's, Settle's 已結清 PAID): rubber-stamp red, not an error. */
   --color-stamp: var(--color-red-600);
+  /* The 3 am splash's crumpled receipt: each fold a faint shade beside a faint highlight. */
+  --color-crease-shade: rgb(15 23 42 / 0.07);
+  --color-crease-light: rgb(255 255 255 / 0.35);
   /* The splash: the stamp lands (big to a little squash to its size), the receipt jolts as it hits. */
   --animate-stamp: stamp 280ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
   --animate-jolt: jolt 260ms ease-out 170ms both;
@@ -115,6 +118,9 @@
   --color-brand: var(--color-teal-200);
   --color-brand-light: var(--color-teal-400);
   --color-stamp: var(--color-red-400);
+  /* On the dark card a white highlight reads as a scratch: deeper shade, barely any light. */
+  --color-crease-shade: rgb(0 0 0 / 0.35);
+  --color-crease-light: rgb(255 255 255 / 0.05);
   color-scheme: dark;
   --member-lift: 38%;
 

@@ -16,7 +16,7 @@ import { download, memberById, receiptTitle, MissingSession, useSessionTrail } f
 import { isTransferPaid, setTransferPaid } from '../../core/progress.ts';
 import { useEffect, useState } from 'react';
 import { PaidStamp } from '../../components/PaidStamp.tsx';
-import { luckyTotal, sparks } from '../../app/lucky.ts';
+import { firstCelebration, luckyTotal, sparks } from '../../app/lucky.ts';
 import { SETTLED } from '../../app/stamps.ts';
 
 type Problem = { chargeableId: string; message: string };
@@ -42,11 +42,12 @@ export function SettlePage({ id }: { id: string }) {
   const detail = useLiveQuery(() => getSetting<'full' | 'transfers'>(db, 'summaryDetail', 'full'), []) ?? 'full';
   const [barRef, barHeight] = useHeight<HTMLDivElement>(112);
   const settled = session ? settleSession(session) : null;
-  // A lucky total (NT$520, 1314, 888, 666) gets its line, and some a shower of sparks: once a visit, and again if
-  // the total changes into another.
-  const lucky = settled?.ok && checkSettlement(settled).length === 0 ? luckyTotal(settled.total) : null;
+  const invariantErrors = settled ? checkSettlement(settled) : [];
+  // A lucky total (NT$520, 1314, 888, 666) gets its line, and some a shower of sparks: once for each session and
+  // lucky number on this device (not again on coming back from fixing a receipt).
+  const lucky = settled?.ok && invariantErrors.length === 0 ? luckyTotal(settled.total) : null;
   useEffect(() => {
-    if (!lucky) return;
+    if (!lucky || !firstCelebration(id, lucky)) return;
     toast(t(`lucky.${lucky.amount}`));
     if (lucky.sparks) sparks(lucky.sparks);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per lucky number, not per render
@@ -56,7 +57,6 @@ export function SettlePage({ id }: { id: string }) {
   if (session === null) return <MissingSession t={t} />;
   if (!session || !settled) return null;
   const st = settled;
-  const invariantErrors = checkSettlement(st);
   // Only a settlement that passed its own balance check may be shared or exported.
   const ok = st.ok && invariantErrors.length === 0;
   const name = (pid: string) => displayName(session, pid);

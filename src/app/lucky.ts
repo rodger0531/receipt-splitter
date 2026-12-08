@@ -1,6 +1,7 @@
 // Lucky totals: a session that comes to a number with a meaning gets a line (and, for some, a shower of sparks) on
 // Settle. 520 sounds like 我愛你, 1314 like 一生一世, 888 like 發發發; 666 is 溜 (smooth).
 import { MINOR_PER_UNIT } from '../core/money.ts';
+import { readPref, writePref } from './localPrefs.ts';
 
 export type Lucky = { amount: 520 | 1314 | 888 | 666; sparks: 'pink' | 'gold' | null };
 
@@ -14,6 +15,26 @@ const LUCKY: readonly Lucky[] = [
 /** The lucky number a total (in minor units) is exactly, if any: NT$520.00, not NT$520.50. */
 export function luckyTotal(total: number): Lucky | null {
   return LUCKY.find((l) => l.amount * MINOR_PER_UNIT === total) ?? null;
+}
+
+const CELEBRATED = 'luckyCelebrated';
+
+/**
+ * Whether this session's lucky total is new here: true once (remembered on the device, for the last 50), so coming
+ * back to Settle, after fixing a receipt, does not celebrate it again; a different lucky total later does.
+ */
+export function firstCelebration(sessionId: string, lucky: Lucky): boolean {
+  const key = `${sessionId}:${lucky.amount}`;
+  let done: string[] = [];
+  try {
+    const list: unknown = JSON.parse(readPref(CELEBRATED) ?? '[]');
+    if (Array.isArray(list)) done = list.filter((x): x is string => typeof x === 'string');
+  } catch {
+    // A broken list: start again.
+  }
+  if (done.includes(key)) return false;
+  writePref(CELEBRATED, JSON.stringify([...done, key].slice(-50)));
+  return true;
 }
 
 /**

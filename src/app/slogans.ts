@@ -47,8 +47,10 @@ const SEEN = 'slogansSeen';
 
 /** The slogans this device has shown (a hidden collection: tap the name on Home seven times to see the count). */
 export function seenSlogans(): Set<string> {
+  // Before the collection began, only the last slogan shown was remembered: it counts.
+  const saved = readPref(SEEN) ?? JSON.stringify([readPref(LAST)]);
   try {
-    const list: unknown = JSON.parse(readPref(SEEN) ?? '[]');
+    const list: unknown = JSON.parse(saved);
     return new Set(Array.isArray(list) ? list.filter((s): s is string => (SLOGANS as readonly string[]).includes(s)) : []);
   } catch {
     return new Set();
@@ -60,9 +62,8 @@ export const allSlogansSeen = () => seenSlogans().size === SLOGANS.length;
 
 /** Remember the slogan shown, once it is on screen (so the next pick avoids it, and it counts as collected). */
 export function rememberSlogan(slogan: string) {
+  const seen = seenSlogans(); // first: before the collection began, it counts the previous last one
   writePref(LAST, slogan);
-  const seen = seenSlogans();
-  if (seen.has(slogan)) return;
   seen.add(slogan);
   writePref(SEEN, JSON.stringify([...seen]));
 }

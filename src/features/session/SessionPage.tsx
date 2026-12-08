@@ -31,7 +31,8 @@ export function SessionPage({ id }: { id: string }) {
   // A long press on the total: who pays today (a roulette, for fun).
   const [whoPays, setWhoPays] = useState(false);
   const press = useRef<number | undefined>(undefined);
-  const pressStart = () => {
+  const pressStart = (e: React.PointerEvent) => {
+    if (e.button !== 0) return; // a finger, a pen, or the main mouse button: not a right-click held
     window.clearTimeout(press.current);
     press.current = window.setTimeout(() => setWhoPays(true), 600);
   };

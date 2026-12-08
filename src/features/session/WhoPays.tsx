@@ -6,8 +6,10 @@ import { useT } from '../../app/i18n.ts';
 import { Button, MemberChip, Sheet } from '../../components/ui.tsx';
 import { spinSteps } from './spin.ts';
 
-export function WhoPays({ open, onClose, members }: { open: boolean; onClose: () => void; members: readonly Member[] }) {
+export function WhoPays({ open, onClose, members: listed }: { open: boolean; onClose: () => void; members: readonly Member[] }) {
   const t = useT();
+  // One chip per person (an old backup can list someone twice).
+  const members = listed.filter((m, i) => listed.findIndex((x) => x.personId === m.personId) === i);
   // One spin: its number (a new one restarts), where the light is, and whether it has stopped.
   const [spin, setSpin] = useState(0);
   const [lit, setLit] = useState<number | null>(null);
