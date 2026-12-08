@@ -131,11 +131,16 @@ describe('codes as stores print them (from real invoices; numbers changed)', () 
 
 describe("the shop's name above an invoice's title", () => {
   const line = (text: string, y0: number, y1: number) => ({ text, bbox: { x0: 0, x1: 1000, y0, y1 } });
-  test('the longest segment of the lowest real line; print showing through from the back and stray marks dropped', () => {
-    expect(storeNameFrom([line('盛禾商行  す  批式', 189, 298)], 40)).toBe('盛禾商行');
-    expect(storeNameFrom([line('富澤電子商務(股)  一  ・マンコ  正よマロ日な', 71, 281)], 40)).toBe('富澤電子商務(股)');
-    // A logo read as text, then a sliver of the title under it (too short to be a line of its own).
-    expect(storeNameFrom([line('n  lululemon', 58, 269), line('—t + gct mrt', 275, 316)], 48)).toBe('lululemon');
+  test('the line above the title, its longest segment: print showing through from the back and stray marks dropped', () => {
+    expect(storeNameFrom([line('盛禾商行  す  批式', 189, 298), line('電子發票證明聯', 300, 420)])).toBe('盛禾商行');
+    expect(storeNameFrom([line('六 到', 0, 60), line('富澤電子商務(股)  一  ・マンコ', 71, 281), line('電子發四證明聯', 290, 420)])).toBe('富澤電子商務(股)');
+    expect(storeNameFrom([line('n  lululemon', 58, 269), line('電子發票證明聯', 280, 420)])).toBe('lululemon');
+  });
+  test('read as one line with the title: the segment beside it', () => {
+    expect(storeNameFrom([line('電子發票證明聯  盛禾商行', 194, 407)])).toBe('盛禾商行');
+  });
+  test('no title read (the strip ends in it): the lowest line, not the sliver of the title', () => {
+    expect(storeNameFrom([line('富澤電子商務(股)', 674, 825), line('雪工發西器明', 818, 889)])).toBe('富澤電子商務(股)');
     expect(storeNameFrom([line('_盛禾商行', 0, 100)])).toBe('盛禾商行');
   });
   test('nothing when only the title or marks were read', () => {

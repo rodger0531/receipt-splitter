@@ -7,7 +7,7 @@
 //         ─► read each region (Tesseract only: again with pen marks removed if there were any, merged) ─► parse
 //         ─► second reads (total box, barcode digits, date)
 //         ─► group regions into receipts ─► merge photos ─► reconcile
-import { INVOICE_TITLE_RE } from './einvoice.ts';
+import { INVOICE_PERIOD_RE, INVOICE_TITLE_RE } from './einvoice.ts';
 import { binarise, crop, findBarcodeDigits, findDarkBox, findPrintColumns, LAYOUT_WIDTH, removeMarks, mean, normalise, prepareBoth, resize, type Gray, type InkFilter, type Rgba } from './image.ts';
 import { buildExtraction, groupSegments, mergeReadings } from './merge.ts';
 import { moneyTokens, parseBarcodeDigits, parseDate, parseImage, sectionFromHeader } from './parse.ts';
@@ -246,16 +246,23 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
           uncovered++;
         }
       }
-      // An e-invoice names its shop on the line above its title: read just that line (the layout pass reads it poorly).
+      // An e-invoice names its shop above its title, 電子發票證明聯, which is above its period, 115年09-10月. The layout
+      // pass reads the name poorly and can miss the title (it reads the period well): the text engine reads that part
+      // again, the title and two of its heights above it, or the four line heights above the period.
       for (const region of regions) {
-        const title = layout.find((l) => INVOICE_TITLE_RE.test(l.text) && l.bbox.x0 < region.x1 && l.bbox.x1 > region.x0 && l.bbox.y0 >= region.y0 && l.bbox.y0 < region.y1);
-        if (!title) continue;
+        const inRegion = (l: EngineLine) => l.bbox.x0 < region.x1 && l.bbox.x1 > region.x0 && l.bbox.y0 >= region.y0 && l.bbox.y0 < region.y1;
+        const title = layout.find((l) => INVOICE_TITLE_RE.test(l.text) && inRegion(l));
+        const period = title ? undefined : layout.find((l) => INVOICE_PERIOD_RE.test(l.text) && inRegion(l));
+        const anchor = title ?? period;
+        if (!anchor) continue;
         check();
-        const h = title.bbox.y1 - title.bbox.y0;
-        // Two title heights above it, stopping at it (a sliver of the title would read as a line of its own).
-        const strip = { x0: region.x0, x1: region.x1, y0: Math.max(0, Math.round(title.bbox.y0 - h * 2)), y1: Math.round(title.bbox.y0) };
+        const h = anchor.bbox.y1 - anchor.bbox.y0;
+        // With the title: the name is found against the title as the text engine reads it (the layout pass's box for the
+        // title can be off, stretched by a stray mark).
+        const [above, below] = title ? [h * 2, anchor.bbox.y1] : [h * 4, anchor.bbox.y0];
+        const strip = { x0: region.x0, x1: region.x1, y0: Math.max(0, Math.round(anchor.bbox.y0 - above)), y1: Math.min(img.height, Math.round(below)) };
         if (strip.y1 - strip.y0 < 8) continue;
-        const name = storeNameFrom(await guarded.lines(crop(img, strip), 'block'), h / 3);
+        const name = storeNameFrom(await guarded.lines(crop(img, strip), 'block'));
         if (name) stores.push({ photo, name, x0: region.x0 / img.width, x1: region.x1 / img.width, y0: region.y0 / img.height, y1: region.y1 / img.height });
       }
     }
@@ -312,25 +319,29 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
 }
 
 /**
- * The shop's name among the lines read just above an e-invoice's title: on the lowest line at least `minHeight` tall
- * (not the title, nor a sliver of it) with a name on it, its longest segment (print from the back of thin paper shows
- * through beside it as segments of its own), without stray marks at its ends ("_盛禾商行", "Q》lululemon").
+ * The shop's name in the lines read around an e-invoice's title. A line's longest segment with a name on it (print
+ * from the back of thin paper shows through beside it as segments of its own), without stray marks at its ends
+ * ("_盛禾商行", "Q》lululemon"): on the nearest line above the title, else beside the title (read as one line with it).
+ * Without the title, on the lowest line at least `minHeight` and 60% of the tallest line's height (not a sliver of
+ * the title cut off at the strip's edge).
  */
 export function storeNameFrom(lines: readonly { text: string; bbox: BBox }[], minHeight = 0): string | null {
   const letters = (s: string) => (s.match(/[\p{Script=Han}A-Za-z]/gu) ?? []).length;
-  const names = lines
-    .filter((l) => !INVOICE_TITLE_RE.test(l.text) && l.bbox.y1 - l.bbox.y0 >= minHeight)
+  const read = [...lines]
     .sort((a, b) => a.bbox.y1 - b.bbox.y1)
-    .map((l) =>
-      l.text
-        .normalize('NFKC')
-        .split(/\s{2,}/) // segments read apart (engine lines join them with two spaces)
-        .map((seg) => seg.trim().replace(/^[^\p{L}\p{N}(]+|[^\p{L}\p{N})]+$/gu, ''))
-        .filter((seg) => letters(seg) >= 2)
-        .sort((a, b) => b.length - a.length)[0],
-    )
-    .filter((n): n is string => !!n);
-  return names.at(-1)?.slice(0, 60) ?? null;
+    .map((l) => {
+      const segs = l.text.normalize('NFKC').split(/\s{2,}/).map((seg) => seg.trim().replace(/^[^\p{L}\p{N}(]+|[^\p{L}\p{N})]+$/gu, ''));
+      const name = segs.filter((seg) => !INVOICE_TITLE_RE.test(seg) && letters(seg) >= 2).sort((a, b) => b.length - a.length)[0];
+      return { box: l.bbox, isTitle: segs.some((seg) => INVOICE_TITLE_RE.test(seg)), name };
+    });
+  const title = read.find((r) => r.isTitle);
+  if (!title) {
+    const least = Math.max(minHeight, 0.6 * Math.max(0, ...read.map((r) => r.box.y1 - r.box.y0)));
+    return read.filter((r) => r.name && r.box.y1 - r.box.y0 >= least).at(-1)?.name?.slice(0, 60) ?? null;
+  }
+  const height = title.box.y1 - title.box.y0;
+  const above = read.filter((r) => !r.isTitle && r.name && r.box.y1 <= title.box.y0 + height / 2 && r.box.y1 - r.box.y0 >= height / 3).at(-1);
+  return (above ?? title).name?.slice(0, 60) ?? null;
 }
 
 /**

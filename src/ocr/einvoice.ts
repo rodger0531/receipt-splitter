@@ -27,6 +27,8 @@ export type EInvoice = {
  * counts). A Costco receipt prints its invoice at the bottom, under the items: never at the top of a print column.
  */
 export const INVOICE_TITLE_RE = /電子發票|發票證明|證明聯/;
+/** An e-invoice's period, printed under its title: 115年09-10月 (ROC year, two months; 月 is often misread). */
+export const INVOICE_PERIOD_RE = /\d{3}\s*年\s*\d{1,2}\s*[-~～]\s*\d{1,2}/;
 
 const HEADER_RE = /^([A-Z]{2}\d{8})(\d{3})(\d{2})(\d{2})(\d{4})([0-9A-Fa-f]{8})([0-9A-Fa-f]{8})(\d{8})(\d{8})/;
 
