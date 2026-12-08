@@ -1,6 +1,7 @@
 // The red rubber stamp: a double-ruled box (the outer rule a ring that follows the corners), tilted as a hand would
 // press it, its big line over a small spaced-out English one. On the splash (a different one each visit) and on Settle
-// once everything is paid (已結清). `landing`: it slams down (big, a little squash, its size); still with reduced motion.
+// once everything is paid (已結清, Settle's alone). `landing`: it slams down (big, a little squash, its size); still with
+// reduced motion.
 import type { StampWords } from '../app/stamps.ts';
 
 export function PaidStamp({ words, landing, className = '', testId }: { words: StampWords; landing?: boolean; className?: string; testId?: string }) {

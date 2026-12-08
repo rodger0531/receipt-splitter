@@ -1,11 +1,14 @@
 // What the splash's rubber stamp says: a different one each visit, as Home's slogan, never the same twice in a row.
+// 已結清 PAID is not among them: it is the real thing, kept for Settle once everyone has paid.
 import { readPref, writePref } from './localPrefs.ts';
 
 /** The big line, and the small English line under it. */
 export type StampWords = { zh: string; en: string };
 
+/** Settle's stamp, once every transfer is paid. */
+export const SETTLED: StampWords = { zh: '已結清', en: 'PAID' };
+
 export const STAMPS: readonly StampWords[] = [
-  { zh: '已結清', en: 'PAID' },
   { zh: '友情價', en: "MATE'S RATE" },
   { zh: 'AA制', en: 'GOING DUTCH' },
   { zh: '先欠著', en: 'IOU' },

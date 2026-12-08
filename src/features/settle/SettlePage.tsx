@@ -17,7 +17,7 @@ import { isTransferPaid, setTransferPaid } from '../../core/progress.ts';
 import { useEffect, useState } from 'react';
 import { PaidStamp } from '../../components/PaidStamp.tsx';
 import { luckyTotal, sparks } from '../../app/lucky.ts';
-import { STAMPS } from '../../app/stamps.ts';
+import { SETTLED } from '../../app/stamps.ts';
 
 type Problem = { chargeableId: string; message: string };
 type ReceiptOf = (chargeableId: string) => Receipt | undefined;
@@ -228,7 +228,7 @@ export function SettlePage({ id }: { id: string }) {
               {/* Everyone has paid: stamped settled, over the list (the ticks still work through it). */}
               {allPaid && (
                 <PaidStamp
-                  words={STAMPS[0]!}
+                  words={SETTLED}
                   landing={justSettled}
                   testId="settle-stamp"
                   className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-card/60"

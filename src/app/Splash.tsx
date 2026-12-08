@@ -1,8 +1,8 @@
-// The opening screen: OnlyFunds on a receipt, shown for a moment when the site is opened. Then a red 已結清 PAID stamp
-// lands on it (the receipt jolts), and the whole screen burns open from the stamp, Home showing through the holes:
-// settled, and done with. A tap, Enter or any key skips it with a quicker burn (from where it was tapped). With reduced
-// motion, or where the burn cannot be drawn, it fades instead. It never waits for anything loading behind it (the OCR
-// engine, the database).
+// The opening screen: OnlyFunds on a receipt, shown for a moment when the site is opened. Then a red rubber stamp lands
+// on it (a different one each visit: 先欠著 IOU, 老闆請客 ON THE HOUSE…; the receipt jolts), and the whole screen burns
+// open from the stamp, Home showing through the holes. A tap, Enter or any key skips it with a quicker burn (from where
+// it was tapped). With reduced motion, or where the burn cannot be drawn, it fades instead. It never waits for anything
+// loading behind it (the OCR engine, the database).
 import { useEffect, useRef, useState } from 'react';
 import { PaidStamp } from '../components/PaidStamp.tsx';
 import { Wordmark } from './Shell.tsx';

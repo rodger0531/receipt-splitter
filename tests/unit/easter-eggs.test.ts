@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { lateNight } from '../../src/app/lateNight.ts';
 import { luckyTotal } from '../../src/app/lucky.ts';
 import { allSlogansSeen, rememberSlogan, seenSlogans, SLOGANS } from '../../src/app/slogans.ts';
-import { pickStamp, rememberStamp, STAMPS } from '../../src/app/stamps.ts';
+import { pickStamp, rememberStamp, SETTLED, STAMPS } from '../../src/app/stamps.ts';
 import { GLOW, paintChar } from '../../src/app/splashBurn.ts';
 import { spinSteps } from '../../src/features/session/spin.ts';
 
@@ -19,10 +19,11 @@ beforeEach(() => {
 });
 
 describe('splash stamps', () => {
-  test('ten, all different, 已結清 PAID among them', () => {
-    expect(STAMPS).toHaveLength(10);
-    expect(new Set(STAMPS.map((s) => s.zh)).size).toBe(10);
-    expect(STAMPS[0]).toEqual({ zh: '已結清', en: 'PAID' });
+  test('nine, all different; 已結清 PAID is kept for Settle, never on the splash', () => {
+    expect(STAMPS).toHaveLength(9);
+    expect(new Set(STAMPS.map((s) => s.zh)).size).toBe(9);
+    expect(SETTLED).toEqual({ zh: '已結清', en: 'PAID' });
+    expect(STAMPS.some((s) => s.zh === SETTLED.zh)).toBe(false);
   });
   test('a different one each visit: never the one shown last, across visits too', () => {
     let last = pickStamp(() => 0);
