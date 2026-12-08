@@ -469,17 +469,29 @@ test('splash: once per visit, announced and focused, stamped, burns away (sooner
   const mask = (splash: Locator) => splash.evaluate((el) => el.style.getPropertyValue('mask-image')).catch(() => '');
   const burning = (splash: Locator) =>
     expect.poll(() => mask(splash), { intervals: [50], timeout: 6000 }).toMatch(/^url\([^,]*blob:[^,]*\)$/);
-  // Midday: from 2 to 5 am the splash says something else.
-  await page.clock.setFixedTime(new Date('2026-01-01T12:00:00'));
+  // When the stamp appears and the mask first goes on, by the page's own clock (however slow the machine running this).
+  await page.addInitScript(() => {
+    const seen = { stamp: 0, mask: 0 };
+    Object.assign(window, { splashSeen: seen });
+    new MutationObserver(() => {
+      if (!seen.stamp && document.querySelector('[data-testid=splash-stamp]')) seen.stamp = performance.now();
+      const el = document.querySelector<HTMLElement>('[data-testid=splash]');
+      if (!seen.mask && el?.style.getPropertyValue('mask-image')) seen.mask = performance.now();
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+  });
   await page.goto('./');
   const splash = page.getByTestId('splash');
-  await expect(splash).toHaveAccessibleName(/OnlyFunds：沒有情色，只有金額。No nudity\. Just numbers\./);
+  // From 2 to 5 am (wherever this runs) it asks what you are doing up instead.
+  await expect(splash).toHaveAccessibleName(/OnlyFunds：(沒有情色，只有金額。No nudity\. Just numbers\.|這麼晚還在分帳？Splitting bills at this hour\?)/);
   await expect(splash).toBeFocused();
   // The stamp lands, then the screen burns open (and taps go through the holes) until it is gone.
   await expect(page.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
-  // Not under the stamp's landing: the mask goes on (whole) once the jolt is over, and before the burn.
-  expect(await mask(splash)).toBe('');
+  // Not under the stamp's landing: the mask goes on (whole) once the jolt is over (2 s in), and before the burn.
   await expect.poll(() => mask(splash), { intervals: [50] }).toMatch(/blob:.*linear-gradient/);
+  const at = await page.evaluate(() => (window as unknown as { splashSeen: { stamp: number; mask: number } }).splashSeen);
+  expect(at.stamp).toBeGreaterThan(0);
+  expect(at.mask).toBeGreaterThan(at.stamp);
+  expect(at.mask).toBeGreaterThanOrEqual(2000);
   await burning(splash);
   // While it burns, the mask's image stays the same and only its position moves: a new image per frame flickers on
   // iOS (WebKit shows an image not yet loaded as an empty mask).
@@ -535,7 +547,7 @@ test('splash: once per visit, announced and focused, stamped, burns away (sooner
   await expect(third.getByTestId('splash')).toHaveCount(0, { timeout: 3000 });
   // With reduced motion the stamp just appears, nothing jolts or burns, and the splash fades quickly; a key skips it
   // at once. The page's clock is paused and stepped, so the splash cannot close while its styles are read.
-  const start = new Date('2026-01-01T13:00:00'); // after the midday set above (one clock per context), not at night
+  const start = new Date('2026-01-01T13:00:00'); // not at night
   const reduced = async () => {
     const p = await context.newPage();
     await p.emulateMedia({ reducedMotion: 'reduce' });
