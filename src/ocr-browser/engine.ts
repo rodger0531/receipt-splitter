@@ -25,8 +25,14 @@ function grayCanvas(img: Gray): OffscreenCanvas | HTMLCanvasElement {
   return c;
 }
 
-/** `warm`: load everything a scan needs now (models, workers), so the first read does not wait for it. */
-export type BrowserEngine = OcrEngine & { warm(): Promise<void>; terminate(): Promise<void> };
+/** Which engine reads the receipt text: PaddleOCR, or Tesseract when PaddleOCR cannot load or fails. */
+export type Reader = 'paddle' | 'tesseract';
+
+/**
+ * `warm`: load everything a scan needs now (models, workers), so the first read does not wait for it.
+ * `reader`: the engine reading the text, null while PaddleOCR is still loading.
+ */
+export type BrowserEngine = OcrEngine & { readonly reader: Reader | null; warm(): Promise<void>; terminate(): Promise<void> };
 
 export async function createBrowserEngine(): Promise<BrowserEngine> {
   const corePath = asset((await simd()) ? 'core/tesseract-core-simd-lstm.wasm.js' : 'core/tesseract-core-lstm.wasm.js');
@@ -46,14 +52,16 @@ export async function createBrowserEngine(): Promise<BrowserEngine> {
   const digitWorker = () => (digits ??= guard(createWorker('eng', OEM.LSTM_ONLY, opts)));
   // Load PaddleOCR alongside the Tesseract layout pass; if it cannot load, read with Tesseract.
   const paddle: PaddleClient = startPaddle({ download: !saveData() });
+  let paddleOk = true;
+  let paddleReady = false;
   const paddleLoaded = paddle.ready.then(
-    () => true,
+    () => (paddleReady = true),
     (e: unknown) => {
       console.warn('PaddleOCR unavailable, reading with Tesseract', e);
+      paddleOk = false;
       return false;
     },
   );
-  let paddleOk = true;
   const tesseractLines = async (img: Gray, mode: 'auto' | 'block') => {
     const w = await textWorker();
     await guard(w.setParameters({ tessedit_pageseg_mode: mode === 'auto' ? PSM.AUTO : PSM.SINGLE_BLOCK, preserve_interword_spaces: '1' }));
@@ -65,6 +73,9 @@ export async function createBrowserEngine(): Promise<BrowserEngine> {
   return {
     get readsThroughMarks() {
       return paddleOk;
+    },
+    get reader(): Reader | null {
+      return !paddleOk ? 'tesseract' : paddleReady ? 'paddle' : null;
     },
     async lines(img, mode, opts) {
       if (mode === 'block' && paddleOk) {

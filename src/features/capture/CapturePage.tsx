@@ -8,7 +8,7 @@ import { extractionToReceipt } from '../../ocr/toReceipt.ts';
 import type { EInvoice } from '../../ocr/einvoice.ts';
 import { applyInvoices, skipTextRead } from '../../ocr/einvoiceReceipt.ts';
 import { findInvoices } from '../../ocr-browser/qr.ts';
-import { createBrowserEngine, type BrowserEngine } from '../../ocr-browser/engine.ts';
+import { createBrowserEngine, type BrowserEngine, type Reader } from '../../ocr-browser/engine.ts';
 import { blobToRgba } from '../../ocr-browser/photos.ts';
 import { db, type DraftPhoto } from '../../storage/db.ts';
 import { getSetting, saveCaptureOrder, setSetting, skuNameMap, unscannedPhotos } from '../../storage/repo.ts';
@@ -46,6 +46,8 @@ export function CapturePage({ id }: { id: string }) {
   const pending = useLiveQuery(() => pendingPhotos(id), [id]);
   const photos = pending && (order ? [...order.map((pid) => pending.find((p) => p.id === pid)).filter((p) => !!p), ...pending.filter((p) => !order.includes(p.id))] : pending);
   const [progress, setProgress] = useState<Progress | null>(null);
+  // The engine reading the text, shown while scanning (Tesseract, the fallback, reads receipts less well).
+  const [reader, setReader] = useState<Reader | null>(null);
   const [results, setResults] = useState<Receipt[] | null>(null);
   const [uncovered, setUncovered] = useState(0);
   const run = useRef<{ ctrl: AbortController } | null>(null);
@@ -122,10 +124,14 @@ export function CapturePage({ id }: { id: string }) {
       const found = await Promise.all(list.map((p) => invoicesIn(p)));
       if (ctrl.signal.aborted) return;
       const engine = await enginePromise;
+      setReader(engine.reader);
       // Decoded one at a time as the scan reaches them: a full-size photo is ~27 MB of pixels.
       const res = await scanPhotos(memoEngine(engine, memo.current), list.map((p) => () => blobToRgba(p.blob)), {
         signal: ctrl.signal,
-        onProgress: (p) => setProgress(p),
+        onProgress: (p) => {
+          setProgress(p);
+          setReader(engine.reader);
+        },
         skipRead: (photo, regions, size) => skipTextRead(list.length, found[photo] ?? [], regions, size),
       });
       if (ctrl.signal.aborted) return; // left the page or cancelled: never save or redirect
@@ -291,6 +297,7 @@ export function CapturePage({ id }: { id: string }) {
             {t('capture.scanning', { photo: Math.min(progress.photo + 1, progress.photos), photos: progress.photos, stage: t(`capture.stage.${progress.stage}`) })}
           </div>
           <p className="text-xs text-secondary">{t('capture.addWhileScanning')}</p>
+          {reader && <p className="text-xs text-secondary">{t('capture.reader', { name: t(`capture.reader.${reader}`) })}</p>}
           {/* The four stages of the photo being read: done, under way, to come. */}
           <ol className="grid grid-cols-4 gap-1.5" aria-hidden>
             {STAGES.map((stage, i) => {
