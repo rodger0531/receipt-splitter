@@ -10,10 +10,10 @@
      receipt's 全部. */
   --color-brand-light: var(--color-teal-700);
   --color-brand: var(--color-teal-900);
-  /* The censor bar over the wordmark's "Funds" (and the icon's NT$): a soft slate, not black, so it does not
-     shout; its text 7.6:1 on it. */
-  --color-censor: var(--color-slate-600);
-  --color-on-censor: var(--color-white);
+  /* The censor bar over the wordmark's "Funds" (and the icon's NT$): an amber highlighter swipe rather than a
+     black block, so the joke stays light; its dark text 12:1. */
+  --color-censor: var(--color-amber-300);
+  --color-on-censor: var(--color-slate-900);
   /* The rubber stamp (the splash's, Settle's 已結清 PAID): rubber-stamp red, not an error. */
   --color-stamp: var(--color-red-600);
   /* The 3 am splash's crumpled receipt: each fold a faint shade beside a faint highlight. */
@@ -118,10 +118,10 @@
  * from the Settings choice or the phone's setting. Only token values change here; components stay as they are.
  */
 :root[data-mode="dark"] {
-  /* On a dark ground: the wordmark's "Only" 10.8:1, 全部 16:1; a mid slate censor bar, its dark text 6.9:1. */
+  /* On a dark ground: the wordmark's "Only" 10.8:1, 全部 16:1; a deeper amber highlighter, its dark text 8.3:1. */
   --color-brand: var(--color-teal-200);
   --color-brand-light: var(--color-teal-400);
-  --color-censor: var(--color-slate-400);
+  --color-censor: var(--color-amber-500);
   --color-on-censor: var(--color-slate-900);
   --color-stamp: var(--color-red-400);
   /* On the dark card a white highlight reads as a scratch: deeper shade, barely any light. */
