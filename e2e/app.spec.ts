@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
 const receiptImage = fileURLToPath(new URL('./fixtures/synthetic-receipt.jpg', import.meta.url));
@@ -461,14 +461,21 @@ test('breadcrumbs: where each page is, every level a link; Home alone has no ›
   await expect(where).toBeVisible();
 });
 
-test('splash: once per visit, announced and focused, stamped PAID, skipped by a tap or any key, still with reduced motion', async ({ page, context }) => {
+test('splash: once per visit, announced and focused, stamped PAID, burns away (sooner on a tap or any key), fades with reduced motion', async ({ page, context }) => {
+  // The burn shows as a mask (frames of data: images) on the splash, swapped as it burns.
+  const burning = (splash: Locator) =>
+    expect
+      .poll(() => splash.evaluate((el) => el.style.getPropertyValue('mask-image')).catch(() => ''), { intervals: [50], timeout: 6000 })
+      .toContain('data:image/png');
   await page.goto('./');
   const splash = page.getByTestId('splash');
   await expect(splash).toHaveAccessibleName(/OnlyFunds：沒有情色，只有金額。No nudity\. Just numbers\./);
   await expect(splash).toBeFocused();
-  // The stamp lands, then the receipt slides away.
+  // The stamp lands, then the screen burns open (and taps go through the holes) until it is gone.
   await expect(page.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
-  await expect(splash).toHaveCount(0, { timeout: 3000 });
+  await burning(splash);
+  expect(await splash.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+  await expect(splash).toHaveCount(0, { timeout: 6000 });
   await page.getByRole('button', { name: '設定' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
   await expect(splash).toHaveCount(0);
@@ -476,33 +483,52 @@ test('splash: once per visit, announced and focused, stamped PAID, skipped by a 
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
   await expect(splash).toHaveCount(0);
-  // A new visit (another tab) does; a tap skips it.
+  // A new visit (another tab) does; a tap burns it away at once, before the stamp.
   const second = await context.newPage();
   await second.goto('./');
   await second.getByTestId('splash').click();
-  await expect(second.getByTestId('splash')).toHaveCount(0);
-  // Any key skips it; with reduced motion the stamp just appears, and nothing fades or slides. The page's clock is
-  // paused and stepped past the stamp, so the splash cannot close while its styles are read.
+  await burning(second.getByTestId('splash'));
+  await expect(second.getByTestId('splash-stamp')).toHaveCount(0);
+  await expect(second.getByTestId('splash')).toHaveCount(0, { timeout: 3000 });
+  // So does any key.
   const third = await context.newPage();
-  await third.emulateMedia({ reducedMotion: 'reduce' });
-  const start = new Date('2026-01-01T00:00:00');
-  await third.clock.install({ time: start });
-  await third.clock.pauseAt(start);
   await third.goto('./');
-  const still = third.getByTestId('splash');
+  await expect(third.getByTestId('splash')).toBeFocused();
+  await third.keyboard.press('x');
+  await burning(third.getByTestId('splash'));
+  await expect(third.getByTestId('splash')).toHaveCount(0, { timeout: 3000 });
+  // With reduced motion the stamp just appears, nothing jolts or burns, and the splash fades quickly; a key skips it
+  // at once. The page's clock is paused and stepped, so the splash cannot close while its styles are read.
+  const start = new Date('2026-01-01T00:00:00');
+  const reduced = async () => {
+    const p = await context.newPage();
+    await p.emulateMedia({ reducedMotion: 'reduce' });
+    await p.clock.install({ time: start });
+    await p.clock.pauseAt(start);
+    await p.goto('./');
+    return p;
+  };
+  const fourth = await reduced();
+  const still = fourth.getByTestId('splash');
   await expect(still).toBeVisible();
   expect(await still.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('none');
-  const stamp = third.getByTestId('splash-stamp');
-  await third.clock.runFor(1499);
+  const stamp = fourth.getByTestId('splash-stamp');
+  await fourth.clock.runFor(1499);
   await expect(stamp).toHaveCount(0);
-  await third.clock.runFor(1);
+  await fourth.clock.runFor(1);
   await expect(stamp).toBeVisible();
   expect(await stamp.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
-  // The receipt (the stamp's hidden ancestor) has no slide or jolt either.
-  expect(await stamp.evaluate((el) => getComputedStyle(el.closest('[aria-hidden]')!).transitionProperty)).toBe('none');
+  // The receipt (the stamp's hidden ancestor) does not jolt either.
   expect(await stamp.evaluate((el) => getComputedStyle(el.closest('[aria-hidden]')!).animationName)).toBe('none');
-  await third.clock.runFor(1199);
+  await fourth.clock.runFor(1199);
   await expect(stamp).toBeVisible();
-  await third.keyboard.press('x');
+  await fourth.clock.runFor(1);
+  expect(await still.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('opacity');
+  expect(await still.evaluate((el) => el.style.getPropertyValue('mask-image'))).toBe('');
+  await fourth.clock.runFor(200);
   await expect(still).toHaveCount(0);
+  const fifth = await reduced();
+  await expect(fifth.getByTestId('splash')).toBeVisible();
+  await fifth.keyboard.press('x');
+  await expect(fifth.getByTestId('splash')).toHaveCount(0);
 });

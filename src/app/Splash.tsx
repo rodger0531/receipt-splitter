@@ -1,14 +1,38 @@
 // The opening screen: OnlyFunds on a receipt, shown for a moment when the site is opened. Then a red 已結清 PAID stamp
-// lands on it (the receipt jolts), and the receipt slides down off the screen: settled, like a trip at its end.
-// A tap, Enter or any key skips it. It never waits for anything loading behind it (the OCR engine, the database).
+// lands on it (the receipt jolts), and the whole screen burns open from the stamp, Home showing through the holes:
+// settled, and done with. A tap, Enter or any key skips it with a quicker burn (from where it was tapped). With reduced
+// motion, or where the burn cannot be drawn, it fades instead. It never waits for anything loading behind it (the OCR
+// engine, the database).
 import { useEffect, useRef, useState } from 'react';
 import { Wordmark } from './Shell.tsx';
+import {
+  burnSupported,
+  lowEndDevice,
+  makeGrid,
+  prepareBurn,
+  runBurn,
+  scatterSeeds,
+  type Burn,
+  type Grid,
+  type Point,
+} from './splashBurn.ts';
 
-/** When the stamp lands, how long the stamped receipt stays to be read, and how long it takes to slide away. */
+/** When the stamp lands, how long the stamped receipt stays to be read, and how long the screen takes to burn open. */
 const STAMP_MS = 1500;
 const HOLD_MS = 1200;
 const LEAVE_MS = STAMP_MS + HOLD_MS;
-const SLIDE_MS = 450;
+const BURN_MS = 1900;
+/** A tap or key: a quicker burn, made on the spot with fewer mask frames. */
+const SKIP_BURN_MS = 700;
+const FRAMES = 36;
+const SKIP_FRAMES = 14;
+/** The burn is made ahead while the receipt is still (before the stamp), in slices of this much work. */
+const PREP_AT_MS = 300;
+const PREP_SLICE_MS = 8;
+/** If it is still not made this long after it was due (a very slow phone), the splash fades instead. */
+const PREP_GRACE_MS = 1000;
+/** With reduced motion, or no burn: a quick fade. */
+const FADE_MS = 200;
 
 const SHOWN = 'splashShown';
 
@@ -32,91 +56,182 @@ function markShown() {
   }
 }
 
-type Phase = 'shown' | 'stamped' | 'leaving';
+type Phase = 'shown' | 'stamped' | 'burning' | 'fading';
 
 export function Splash({ onDone }: { onDone: () => void }) {
   const [phase, setPhase] = useState<Phase>('shown');
   const button = useRef<HTMLButtonElement>(null);
+  const amounts = useRef<HTMLSpanElement>(null);
+  const char = useRef<HTMLCanvasElement>(null);
+  const fx = useRef<HTMLCanvasElement>(null);
+
   useEffect(() => {
     markShown();
     // Focused, so a screen reader announces it and Enter skips it.
     button.current?.focus({ preventScroll: true });
-    // With reduced motion the stamp just appears, and the receipt goes without sliding (no leaving phase at all).
     const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const stamp = setTimeout(() => setPhase('stamped'), STAMP_MS);
-    const leave = still ? undefined : setTimeout(() => setPhase('leaving'), LEAVE_MS);
-    const done = setTimeout(onDone, LEAVE_MS + (still ? 0 : SLIDE_MS));
-    const skip = () => onDone();
-    window.addEventListener('keydown', skip);
+    const canBurn = !still && burnSupported();
+    let alive = true;
+    let leaving = false;
+    let stopBurn: (() => void) | undefined;
+    // The burn being made; a newer one (a skip) cancels the one before.
+    let making = { cancelled: false };
+    const timers: number[] = [];
+    const after = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
+    const clearTimers = () => timers.splice(0).forEach(clearTimeout);
+    const done = () => alive && onDone();
+
+    const screen = () => button.current?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight);
+    // The stamp is centred on the amounts, so the burn starts there (it need not be on screen yet).
+    const stampCentre = (): Point => {
+      const r = amounts.current?.getBoundingClientRect();
+      const s = screen();
+      return r ? { x: r.left + r.width / 2 - s.left, y: r.top + r.height / 2 - s.top } : { x: s.width / 2, y: s.height / 2 };
+    };
+    // The screen's noise, made once (ahead, while the receipt is still) and again only if the screen changed size.
+    let grid: Grid | undefined;
+    const gridFor = (width: number, height: number) =>
+      grid && grid.width === width && grid.height === height
+        ? grid
+        : (grid = makeGrid(width, height, Math.floor(Math.random() * 2 ** 31)));
+    const make = async (from: Point, sparks: number, frames: number, sliceMs: number) => {
+      making.cancelled = true;
+      const mine = { cancelled: false };
+      making = mine;
+      const { width, height } = screen();
+      try {
+        const seeds = scatterSeeds(from, width, height, sparks);
+        return await prepareBurn(gridFor(width, height), seeds, frames, sliceMs, () => mine.cancelled || !alive);
+      } catch {
+        return null; // no canvas, out of memory: a fade
+      }
+    };
+    const fade = () => {
+      setPhase('fading');
+      after(FADE_MS, done);
+    };
+    const burn = (b: Burn | null, ms: number) => {
+      if (!alive) return;
+      if (!b || !button.current || !char.current || !fx.current) return fade();
+      setPhase('burning');
+      stopBurn = runBurn({
+        burn: b,
+        target: button.current,
+        char: char.current,
+        fx: fx.current,
+        durationMs: ms,
+        smoke: !lowEndDevice(),
+        onSettled: done,
+      });
+    };
+
+    let ahead: Promise<Burn | null> | undefined;
+    if (canBurn) after(PREP_AT_MS, () => (ahead = make(stampCentre(), 3, FRAMES, PREP_SLICE_MS)));
+    after(STAMP_MS, () => setPhase('stamped'));
+    after(LEAVE_MS, () => {
+      leaving = true;
+      if (!canBurn || !ahead) return fade();
+      const late = new Promise<null>((resolve) => after(PREP_GRACE_MS, () => resolve(null)));
+      void Promise.race([ahead, late]).then((b) => {
+        if (!b) making.cancelled = true;
+        burn(b, BURN_MS);
+      });
+    });
+
+    // A tap (from where it was tapped) or a key (from the stamp): a quick burn, or with reduced motion straight away.
+    const skip = (at?: Point) => {
+      if (leaving) return;
+      leaving = true;
+      clearTimers();
+      if (!canBurn) return done();
+      const s = screen();
+      void make(at ? { x: at.x - s.left, y: at.y - s.top } : stampCentre(), 2, SKIP_FRAMES, Infinity).then((b) =>
+        burn(b, SKIP_BURN_MS),
+      );
+    };
+    const onKey = () => skip();
+    // Enter or Space on the focused button also clicks it, with no position (detail 0): that is the key's skip.
+    const onClick = (e: MouseEvent) => skip(e.detail === 0 ? undefined : { x: e.clientX, y: e.clientY });
+    const el = button.current;
+    window.addEventListener('keydown', onKey);
+    el?.addEventListener('click', onClick);
     return () => {
-      clearTimeout(stamp);
-      clearTimeout(leave);
-      clearTimeout(done);
-      window.removeEventListener('keydown', skip);
+      alive = false;
+      making.cancelled = true;
+      clearTimers();
+      stopBurn?.();
+      window.removeEventListener('keydown', onKey);
+      el?.removeEventListener('click', onClick);
     };
   }, [onDone]);
 
   const stamped = phase !== 'shown';
-  const leaving = phase === 'leaving';
   const leader = <span aria-hidden className="mb-1 flex-1 border-b-2 border-dotted border-line-strong" />;
   return (
-    // One full-screen button over the page, which loads underneath: what it says is its name, and pressing it skips it.
-    // As the receipt slides away, its background clears to show the page, and taps go through to it.
-    <button
-      ref={button}
-      type="button"
-      aria-label="OnlyFunds：沒有情色，只有金額。No nudity. Just numbers.（點一下略過）"
-      data-testid="splash"
-      onClick={onDone}
-      className={`fixed inset-0 z-50 flex cursor-default items-center justify-center overflow-hidden px-5 outline-none transition-colors duration-[450ms] ease-in motion-reduce:transition-none ${leaving ? 'pointer-events-none bg-transparent' : 'bg-page'}`}
-    >
-      {/* The receipt: jolts when the stamp hits, then drops off the bottom with a slight tilt (a small lift first). */}
-      <span
-        aria-hidden
-        className={`relative flex w-[300px] max-w-full flex-col text-left transition-[translate,rotate] duration-[450ms] ease-[cubic-bezier(0.45,-0.3,0.8,0.4)] motion-reduce:animate-none motion-reduce:transition-none ${stamped ? 'animate-jolt' : ''} ${leaving ? 'translate-y-[110vh] rotate-6' : ''}`}
+    <>
+      {/* One full-screen button over the page, which loads underneath: what it says is its name, and pressing it skips
+          it. While it burns (or fades), taps go through the holes to the page. */}
+      <button
+        ref={button}
+        type="button"
+        aria-label="OnlyFunds：沒有情色，只有金額。No nudity. Just numbers.（點一下略過）"
+        data-testid="splash"
+        className={`fixed inset-0 z-50 flex cursor-default items-center justify-center overflow-hidden bg-page px-5 outline-none ${
+          phase === 'fading' ? 'pointer-events-none opacity-0 transition-opacity duration-200 ease-out' : 'transition-none'
+        } ${phase === 'burning' ? 'pointer-events-none' : ''}`}
       >
-        <span className="flex flex-col gap-[18px] rounded-t-md bg-card px-6 pb-6 pt-8 shadow-[0_20px_40px_rgba(15,23,42,0.08)]">
-          <span className="block text-center text-[38px] leading-tight">
-            <Wordmark />
-          </span>
-          <span className="block border-t-2 border-dashed border-line-strong" />
-          <span className="relative block">
-            <span className="flex flex-col gap-2.5 font-mono text-[15px] tabular-nums text-label">
-              <span className="flex gap-2">
-                <span>情色</span>
-                {leader}
-                <span>NT$0</span>
-              </span>
-              <span className="flex gap-2">
-                <span>金額</span>
-                {leader}
-                <span className="font-bold text-brand">全部</span>
-              </span>
+        {/* The receipt: jolts when the stamp hits. */}
+        <span
+          aria-hidden
+          className={`relative flex w-[300px] max-w-full flex-col text-left motion-reduce:animate-none ${stamped ? 'animate-jolt' : ''}`}
+        >
+          <span className="flex flex-col gap-[18px] rounded-t-md bg-card px-6 pb-6 pt-8 shadow-[0_20px_40px_rgba(15,23,42,0.08)]">
+            <span className="block text-center text-[38px] leading-tight">
+              <Wordmark />
             </span>
-            {/* The stamp, centred on the amounts so it covers the dotted leaders and both amounts stay readable, at any
-                receipt width: a double-ruled red box (the outer rule a ring that follows the corners), tilted as a hand
-                would press it. */}
-            {stamped && (
-              <span
-                data-testid="splash-stamp"
-                className="absolute left-1/2 top-1/2 flex w-max -translate-x-1/2 -translate-y-1/2 -rotate-12 flex-col items-center rounded-lg border-[3px] border-stamp px-3 pb-1 pt-0.5 text-stamp shadow-[0_0_0_2px_var(--color-card),0_0_0_4px_var(--color-stamp)] animate-stamp motion-reduce:animate-none"
-              >
-                <span className="pl-[0.15em] text-[28px] font-black leading-tight tracking-[0.15em]">已結清</span>
-                <span className="pl-[0.4em] text-xs font-bold tracking-[0.4em]">PAID</span>
+            <span className="block border-t-2 border-dashed border-line-strong" />
+            <span ref={amounts} className="relative block">
+              <span className="flex flex-col gap-2.5 font-mono text-[15px] tabular-nums text-label">
+                <span className="flex gap-2">
+                  <span>情色</span>
+                  {leader}
+                  <span>NT$0</span>
+                </span>
+                <span className="flex gap-2">
+                  <span>金額</span>
+                  {leader}
+                  <span className="font-bold text-brand">全部</span>
+                </span>
               </span>
-            )}
+              {/* The stamp, centred on the amounts so it covers the dotted leaders and both amounts stay readable, at any
+                  receipt width: a double-ruled red box (the outer rule a ring that follows the corners), tilted as a hand
+                  would press it. */}
+              {stamped && (
+                <span
+                  data-testid="splash-stamp"
+                  className="absolute left-1/2 top-1/2 flex w-max -translate-x-1/2 -translate-y-1/2 -rotate-12 flex-col items-center rounded-lg border-[3px] border-stamp px-3 pb-1 pt-0.5 text-stamp shadow-[0_0_0_2px_var(--color-card),0_0_0_4px_var(--color-stamp)] animate-stamp motion-reduce:animate-none"
+                >
+                  <span className="pl-[0.15em] text-[28px] font-black leading-tight tracking-[0.15em]">已結清</span>
+                  <span className="pl-[0.4em] text-xs font-bold tracking-[0.4em]">PAID</span>
+                </span>
+              )}
+            </span>
+            <span className="block border-t-2 border-dashed border-line-strong" />
+            <span className="flex flex-col gap-1.5 text-center">
+              <span className="text-[17px] font-bold text-ink">沒有情色，只有金額。</span>
+              <span className="text-sm text-secondary">No nudity. Just numbers.</span>
+            </span>
           </span>
-          <span className="block border-t-2 border-dashed border-line-strong" />
-          <span className="flex flex-col gap-1.5 text-center">
-            <span className="text-[17px] font-bold text-ink">沒有情色，只有金額。</span>
-            <span className="text-sm text-secondary">No nudity. Just numbers.</span>
-          </span>
+          {/* The receipt's torn edge, in the card's colour. */}
+          <svg className="block h-3.5 w-full text-card" viewBox="0 0 300 14" preserveAspectRatio="none">
+            <path d={`M0 0h300v2l${'-12.5 12-12.5-12'.repeat(12)}L0 2z`} fill="currentColor" />
+          </svg>
         </span>
-        {/* The receipt's torn edge, in the card's colour. */}
-        <svg className="block h-3.5 w-full text-card" viewBox="0 0 300 14" preserveAspectRatio="none">
-          <path d={`M0 0h300v2l${'-12.5 12-12.5-12'.repeat(12)}L0 2z`} fill="currentColor" />
-        </svg>
-      </span>
-    </button>
+        {/* The glow and char of the burn, over the receipt and the background alike (a small canvas, scaled up). */}
+        <canvas ref={char} aria-hidden className="pointer-events-none absolute inset-0 size-full" />
+      </button>
+      {/* Embers, ash and smoke, over the burning screen; never in the way of a tap. */}
+      <canvas ref={fx} aria-hidden className="pointer-events-none fixed inset-0 z-50 size-full" />
+    </>
   );
 }
