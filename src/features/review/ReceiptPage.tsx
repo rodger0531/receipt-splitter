@@ -65,6 +65,14 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
     navigate({ name: 'session', id }, { replace: true });
   };
 
+  // Confirming a receipt goes on to the next one still to confirm, or to assigning once none is left.
+  const nextToReview = session.receipts.find((r) => r.id !== receiptId && !r.reviewed);
+  const confirmAndGo = async () => {
+    if (!receipt.reviewed && !(await edit((r) => void (r.reviewed = true)))) return; // not saved: stay
+    navigate(nextToReview ? { name: 'receipt', id, receiptId: nextToReview.id } : { name: 'assign', id });
+  };
+  const goLabel = nextToReview ? t('receipt.nextReceipt') : t('session.assign');
+
   const scrollTo = (elementId: string, focus = false) =>
     setTimeout(() => {
       const el = document.getElementById(elementId);
@@ -116,9 +124,9 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
                     : t('receipt.next.done')}
             </span>
             {action.kind === 'done' ? (
-              <Button variant="primary" className="shrink-0" onClick={() => void edit((r) => void (r.reviewed = true))}>
+              <Button variant="primary" className="shrink-0" onClick={() => void confirmAndGo()}>
                 <Icon name="check" size={16} />
-                {t('receipt.markReviewed')}
+                {goLabel}
               </Button>
             ) : (
               <Button
@@ -281,18 +289,13 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
       />
       </div>
 
-      <Button onClick={() => navigate({ name: 'session', id })}>{t('common.done')}</Button>
-      {receipt.reviewed ? (
-        <Button onClick={() => void edit((r) => void (r.reviewed = false))}>{t('receipt.reopen')}</Button>
-      ) : (
-        <>
-          <Button variant="primary" disabled={!st.canMarkReviewed} onClick={() => void edit((r) => void (r.reviewed = true))}>
-            <Icon name="check" size={16} />
-            {t('receipt.markReviewed')}
-          </Button>
-          {!st.canMarkReviewed && <p className="px-1 text-xs text-muted">{t('receipt.reviewBlocked')}</p>}
-        </>
-      )}
+      {/* Confirms the receipt (when it can be) and goes on: to the next receipt to confirm, else to assigning. */}
+      <Button variant="primary" disabled={!receipt.reviewed && !st.canMarkReviewed} onClick={() => void confirmAndGo()}>
+        <Icon name="check" size={16} />
+        {goLabel}
+      </Button>
+      {!receipt.reviewed && !st.canMarkReviewed && <p className="px-1 text-xs text-muted">{t('receipt.reviewBlocked')}</p>}
+      {receipt.reviewed && <Button onClick={() => void edit((r) => void (r.reviewed = false))}>{t('receipt.reopen')}</Button>}
       <Button variant="danger" onClick={() => void removeReceipt()}>
         {t('common.delete')}
       </Button>

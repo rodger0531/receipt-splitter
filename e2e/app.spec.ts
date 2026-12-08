@@ -48,17 +48,11 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await page.getByLabel('收據總金額').fill('818');
   await page.getByLabel('收據總金額').blur();
   await expect(page.getByRole('status').getByText('與總額相符')).toBeVisible();
-  await page.getByRole('button', { name: /確認完成/ }).click();
-  await expect(page.getByRole('button', { name: '重新編輯' })).toBeVisible();
-
-  // 完成 sits above 重新編輯 and returns to the session.
-  const done = page.getByRole('button', { name: '完成', exact: true });
-  const reopen = page.getByRole('button', { name: '重新編輯' });
-  expect((await done.boundingBox())!.y).toBeLessThan((await reopen.boundingBox())!.y);
-  await done.click();
-  await expect(page.getByRole('button', { name: '分配品項' })).toBeVisible();
   await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
-  await page.getByRole('button', { name: '分配品項' }).click();
+  // The green button confirms the receipt and goes straight on to assigning; there is no separate 完成.
+  await expect(page.getByRole('button', { name: '完成', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '分配品項' }).last().click();
+  await expect(page.getByRole('heading', { level: 1, name: '分配' })).toBeVisible();
   const row = page.locator('section').filter({ hasText: '衛生紙' }).last();
   const j = row.getByRole('button', { name: 'J', exact: true });
   const r = row.getByRole('button', { name: 'R', exact: true });
@@ -340,6 +334,40 @@ test('e-invoice QR codes: another shop\'s invoice becomes the receipt', async ({
   noExternal();
 });
 
+test('assign: reset all; home: a long press on a session opens its menu without opening it', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await addLine(page, '衛生紙', '419');
+  await addLine(page, '櫻桃', '399');
+  await page.getByLabel('收據總金額').fill('818');
+  await page.getByLabel('收據總金額').blur();
+  await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
+  await page.getByRole('button', { name: '分配品項' }).last().click();
+  const row = (name: string) => page.locator('section').filter({ has: page.getByText(name, { exact: true }) }).last();
+  await expect(page.getByRole('button', { name: '全部重設' })).toHaveCount(0); // nothing to reset yet
+  await row('衛生紙').getByRole('button', { name: 'J', exact: true }).click();
+  await row('櫻桃').getByRole('button', { name: 'R', exact: true }).click();
+  await expect(page.getByText('已分配 2 / 2 項')).toBeVisible();
+  await page.getByRole('button', { name: '全部重設' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '確認' }).click();
+  await expect(page.getByText('已分配 0 / 2 項')).toBeVisible();
+  await expect(row('衛生紙').getByRole('button', { name: 'J', exact: true })).toHaveAttribute('aria-pressed', 'false');
+
+  await page.getByRole('navigation', { name: '目前位置' }).getByRole('link', { name: '首頁' }).click();
+  const item = page.getByRole('main').getByRole('listitem').filter({ hasText: 'E2E trip' });
+  await expect(item).toBeVisible();
+  const box = (await item.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(800);
+  await page.mouse.up();
+  const menu = page.getByRole('dialog', { name: 'E2E trip' });
+  await expect(menu.getByRole('button', { name: '複製一份' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '新增分帳（自選成員）' })).toBeVisible(); // still home
+  await menu.getByRole('button', { name: '開啟' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'E2E trip' })).toBeVisible();
+});
+
 /** A session of R and J on `date` with one reviewed manual receipt, paid by R. */
 async function trip(page: Page, name: string, date: string, lines: [string, string][]) {
   await page.goto('./#/new');
@@ -352,9 +380,9 @@ async function trip(page: Page, name: string, date: string, lines: [string, stri
   for (const [d, a] of lines) await addLine(page, d, a);
   await page.getByLabel('收據總金額').fill(String(lines.reduce((s, [, a]) => s + Number(a), 0)));
   await page.getByLabel('收據總金額').blur();
-  await page.getByRole('button', { name: /確認完成/ }).click();
-  await page.getByRole('button', { name: '完成', exact: true }).click();
   await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
+  await page.getByRole('button', { name: '分配品項' }).last().click(); // confirms it, on to assigning
+  await page.getByRole('navigation', { name: '目前位置' }).getByRole('link', { name }).click();
 }
 
 test('across trips: suggested splits, price changes, a return, and monthly spending', async ({ page }) => {

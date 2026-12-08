@@ -6,19 +6,19 @@ import { needsCheck, sessionProgress } from '../../core/progress.ts';
 import { nextReviewAction, receiptStatus } from '../../core/session.ts';
 import type { Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
-import { deleteSession, duplicateSession, unscannedPhotos } from '../../storage/repo.ts';
+import { unscannedPhotos } from '../../storage/repo.ts';
 import { mutateSession, usePeople, useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
-import { Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
+import { Button, Card, CommitInput, dateInputClass, Field, Icon, IconButton, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
 import { memberInUse, MissingSession, nextLabel, useSessionTrail, receiptTitle, sessionTotal, StatusBadge, Steps } from '../common.tsx';
 import { WhoPays } from './WhoPays.tsx';
+import { SessionMenu } from './SessionMenu.tsx';
 import { PayerChips } from './PayerChips.tsx';
-import { ReturnSheet, ReturnsCard } from './Returns.tsx';
-import { returnableLines } from '../../core/returns.ts';
+import { ReturnsCard } from './Returns.tsx';
 
 export function SessionPage({ id }: { id: string }) {
   const t = useT();
@@ -26,7 +26,6 @@ export function SessionPage({ id }: { id: string }) {
   const trail = useSessionTrail(session, t, false);
   const [details, setDetails] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [returning, setReturning] = useState(false);
   const adding = useRef(false);
   // A long press on the total: who pays today (a roulette, for fun).
   const [whoPays, setWhoPays] = useState(false);
@@ -211,41 +210,7 @@ export function SessionPage({ id }: { id: string }) {
       </div>
 
       {details && <DetailsSheet session={session} onClose={() => setDetails(false)} />}
-      {returning && <ReturnSheet session={session} t={t} onClose={() => setReturning(false)} />}
-      <Sheet open={menu} onClose={() => setMenu(false)} title={session.name}>
-        <div className="flex flex-col gap-2">
-          <Button
-            onClick={async () => {
-              const copy = await duplicateSession(db, id);
-              setMenu(false);
-              navigate({ name: 'session', id: copy.id });
-            }}
-          >
-            {t('common.duplicate')}
-          </Button>
-          {!session.returnOf && returnableLines(session).length > 0 && (
-            <Button
-              onClick={() => {
-                setMenu(false);
-                setReturning(true);
-              }}
-            >
-              <Icon name="undo" size={16} />
-              {t('return.start')}
-            </Button>
-          )}
-          <Button
-            variant="danger"
-            onClick={async () => {
-              if (!(await confirmDialog(t('session.deleteConfirm'), true))) return;
-              await deleteSession(db, id);
-              navigate({ name: 'home' }, { replace: true });
-            }}
-          >
-            {t('common.delete')}
-          </Button>
-        </div>
-      </Sheet>
+      <SessionMenu session={session} open={menu} onClose={() => setMenu(false)} onDeleted={() => navigate({ name: 'home' }, { replace: true })} />
       <WhoPays open={whoPays} onClose={() => setWhoPays(false)} members={session.members} />
     </Page>
   );

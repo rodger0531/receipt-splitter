@@ -130,6 +130,16 @@ export function AssignPage({ id }: { id: string }) {
     toast(t('assign.restDone', { n: ids.size, name }));
   };
 
+  /** Start over: every line and adjustment back to unassigned (a default member's lines fall back to them again). */
+  const assignedCount = all.flatMap(({ cs }) => cs).filter((c) => c.origin === 'manual').length;
+  const resetAll = async () => {
+    if (!(await confirmDialog(t('assign.resetConfirm', { n: assignedCount }), true))) return;
+    const ok = await mutateSession(id, (s) => {
+      for (const r of s.receipts) for (const x of [...r.lines, ...r.adjustments]) x.assignment = null;
+    });
+    if (ok) toast(t('assign.resetDone', { n: assignedCount }));
+  };
+
   const applyBulk = () => {
     const a = bulkMembers.length === 0 ? null : bulkMembers.length === 1 ? ({ kind: 'sole', memberId: bulkMembers[0]! } as const) : ({ kind: 'equal', memberIds: order.filter((m) => bulkMembers.includes(m)) } as const);
     void mutateSession(id, (s) => {
@@ -168,9 +178,17 @@ export function AssignPage({ id }: { id: string }) {
       </div>
       {countable.length > 0 && (
         <Card className="flex flex-col gap-2">
-          <div className="flex items-baseline justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-lg font-semibold tabular-nums">{progress}</span>
-            {done === countable.length && <span className="text-sm font-medium text-positive">{t('assign.allDone')}</span>}
+            <span className="flex items-center gap-2">
+              {done === countable.length && <span className="text-sm font-medium text-positive">{t('assign.allDone')}</span>}
+              {assignedCount > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => void resetAll()}>
+                  <Icon name="undo" size={14} />
+                  {t('assign.reset')}
+                </Button>
+              )}
+            </span>
           </div>
           <div role="progressbar" aria-label={progress} aria-valuemin={0} aria-valuemax={countable.length} aria-valuenow={done} className="h-2.5 overflow-hidden rounded-full bg-subtle">
             <div className={`h-full rounded-full transition-[width] duration-300 ${done === countable.length ? 'bg-positive' : 'bg-accent'}`} style={{ width: `${(done / countable.length) * 100}%` }} />
