@@ -394,6 +394,7 @@ export const en = {
   'lucky.1314': 'NT$1314 on the dot: 一生一世, forever and ever.',
   'lucky.888': 'NT$888 on the dot: 發發發, triple fortune!',
   'lucky.666': 'NT$666 on the dot: smooth, 溜溜溜.',
+  'receipt.nice': 'Nice number.',
   'receipt.zeroJoke': 'No nudity. Just numbers… not even numbers.',
   'slogans.collected': 'Slogans collected: {n} / {total}',
   'slogans.all': 'All {total} slogans collected. The name is gold now.',

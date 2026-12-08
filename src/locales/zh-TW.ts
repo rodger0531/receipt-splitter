@@ -395,6 +395,7 @@ export const zhTW: Record<MessageKey, string> = {
   'lucky.1314': '剛好 NT$1314：一生一世。',
   'lucky.888': '剛好 NT$888：發發發！',
   'lucky.666': '剛好 NT$666：溜溜溜。',
+  'receipt.nice': '數字很漂亮。',
   'receipt.zeroJoke': '沒有情色，只有金額……連金額都沒有。',
   'slogans.collected': '已收集 {n} / {total} 句',
   'slogans.all': '{total} 句全收集！名字變金色了。',

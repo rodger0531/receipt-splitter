@@ -2,7 +2,8 @@
 // who-pays roulette's spin, and a doused fire's char.
 import { beforeEach, describe, expect, test } from 'vitest';
 import { lateNight } from '../../src/app/lateNight.ts';
-import { luckyTotal } from '../../src/app/lucky.ts';
+import { firstCelebration, luckyTotal } from '../../src/app/lucky.ts';
+import { EVEN_SPLIT_QUIPS, evenSplit, pickQuip, rememberQuip } from '../../src/app/evenSplit.ts';
 import { allSlogansSeen, rememberSlogan, seenSlogans, SLOGANS } from '../../src/app/slogans.ts';
 import { pickStamp, rememberStamp, SETTLED, STAMPS } from '../../src/app/stamps.ts';
 import { GLOW, paintChar } from '../../src/app/splashBurn.ts';
@@ -56,6 +57,12 @@ describe('slogan collection', () => {
     for (const s of SLOGANS) rememberSlogan(s);
     expect(allSlogansSeen()).toBe(true);
   });
+  test('before the collection began, the last slogan shown counts', () => {
+    store.set('slogan', SLOGANS[5]);
+    expect([...seenSlogans()]).toEqual([SLOGANS[5]]);
+    rememberSlogan(SLOGANS[6]);
+    expect(seenSlogans().size).toBe(2);
+  });
   test('a broken or foreign saved list counts nothing it should not', () => {
     store.set('slogansSeen', '{oops');
     expect(seenSlogans().size).toBe(0);
@@ -100,4 +107,50 @@ test('a doused fire: its glow cools to char', () => {
   paintChar(px, field, 0.5 + GLOW / 4, 0, 1);
   expect(px[0]).toBeLessThan(80); // out: dark
   expect(px[3]).toBe(255);
+});
+
+test('lucky totals are celebrated once per session and number on this device', () => {
+  const l = luckyTotal(52000)!;
+  expect(firstCelebration('s1', l)).toBe(true);
+  expect(firstCelebration('s1', l)).toBe(false); // back on Settle after fixing a receipt
+  expect(firstCelebration('s2', l)).toBe(true);
+  expect(firstCelebration('s1', luckyTotal(88800)!)).toBe(true); // the total changed into another
+});
+
+describe('even splits', () => {
+  const eq = (...memberIds: string[]) => ({ kind: 'equal' as const, memberIds });
+  test('even to the cent when it need not have been: thirds, sevenths, 1:2 shares', () => {
+    expect(evenSplit(30000, eq('a', 'b', 'c'))).toBe(true); // NT$300 / 3
+    expect(evenSplit(38900, eq('a', 'b', 'c'))).toBe(false); // NT$389 / 3 = 129.666…
+    expect(evenSplit(70000, eq('a', 'b', 'c', 'd', 'e', 'f', 'g'))).toBe(true);
+    expect(evenSplit(30000, { kind: 'shares', shares: [{ memberId: 'a', weight: 1 }, { memberId: 'b', weight: 2 }] })).toBe(true);
+    expect(evenSplit(30100, { kind: 'shares', shares: [{ memberId: 'a', weight: 1 }, { memberId: 'b', weight: 2 }] })).toBe(false);
+  });
+  test('not for splits that always come out even: halves, quarters, fifths, one person, nothing', () => {
+    expect(evenSplit(38900, eq('a', 'b'))).toBe(false); // 194.50: always to the cent
+    expect(evenSplit(40000, eq('a', 'b', 'c', 'd'))).toBe(false);
+    expect(evenSplit(50000, eq('a', 'b', 'c', 'd', 'e'))).toBe(false);
+    expect(evenSplit(30000, { kind: 'sole', memberId: 'a' })).toBe(false);
+    expect(evenSplit(30000, null)).toBe(false);
+    expect(evenSplit(null, eq('a', 'b', 'c'))).toBe(false);
+    expect(evenSplit(0, eq('a', 'b', 'c'))).toBe(false);
+  });
+  test('thirteen quips, all different, in both languages, never the same twice in a row', () => {
+    expect(EVEN_SPLIT_QUIPS.length).toBeGreaterThanOrEqual(11);
+    expect(EVEN_SPLIT_QUIPS[0]!.zh).toBe('數學罕見地沒有為難任何人。');
+    expect(new Set(EVEN_SPLIT_QUIPS.map((q) => q.zh)).size).toBe(EVEN_SPLIT_QUIPS.length);
+    expect(EVEN_SPLIT_QUIPS.every((q) => q.zh && q.en)).toBe(true);
+    let last = pickQuip('zh-TW', () => 0);
+    rememberQuip(last);
+    const seen = new Set([last]);
+    for (let i = 0; i < 400; i++) {
+      const next = pickQuip(i % 2 ? 'en' : 'zh-TW');
+      const lastZh = EVEN_SPLIT_QUIPS.find((q) => q.zh === last || q.en === last)!.zh;
+      expect(EVEN_SPLIT_QUIPS.find((q) => q.zh === next || q.en === next)!.zh).not.toBe(lastZh);
+      rememberQuip(next);
+      seen.add(EVEN_SPLIT_QUIPS.find((q) => q.zh === next || q.en === next)!.zh);
+      last = next;
+    }
+    expect(seen.size).toBe(EVEN_SPLIT_QUIPS.length);
+  });
 });

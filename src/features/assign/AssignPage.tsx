@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { splitHistory, suggestFor, type Suggestion } from '../../core/learn.ts';
 import { db } from '../../storage/db.ts';
@@ -11,7 +11,8 @@ import { chargeables, computeOwed, type Chargeable } from '../../core/session.ts
 import { toNumber } from '../../core/rational.ts';
 import type { Allocation, Member, Money, Session } from '../../core/types.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
-import { useT, type T } from '../../app/i18n.ts';
+import { useLang, useT, type T } from '../../app/i18n.ts';
+import { evenSplit, pickQuip, rememberQuip } from '../../app/evenSplit.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Badge, Button, Card, confirmDialog, Icon, MemberChip, MoneyInput, type ChipShare, Sheet, toast, useHeight } from '../../components/ui.tsx';
@@ -373,6 +374,27 @@ function ChargeRow({ c, session, t, suggestion, returned, onAccept, selecting, s
 }) {
   const allocation = c.origin === 'manual' ? c.allocation : null;
   const involved = new Set(allocation ? allocationMembers(allocation) : []);
+  // Split (here, not on opening the page) so that it comes out even to the cent when it need not have: a line under it
+  // says so for a moment, a different one each time.
+  const lang = useLang((s) => s.lang);
+  const splitKey = allocation ? JSON.stringify(allocation) : '';
+  const lastSplit = useRef(splitKey);
+  const [quip, setQuip] = useState<string | null>(null);
+  useEffect(() => {
+    if (lastSplit.current === splitKey) return;
+    lastSplit.current = splitKey;
+    const next = evenSplit(c.net, allocation) ? pickQuip(lang) : null;
+    const show = window.setTimeout(() => {
+      setQuip(next);
+      if (next) rememberQuip(next);
+    }, 0);
+    const hide = next ? window.setTimeout(() => setQuip(null), 2600) : undefined;
+    return () => {
+      window.clearTimeout(show);
+      window.clearTimeout(hide);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the split itself changes
+  }, [splitKey]);
   // Each chip reads out that member's exact part of the line: 1/n for equal splits, a percentage for custom ones.
   // Any part under the whole line is drawn as a pie on the rim; the line under the name gives the exact amounts.
   const ids = session.members.map((m) => m.personId);
@@ -410,7 +432,15 @@ function ChargeRow({ c, session, t, suggestion, returned, onAccept, selecting, s
             <span className="truncate text-[15px] font-medium">{c.label || '—'}</span>
             {returned !== undefined && <Badge tone="green">{t('return.returned', { amount: formatMoney(returned) })}</Badge>}
           </div>
-          {suggestion && !selecting ? <SuggestionText suggestion={suggestion} session={session} t={t} onAccept={onAccept} /> : <SplitText c={c} session={session} t={t} />}
+          {quip ? (
+            <span role="status" data-testid="even-split" className="block truncate text-xs font-semibold text-accent animate-rise motion-reduce:animate-none">
+              {quip}
+            </span>
+          ) : suggestion && !selecting ? (
+            <SuggestionText suggestion={suggestion} session={session} t={t} onAccept={onAccept} />
+          ) : (
+            <SplitText c={c} session={session} t={t} />
+          )}
         </div>
         <span className="text-[15px] font-medium tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
       </div>
