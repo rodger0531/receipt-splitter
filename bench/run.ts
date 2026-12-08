@@ -1,5 +1,5 @@
 // Accuracy benchmark against hand-transcribed ground truth.
-//   bun bench/run.ts [--engine paddle|tesseract] [--ink sat|max|none] [--no-localize] [--no-flatten] [--no-marks] [--no-cache] [--verbose] [photo[=truth photo]...]
+//   bun bench/run.ts [--engine paddle|tesseract] [--ink sat|max|none] [--no-localize] [--no-flatten] [--no-marks] [--no-cache] [--verbose] [photo[+photo...][=truth photo]...]
 // Photos live in bench/samples (gitignored); ground truth in bench/truth.ts.
 // Env: DET_SHORT=<px> text detection short side (0 = full size, the old setting); PADDLE_PADDED=1 pads every text box
 // to the widest (the library default) instead of reading each at its own width.
@@ -92,11 +92,13 @@ const all: Score[] = [];
 let totalMs = 0;
 for (const arg of photos) {
   // "close.jpg=costco-1.jpg": another photo (a crop, a retake) scored against an existing receipt's truth.
+  // "top.jpg+bottom.jpg=costco-1.jpg": a long receipt photographed in parts, scanned together as on the phone.
   const [name, truthKey = name] = arg.split('=') as [string, string?];
   const want = truth[truthKey];
   if (!want) throw new Error(`no truth for ${truthKey}`);
   const t0 = performance.now();
-  const res = await scanPhotos(engine, [await loadPhoto(join(root, 'bench/samples', name))], { ink, localize, flatten, marks });
+  const images = await Promise.all(name.split('+').map((n) => loadPhoto(join(root, 'bench/samples', n))));
+  const res = await scanPhotos(engine, images, { ink, localize, flatten, marks });
   totalMs += performance.now() - t0;
   // Pair receipts by order; report extra or missing receipts.
   want.forEach((t, k) => {

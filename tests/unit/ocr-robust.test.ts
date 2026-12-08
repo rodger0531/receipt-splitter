@@ -218,9 +218,19 @@ describe('PaddleOCR segments → lines', () => {
     expect(lines[1]!.bbox).toMatchObject({ x0: 100, y0: 48, y1: 72 });
     expect(lines[1]!.confidence).toBeCloseTo(90);
   });
-  test('a tall handwritten mark between rows does not chain them', () => {
+  test('a tall handwritten mark between rows does not chain them, nor come between a description and its product line', () => {
     const lines = paddleLines([box('有機杏鮑菇', 100, 10), box('J', 500, 10, 70), box('98772  1x  155', 100, 50)]);
-    expect(lines.map((l) => l.text)).toEqual(['有機杏鮑菇', 'J', '98772  1x  155']);
+    expect(lines.map((l) => l.text)).toEqual(['有機杏鮑菇', '98772  1x  155  J']);
+  });
+  test('a tilted row stays one row though it rises more than half a text height across the receipt', () => {
+    // From a curled photo (boxes as read): the product line climbs 34 px over the page, its description sits above.
+    const b = (text: string, x0: number, x1: number, y0: number, y1: number): PaddleBox => ({ text, confidence: 0.95, x0, x1, y0, y1 });
+    const lines = paddleLines([
+      b('產銷履歷菠菜600G', 150, 480, 1585, 1630), b('85829', 107, 229, 1634, 1681), b('1x', 359, 417, 1626, 1673), b('79', 572, 626, 1622, 1665), b('79', 813, 865, 1617, 1656),
+      b('松露菌菇雞胸肉', 151, 483, 1669, 1722), b('138420', 95, 240, 1722, 1761), b('1x', 354, 409, 1713, 1749), b('365', 544, 662, 1690, 1744), b('365 T', 794, 929, 1685, 1729),
+      b('FOR #138420', 281, 577, 1779, 1834),
+    ]);
+    expect(lines.map((l) => l.text)).toEqual(['產銷履歷菠菜600G', '85829  1x  79  79', '松露菌菇雞胸肉', '138420  1x  365  365 T', 'FOR #138420']);
   });
 });
 

@@ -2,7 +2,7 @@
 // receipts per session, footer fields, and OCR variants seen on real photos.
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { isCouponMarker, parseBarcodeDigits, parseDate, parseImage, parseNumericLine } from '../../src/ocr/parse.ts';
+import { isCouponMarker, parseBarcodeDigits, parseDate, parseImage, parseNumericLine, parseStoreLineDate } from '../../src/ocr/parse.ts';
 import { buildExtraction, groupSegments, printedTotalOf } from '../../src/ocr/merge.ts';
 import type { Footer, OcrLine } from '../../src/ocr/types.ts';
 
@@ -76,6 +76,14 @@ describe('field parsers', () => {
     expect(parseDate('09/15/2026 20:57 872 17 691 1103')).toBe('2026-09-15');
     expect(parseDate('2026/7/8')).toBe('2026-07-08');
     expect(parseDate('15/09/2026')).toBeNull(); // month 15
+  });
+  test('store-line dates: the inverted slashes read as another character; a date cut at the edge is not guessed', () => {
+    expect(parseStoreLineDate('H  12/0172026 20:04 672 20 428 1186')).toBe('2026-12-01');
+    expect(parseStoreLineDate('1270172026 20:04 872 20 428 1186')).toBe('2026-12-01');
+    expect(parseStoreLineDate('07708Z2026 20:54 872 504 531 6007')).toBe('2026-07-08');
+    expect(parseStoreLineDate('270172026 20:04 872 20 428 1186')).toBeNull(); // 02 or 12?
+    expect(parseStoreLineDate('70172026.20:04.872.20.428. 1186')).toBeNull();
+    expect(parseStoreLineDate('1370172026 20:04 872 20 428 1186')).toBeNull(); // month 13
   });
   test('barcode digits: date, and total only when the digit count is exact', () => {
     expect(parseBarcodeDigits('202609072121320000003971008735')).toEqual({ date: '2026-09-07', total: 3971 });

@@ -49,25 +49,44 @@ export type PaddleBox = { text: string; confidence: number; x0: number; y0: numb
 
 /**
  * Paddle returns text segments; a receipt line is several (description, quantity, prices).
- * Segments whose vertical centres are within half a text height share a line, left to right.
+ * Segments share a line when, left to right, each is within half a text height of where the line's last segment
+ * predicts it, following the text's slope: in a tilted or curled photo one line can rise or fall by more than half a
+ * text height across the receipt (it then broke into the line above and a stray product number below).
  * (Overlap alone would chain a line to the one below through tall handwriting.)
+ * A segment several lines tall (a pen stroke down the receipt) starts no line of its own: it joins the nearest one,
+ * so it never comes between a description and its product line.
  */
 export function paddleLines(boxes: PaddleBox[]): EngineLine[] {
-  const hs = boxes.map((b) => b.y1 - b.y0).sort((a, b) => a - b);
+  const live = boxes.filter((b) => b.text.trim());
+  const hs = live.map((b) => b.y1 - b.y0).sort((a, b) => a - b);
   const h = hs[Math.floor(hs.length / 2)] ?? 20;
+  const cx = (b: PaddleBox) => (b.x0 + b.x1) / 2;
   const cy = (b: PaddleBox) => (b.y0 + b.y1) / 2;
-  const rows: { cy: number; boxes: PaddleBox[] }[] = [];
-  for (const b of [...boxes].filter((b) => b.text.trim()).sort((p, q) => cy(p) - cy(q))) {
-    const row = rows.find((r) => Math.abs(r.cy - cy(b)) < h * 0.5);
-    if (row) {
-      row.boxes.push(b);
-      row.cy = row.boxes.reduce((s, o) => s + cy(o), 0) / row.boxes.length;
-    } else rows.push({ cy: cy(b), boxes: [b] });
+  const tall = (b: PaddleBox) => b.y1 - b.y0 > h * 2.5;
+  const slope = textSlope(live.filter((b) => !tall(b)), h);
+  const level = (b: PaddleBox) => cy(b) - slope * cx(b);
+  const rows: PaddleBox[][] = [];
+  for (const b of live.filter((b) => !tall(b)).sort((p, q) => p.x0 - q.x0)) {
+    let best: { row: PaddleBox[]; d: number } | null = null;
+    for (const row of rows) {
+      const last = row[row.length - 1]!;
+      const d = Math.abs(cy(b) - (cy(last) + slope * (cx(b) - cx(last))));
+      if (d < h * 0.5 && (!best || d < best.d)) best = { row, d };
+    }
+    if (best) best.row.push(b);
+    else rows.push([b]);
   }
+  const rowLevel = (r: PaddleBox[]) => r.reduce((s, b) => s + level(b), 0) / r.length;
+  for (const b of live.filter(tall)) {
+    const near = rows.reduce<PaddleBox[] | null>((n, r) => (!n || Math.abs(rowLevel(r) - level(b)) < Math.abs(rowLevel(n) - level(b)) ? r : n), null);
+    if (near) near.push(b);
+    else rows.push([b]);
+  }
+  // Top to bottom, measured along the text's slope.
   return rows
-    .sort((p, q) => p.cy - q.cy)
-    .map(({ boxes: r }) => {
-      r.sort((p, q) => p.x0 - q.x0);
+    .map((r) => ({ r: r.sort((p, q) => p.x0 - q.x0), y: rowLevel(r.filter((b) => !tall(b)).length ? r.filter((b) => !tall(b)) : r) }))
+    .sort((p, q) => p.y - q.y)
+    .map(({ r }) => {
       const chars = r.reduce((s, b) => s + b.text.length, 0);
       return {
         text: r.map((b) => b.text).join('  '),
@@ -75,4 +94,17 @@ export function paddleLines(boxes: PaddleBox[]): EngineLine[] {
         bbox: { x0: Math.min(...r.map((b) => b.x0)), y0: Math.min(...r.map((b) => b.y0)), x1: Math.max(...r.map((b) => b.x1)), y1: Math.max(...r.map((b) => b.y1)) },
       };
     });
+}
+
+/** The text's slope (dy/dx): the median over segments and their nearest neighbour to the right on the same line. */
+function textSlope(boxes: PaddleBox[], h: number): number {
+  const cy = (b: PaddleBox) => (b.y0 + b.y1) / 2;
+  const slopes: number[] = [];
+  for (const a of boxes) {
+    let next: PaddleBox | null = null;
+    for (const b of boxes) if (b !== a && b.x0 >= a.x1 - h * 0.5 && Math.abs(cy(b) - cy(a)) < h * 0.5 && (!next || b.x0 < next.x0)) next = b;
+    if (next && next.x0 - a.x1 < h * 8) slopes.push((cy(next) - cy(a)) / ((next.x0 + next.x1) / 2 - (a.x0 + a.x1) / 2));
+  }
+  slopes.sort((a, b) => a - b);
+  return slopes[Math.floor(slopes.length / 2)] ?? 0;
 }

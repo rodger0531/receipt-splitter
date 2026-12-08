@@ -67,6 +67,16 @@ export function parseDate(text: string): string | null {
   return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
 }
 
+/**
+ * The date before the time on the store line ("12/01/2026 20:04 872 20 428 1186") is printed white on black, and its
+ * slashes are often read as another character: "12/0172026", "1270172026", "07708Z2026". Taken only when complete
+ * (a date cut at the edge of the black box, "270172026", could be any of several months).
+ */
+export function parseStoreLineDate(text: string): string | null {
+  const m = normalizeText(text).match(/(?:^|[^\d])(\d{2})\S(\d{2})\S(20\d{2})[\s.]+\d{1,2}:\d{2}(?!\d)/);
+  return m ? parseDate(`${m[1]}/${m[2]}/${m[3]}`) : null;
+}
+
 /** Characters that carry meaning in a description: CJK or Latin letters. */
 function meaningfulCount(s: string): number {
   return (s.match(/[\p{Script=Han}A-Za-z]/gu) ?? []).length;
@@ -298,7 +308,7 @@ function parseFooterLine(text: string, line: OcrLine, footer: Footer, state: Foo
     footer.barcode ??= barcode;
     return;
   }
-  const date = parseDate(text);
+  const date = parseDate(text) ?? (TIME_RE.test(text) ? parseStoreLineDate(text) : null);
   if (date && !footer.date) footer.date = date;
   if (TIME_RE.test(text)) {
     footer.dateLine ??= line;

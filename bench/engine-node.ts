@@ -96,6 +96,8 @@ export async function createNodeEngine(opts: { cacheDir?: string | null; engine?
           engine.paddleMs += performance.now() - t0;
           return res.map((r) => ({ text: r.text, confidence: r.confidence, x0: r.box.x, y0: r.box.y, x1: r.box.x + r.box.width, y1: r.box.y + r.box.height }));
         });
+        // BOXES=<regex>: print the raw boxes whose text matches (row grouping problems).
+        if (process.env.BOXES) for (const b of boxes) if (new RegExp(process.env.BOXES).test(b.text)) console.log(`box ${Math.round(b.x0)}-${Math.round(b.x1)} ${Math.round(b.y0)}-${Math.round(b.y1)}  ${b.text}`);
         return paddleLines(boxes);
       }
       return cached(keyOf(img, mode), async () => {
