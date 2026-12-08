@@ -1,10 +1,12 @@
-// The opening screen: OnlyFunds on a receipt, shown for a moment when the site is opened. Then a red rubber stamp lands
-// on it (a different one each visit: 先欠著 IOU, 老闆請客 ON THE HOUSE…; the receipt jolts), and the whole screen burns
-// open from the stamp, Home showing through the holes. A tap, Enter or any key skips it with a quicker burn (from where
-// it was tapped). With reduced motion, or where the burn cannot be drawn, it fades instead. It never waits for anything
-// loading behind it (the OCR engine, the database).
+// The opening screen: OnlyFunds (its icon over its name) on a receipt, shown for a moment when the site is opened. Then
+// a red rubber stamp lands on it (a different one each visit: 先欠著 IOU, 老闆請客 ON THE HOUSE…; the receipt jolts), and
+// the whole screen burns open from the stamp, Home showing through the holes. A tap, Enter or any key skips it with a
+// quicker burn (from where it was tapped). With reduced motion, or where the burn cannot be drawn, it fades instead. It
+// never waits for anything loading behind it (the OCR engine, the database).
 import { useEffect, useRef, useState } from 'react';
 import { PaidStamp } from '../components/PaidStamp.tsx';
+// The app icon, inlined (not an <img>), so it is on the receipt from the first frame, before anything has loaded.
+import iconSvg from '../../public/icons/icon.svg?raw';
 import { Wordmark } from './Shell.tsx';
 import { lateNight } from './lateNight.ts';
 import { pickStamp, rememberStamp } from './stamps.ts';
@@ -323,8 +325,12 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
         >
           <span className="relative flex flex-col gap-[18px] rounded-t-md bg-card px-6 pb-6 pt-8 shadow-[0_20px_40px_rgba(15,23,42,0.08)]">
             {night && <span data-testid="splash-creases" className="pointer-events-none absolute inset-0 rounded-t-md" style={{ background: CREASES }} />}
-            <span className="block text-center text-[38px] leading-tight">
-              <Wordmark />
+            {/* The shop's logo at the head of the receipt: the app icon over its name. */}
+            <span className="flex flex-col items-center gap-3">
+              <span data-testid="splash-logo" className="block size-16 [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: iconSvg }} />
+              <span className="block text-center text-[38px] leading-tight">
+                <Wordmark />
+              </span>
             </span>
             <span className="block border-t-2 border-dashed border-line-strong" />
             <span ref={amounts} className="relative block">
