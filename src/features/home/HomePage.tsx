@@ -35,7 +35,14 @@ export function HomePage() {
   const people = useLiveQuery(() => db.people.toArray(), []);
   const hasPeople = people?.some((p) => !p.archived);
   const [busy, setBusy] = useState(false);
+  // The session a long press opened the menu for. It stays mounted once closed: an action it starts (a return) shows
+  // its own sheet from there.
   const [menuFor, setMenuFor] = useState<Session | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const openMenu = (s: Session) => {
+    setMenuFor(s);
+    setMenuOpen(true);
+  };
 
   /** One tap: new session with last time's people, store the photos, scan on the capture page. */
   const quickScan = async (files: File[]) => {
@@ -130,7 +137,7 @@ export function HomePage() {
           <h2 className="px-1 pt-2 text-sm font-semibold text-muted">{t('home.inProgress')}</h2>
           <ul className="flex flex-col gap-2">
             {open.map(({ s, p }) => (
-              <LongPressItem key={s.id} onLongPress={() => setMenuFor(s)} className="relative flex flex-col gap-3 rounded-card bg-card p-4 shadow-sm ring-1 ring-line">
+              <LongPressItem key={s.id} onLongPress={() => openMenu(s)} className="relative flex flex-col gap-3 rounded-card bg-card p-4 shadow-sm ring-1 ring-line">
                 {/* The session's name is the control; its tap area stretches over the whole card, so the steps stay a real list. */}
                 <SessionHeading s={s} t={t} onOpen={() => navigate({ name: 'session', id: s.id })} />
                 <Steps progress={p} t={t} compact />
@@ -152,7 +159,7 @@ export function HomePage() {
               const unpaid = p.transfers.length - p.paid;
               const name = (id: string) => s.members.find((m) => m.personId === id)?.initials ?? '?';
               return (
-                <LongPressItem key={s.id} onLongPress={() => setMenuFor(s)} className="border-b border-line-soft last:border-b-0">
+                <LongPressItem key={s.id} onLongPress={() => openMenu(s)} className="border-b border-line-soft last:border-b-0">
                   <button className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => navigate({ name: 'settle', id: s.id })}>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{s.name || s.date}</div>
@@ -172,7 +179,7 @@ export function HomePage() {
       )}
 
       {/* A long press on a session: its menu, as on its page. */}
-      {menuFor && <SessionMenu session={menuFor} open onClose={() => setMenuFor(null)} onOpen={() => navigate(sessionProgress(menuFor).settled ? { name: 'settle', id: menuFor.id } : { name: 'session', id: menuFor.id })} />}
+      {menuFor && <SessionMenu key={menuFor.id} session={menuFor} open={menuOpen} onClose={() => setMenuOpen(false)} onOpen={() => navigate(sessionProgress(menuFor).settled ? { name: 'settle', id: menuFor.id } : { name: 'session', id: menuFor.id })} />}
 
       {needsBackup && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-control bg-warn-soft p-3 text-sm text-warn-deep ring-1 ring-warn-line">

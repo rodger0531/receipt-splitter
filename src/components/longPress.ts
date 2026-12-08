@@ -22,8 +22,10 @@ export function useLongPress(onLongPress: () => void, ms = 550) {
   };
   return {
     onPointerDown: (e: React.PointerEvent) => {
-      if (e.button !== 0) return; // a finger, a pen, or the main mouse button
+      // A new press: a long press before it is over (its release may have landed on the menu it opened, so no click
+      // came to clear it), and a right-click opens the menu through contextmenu.
       fired.current = false;
+      if (e.button !== 0) return; // a finger, a pen, or the main mouse button
       start.current = { x: e.clientX, y: e.clientY };
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(fire, ms);

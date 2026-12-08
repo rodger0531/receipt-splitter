@@ -400,6 +400,11 @@ test('assign: reset all; home: a long press on a session opens its menu without 
   const menu = page.getByRole('dialog', { name: 'E2E trip' });
   await expect(menu.getByRole('button', { name: '複製一份' })).toBeVisible();
   await expect(page.getByRole('button', { name: '新增分帳（自選成員）' })).toBeVisible(); // still home
+  // A return started from the menu opens its sheet (the menu closes first).
+  await menu.getByRole('button', { name: '退貨…' }).click();
+  await expect(page.getByRole('dialog', { name: '退貨' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await item.click({ button: 'right' }); // a right-click opens the menu too
   await menu.getByRole('button', { name: '開啟' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'E2E trip' })).toBeVisible();
 });
