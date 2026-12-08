@@ -1,9 +1,9 @@
 // Time each part of a scan: engine calls by kind, and the image work between them.
-import jsQR from 'jsqr';
 import sharp from 'sharp';
 import { scanPhotos, type OcrEngine } from '../src/ocr/pipeline.ts';
 import { createNodeEngine } from './engine-node.ts';
 import type { Rgba } from '../src/ocr/image.ts';
+import { readQr } from './qr-node.ts';
 
 const [file, scaleArg] = process.argv.slice(2);
 const scale = Number(scaleArg ?? 1);
@@ -43,6 +43,6 @@ console.log(`receipts ${res.receipts.length}, entries ${res.receipts.map((r) => 
 const k = Math.min(1, 2000 / Math.max(photo.width, photo.height));
 const qr = await sharp(file!).resize(Math.round(photo.width * k)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 const q0 = performance.now();
-jsQR(new Uint8ClampedArray(qr.data.buffer, qr.data.byteOffset, qr.data.length), qr.info.width, qr.info.height, { inversionAttempts: 'dontInvert' });
-console.log(`jsQR ${qr.info.width}x${qr.info.height}: ${(performance.now() - q0).toFixed(0)} ms`);
+await readQr({ data: new Uint8ClampedArray(qr.data.buffer, qr.data.byteOffset, qr.data.length), width: qr.info.width, height: qr.info.height });
+console.log(`QR ${qr.info.width}x${qr.info.height}: ${(performance.now() - q0).toFixed(0)} ms`);
 await base.terminate();

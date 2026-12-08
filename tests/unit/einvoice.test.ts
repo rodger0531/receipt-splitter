@@ -1,5 +1,4 @@
-// E-invoice QR codes: parsing, decoding real codes (jsQR on generated images), and putting them to use after a scan.
-import jsQR from 'jsqr';
+// E-invoice QR codes: parsing, decoding real codes (zxing-cpp on generated images), and putting them to use after a scan.
 import QRCode from 'qrcode';
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt } from '../../src/core/factory.ts';
@@ -7,12 +6,13 @@ import { receiptStatus } from '../../src/core/session.ts';
 import { decodeCodes, invoiceEncoding, invoicesInImage, parseInvoice } from '../../src/ocr/einvoice.ts';
 import { applyInvoices, onlyAnInvoice, skipTextRead } from '../../src/ocr/einvoiceReceipt.ts';
 import type { ScanResult } from '../../src/ocr/pipeline.ts';
+import { readQr } from '../../bench/qr-node.ts';
 
 // Invoice AB12345678 of 2024-12-07 (ROC 113), NT$1,000 before tax, NT$1,050 total, no buyer, seller 12345675.
 const HEADER = 'AB12345678' + '1131207' + '1234' + '000003E8' + '0000041A' + '00000000' + '12345675' + 'ABCDEFGHIJKLMNOPQRSTUVWX';
 const labels = { merchant: (id: string) => `統編 ${id}`, unlisted: 'QR 未列出的品項' };
 
-/** A code drawn as pixels (4 px a module, quiet zone), for jsQR. */
+/** A code drawn as pixels (4 px a module, quiet zone), for the QR reader. */
 function render(bytes: Uint8Array, scale = 4) {
   const qr = QRCode.create([{ data: bytes, mode: 'byte' }], { errorCorrectionLevel: 'L' });
   const n = qr.modules.size, quiet = 4, size = (n + quiet * 2) * scale;
@@ -27,9 +27,10 @@ function render(bytes: Uint8Array, scale = 4) {
           }
   return { data, size };
 }
-const readBack = (bytes: Uint8Array) => {
+const readBack = async (bytes: Uint8Array) => {
   const { data, size } = render(bytes);
-  return Uint8Array.from(jsQR(data, size, size)!.binaryData);
+  const [code] = await readQr({ data, width: size, height: size });
+  return Uint8Array.from(code!.bytes);
 };
 const ascii = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 
@@ -89,13 +90,13 @@ describe('e-invoice codes', () => {
     expect(parseInvoice(`${HEADER}:**********:1:1:2:${b64}`)?.items).toEqual([{ name: '鮮奶', quantity: 1, unitPrice: 1050 }]);
   });
 
-  test('real codes read back by jsQR: Big5 names, and a UTF-8 pair', () => {
+  test('real codes read back: Big5 names, and a UTF-8 pair', async () => {
     // 中文 in Big5: A4 A4 A4 E5.
     const big5 = Uint8Array.from([...ascii(`${HEADER}:**********:1:1:0:`), 0xa4, 0xa4, 0xa4, 0xe5, ...ascii(':1:1050')]);
-    expect(decodeCodes([readBack(big5)])[0]?.items).toEqual([{ name: '中文', quantity: 1, unitPrice: 1050 }]);
+    expect(decodeCodes([await readBack(big5)])[0]?.items).toEqual([{ name: '中文', quantity: 1, unitPrice: 1050 }]);
     const left = new TextEncoder().encode(`${HEADER}:**********:1:2:1:鮮奶:1:600`);
     const right = new TextEncoder().encode('**:麵包:1:450');
-    const [inv] = decodeCodes([readBack(right), readBack(left)]);
+    const [inv] = decodeCodes([await readBack(right), await readBack(left)]);
     expect(inv?.items.map((i) => i.name)).toEqual(['鮮奶', '麵包']);
     expect(inv?.complete).toBe(true);
   });
@@ -200,11 +201,10 @@ describe('photos that need no text read', () => {
   });
 });
 
-test('both codes of an invoice found in one image, paired, with where they are', () => {
-  // Printed at the same size, as on an invoice: the shorter right code has bigger modules (identical module sizes side
-  // by side confuse jsQR's finder-pattern search, which no real invoice does).
+test('both codes of an invoice found in one image, paired, with where they are', async () => {
+  // Same module size side by side, as on many invoices (it defeated jsQR, which read neither code of such a photo).
   const left = render(new TextEncoder().encode(`${HEADER}:**********:1:2:1:鮮奶:1:600:`), 4);
-  const right = render(new TextEncoder().encode('**麵包:1:450'), 7);
+  const right = render(new TextEncoder().encode('**麵包:1:450'), 4);
   // Side by side on a white image: left code, gap, right code.
   const gap = 40, w = left.size + gap + right.size, h = Math.max(left.size, right.size);
   const data = new Uint8ClampedArray(w * h * 4).fill(255);
@@ -213,7 +213,7 @@ test('both codes of an invoice found in one image, paired, with where they are',
   };
   put(left, 0);
   put(right, left.size + gap);
-  const [inv] = invoicesInImage(jsQR, { data, width: w, height: h });
+  const [inv] = await invoicesInImage(readQr, { data, width: w, height: h });
   expect(inv?.items.map((i) => i.name)).toEqual(['鮮奶', '麵包']);
   expect(inv?.complete).toBe(true);
   expect(inv?.where?.map((c) => c.x < 0.5)).toEqual([true, false]);

@@ -41,9 +41,9 @@ export default defineConfig({
         ],
       },
       injectManifest: {
-        // App shell plus the Tesseract engine and language data, so the first scan works offline.
+        // App shell plus the QR reader and the Tesseract engine and language data, so the first scan works offline.
         // Runtime-cached instead (see sw.ts, warmup.ts): the non-SIMD Tesseract core and PaddleOCR.
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'ocr/worker.min.js', 'ocr/core/tesseract-core-simd-lstm.wasm.js', 'ocr/tessdata/*.gz', 'ocr/paddle.json'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'ocr/zxing_reader.wasm', 'ocr/worker.min.js', 'ocr/core/tesseract-core-simd-lstm.wasm.js', 'ocr/tessdata/*.gz', 'ocr/paddle.json'],
         globIgnores: ['ocr/core/tesseract-core-lstm.wasm.js', 'ocr/ort-*/**'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
       },

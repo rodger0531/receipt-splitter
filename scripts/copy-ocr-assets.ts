@@ -2,7 +2,8 @@
 // from its own origin (no CDN, works offline once cached):
 // - tesseract.js worker, core and language data, from node_modules;
 // - ONNX Runtime Web WASM files, from node_modules;
-// - PaddleOCR models, downloaded once (pinned, hash-checked) by paddle-models.ts.
+// - PaddleOCR models, downloaded once (pinned, hash-checked) by paddle-models.ts;
+// - the zxing-cpp QR reader WASM (e-invoice codes), from node_modules.
 // Paddle file names carry a content hash or version, so cached copies are never stale.
 import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -20,6 +21,7 @@ const files: [string, string][] = [
   [nm('tesseract.js-core/tesseract-core-lstm.wasm.js'), 'core/tesseract-core-lstm.wasm.js'],
   [nm('@tesseract.js-data/chi_tra/4.0.0_best_int/chi_tra.traineddata.gz'), 'tessdata/chi_tra.traineddata.gz'],
   [nm('@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'), 'tessdata/eng.traineddata.gz'],
+  [nm('zxing-wasm/dist/reader/zxing_reader.wasm'), 'zxing_reader.wasm'],
 ];
 
 const ortVersion = (JSON.parse(readFileSync(nm('onnxruntime-web/package.json'), 'utf8')) as { version: string }).version;

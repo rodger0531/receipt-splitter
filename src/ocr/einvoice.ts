@@ -124,36 +124,29 @@ export function decodeCodes(found: readonly (FoundCode | Uint8Array)[]): EInvoic
   });
 }
 
-/** jsQR's call shape (passed in, so this module stays free of the library, which loads only when a scan needs it). */
-export type QrReader = (
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-  opts: { inversionAttempts: 'dontInvert' },
-) => { binaryData: number[]; location: Record<'topLeftCorner' | 'topRightCorner' | 'bottomLeftCorner' | 'bottomRightCorner', { x: number; y: number }> } | null;
-
-/** An invoice has two codes; a photo may hold two invoices. */
-const MAX_CODES = 4;
+/** A QR code read from an image: its raw bytes (names may be Big5) and its corners, in pixels. */
+export type ScannedCode = { bytes: Uint8Array; corners: { x: number; y: number }[] };
 
 /**
- * Every invoice whose codes are in an RGBA image (blanked in place as they are found). Code centres come back as
- * fractions of the image, to compare with receipt regions found at another scale.
+ * Every invoice whose codes were read from an image `width` × `height`. Code centres come back as fractions of the
+ * image, to compare with receipt regions found at another scale.
  */
-export function invoicesInImage(read: QrReader, img: { data: Uint8ClampedArray; width: number; height: number }): EInvoice[] {
-  const codes: FoundCode[] = [];
-  for (let n = 0; n < MAX_CODES; n++) {
-    const code = read(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-    if (!code) break;
-    // One code per call: note where it is (to pair left and right codes), blank it and look again.
-    const l = code.location;
-    const xs = [l.topLeftCorner.x, l.topRightCorner.x, l.bottomLeftCorner.x, l.bottomRightCorner.x];
-    const ys = [l.topLeftCorner.y, l.topRightCorner.y, l.bottomLeftCorner.y, l.bottomRightCorner.y];
+export function invoicesFromCodes(scanned: readonly ScannedCode[], width: number, height: number): EInvoice[] {
+  const codes = scanned.map(({ bytes, corners }): FoundCode => {
+    const xs = corners.map((c) => c.x), ys = corners.map((c) => c.y);
     const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2;
-    codes.push({ bytes: Uint8Array.from(code.binaryData), x: mid(xs), y: mid(ys), size: Math.max(...xs) - Math.min(...xs) });
-    const pad = (Math.max(...xs) - Math.min(...xs)) * 0.1;
-    const x0 = Math.max(0, Math.floor(Math.min(...xs) - pad)), x1 = Math.min(img.width, Math.ceil(Math.max(...xs) + pad));
-    const y0 = Math.max(0, Math.floor(Math.min(...ys) - pad)), y1 = Math.min(img.height, Math.ceil(Math.max(...ys) + pad));
-    for (let y = y0; y < y1; y++) img.data.fill(255, (y * img.width + x0) * 4, (y * img.width + x1) * 4);
-  }
-  return decodeCodes(codes).map((inv) => (inv.where ? { ...inv, where: inv.where.map((c) => ({ x: c.x / img.width, y: c.y / img.height })) } : inv));
+    return { bytes, x: mid(xs), y: mid(ys), size: Math.max(...xs) - Math.min(...xs) };
+  });
+  return decodeCodes(codes).map((inv) => (inv.where ? { ...inv, where: inv.where.map((c) => ({ x: c.x / width, y: c.y / height })) } : inv));
+}
+
+/** A QR code as zxing-wasm's readBarcodes returns it (only what is used here). */
+export type ReadCode = { isValid: boolean; bytes: Uint8Array; position: Record<'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft', { x: number; y: number }> };
+/** zxing-wasm's readBarcodes for QR codes (passed in, so this module stays free of the library, which loads only when a scan needs it). */
+export type QrReader = (img: { data: Uint8ClampedArray; width: number; height: number }) => Promise<ReadCode[]>;
+
+/** Every invoice whose codes are in an RGBA image (an invoice has two codes; a photo may hold several invoices). */
+export async function invoicesInImage(read: QrReader, img: { data: Uint8ClampedArray; width: number; height: number }): Promise<EInvoice[]> {
+  const found = (await read(img)).filter((c) => c.isValid);
+  return invoicesFromCodes(found.map((c) => ({ bytes: c.bytes, corners: Object.values(c.position) })), img.width, img.height);
 }
