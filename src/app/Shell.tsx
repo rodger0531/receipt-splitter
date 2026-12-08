@@ -200,7 +200,7 @@ export function StatusBar() {
 
 /**
  * The app's name as a wordmark: "Only" light in the app's teal, then "Funds" bold under a censor bar (the logo's joke:
- * the only thing hidden is the money). The bar is ink, so it turns light in dark mode. In gold once every slogan has
+ * the only thing hidden is the money). The bar is a soft slate, lighter in dark mode. In gold once every slogan has
  * been seen on this device: gold "Only", and a gold bar.
  */
 export function Wordmark() {
@@ -210,7 +210,7 @@ export function Wordmark() {
     <span className="tracking-tight" data-gold={gold || undefined}>
       <span className={`font-normal ${gold ? `${goldGradient} bg-clip-text text-transparent` : 'text-brand-light'}`}>Only</span>
       <span
-        className={`ml-[0.08em] rounded-[0.06em] px-[0.14em] font-extrabold box-decoration-clone ${gold ? `${goldGradient} text-on-pale` : 'bg-ink text-card'}`}
+        className={`ml-[0.08em] rounded-[0.06em] px-[0.14em] font-extrabold box-decoration-clone ${gold ? `${goldGradient} text-on-pale` : 'bg-censor text-on-censor'}`}
       >
         Funds
       </span>

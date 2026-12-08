@@ -1,10 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
-  <!-- Logo concept 07, "Censored": a receipt with a censor bar where the total would be. NT$ is outlined, so no font is needed. -->
+  <!-- A receipt with a censor bar where the total would be. The rounded tile is for the favicon and plain icons;
+       scripts/make-icons.ts squares its corners for the Apple and maskable icons, which the OS masks itself.
+       NT$ is DejaVu Sans Mono Bold at 15px (1.5px letter spacing), outlined so no font is needed. -->
   <rect width="120" height="120" rx="27" fill="#0f766e"/>
   <path d="M34 18h52v80l-8.7-5.5-8.6 5.5-8.7-5.5-8.7 5.5-8.6-5.5-8.7 5.5z" fill="#f8fafc"/>
   <path d="M44 34h32M44 45h24" stroke="#0f766e" stroke-width="4.5" stroke-linecap="round"/>
   <g transform="rotate(-6 60 66)">
-    <rect x="18" y="56" width="84" height="22" rx="2" fill="#0f172a"/>
+    <rect x="18" y="56" width="84" height="22" rx="2" fill="#475569"/>
     <path d="M45.83 61.66H48.15L51.19 69.61V61.66H53.10V72.60H50.79L47.73 64.65V72.60H45.83Z M61.08 72.60H58.92V63.55H56.14V61.66H63.86V63.55H61.08Z M71.10 68.73V70.94Q71.56 70.88 71.82 70.59Q72.07 70.30 72.07 69.85Q72.07 69.40 71.82 69.11Q71.57 68.82 71.10 68.73ZM70.07 66.62V64.54Q69.61 64.60 69.38 64.85Q69.15 65.09 69.15 65.52Q69.15 65.93 69.38 66.21Q69.61 66.49 70.07 66.62ZM71.10 74.80H70.07L70.06 72.60Q69.42 72.58 68.73 72.41Q68.03 72.24 67.28 71.93V70.01Q68.03 70.45 68.74 70.70Q69.44 70.94 70.07 70.94V68.54Q68.62 68.25 67.92 67.55Q67.22 66.85 67.22 65.70Q67.22 64.48 67.96 63.75Q68.71 63.03 70.07 62.94V61.20H71.10L71.11 62.94Q71.63 62.97 72.19 63.07Q72.75 63.17 73.33 63.36V65.23Q72.88 64.94 72.32 64.76Q71.76 64.59 71.10 64.54V66.79Q72.54 67.02 73.28 67.78Q74.01 68.54 74.01 69.79Q74.01 71.00 73.22 71.77Q72.42 72.53 71.11 72.60Z" fill="#f8fafc"/>
   </g>
 </svg>
