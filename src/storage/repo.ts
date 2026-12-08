@@ -173,14 +173,15 @@ export async function skuNameMap(db: AppDB): Promise<Map<string, string>> {
 // ---- shop names by tax ID -------------------------------------------------
 
 /**
- * Shop names someone gave another shop's invoice receipts, by the seller's tax ID (統編): the latest named in each
- * session wins. Kept in the sessions themselves (so backups carry them), read when a scan finds an invoice.
+ * Shop names someone gave another shop's invoice receipts, by the seller's tax ID (統編): the latest named wins. Kept in
+ * the sessions themselves (so backups carry them), read when a scan finds an invoice.
  */
 export async function sellerNameMap(db: AppDB): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  const sessions = (await db.sessions.toArray()).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-  for (const s of sessions) for (const r of s.receipts) if (r.sellerId && r.merchantNamed && r.merchant.trim()) out.set(r.sellerId, r.merchant.trim());
-  return out;
+  const named = (await db.sessions.toArray())
+    .flatMap((s) => s.receipts)
+    .filter((r) => r.sellerId && r.merchantNamedAt && r.merchant.trim())
+    .sort((a, b) => a.merchantNamedAt!.localeCompare(b.merchantNamedAt!));
+  return new Map(named.map((r) => [r.sellerId!, r.merchant.trim()]));
 }
 
 // ---- draft photos ---------------------------------------------------------

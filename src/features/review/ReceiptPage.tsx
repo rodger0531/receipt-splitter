@@ -56,8 +56,8 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
       r.merchant = name || fallback;
       if (seller) {
         r.sellerId = seller;
-        if (name && name !== fallback) r.merchantNamed = true;
-        else delete r.merchantNamed;
+        if (name && name !== fallback) r.merchantNamedAt = new Date().toISOString();
+        else delete r.merchantNamedAt;
       }
       if (s.name === before) s.name = suggestedSessionName(s) ?? s.name;
     });

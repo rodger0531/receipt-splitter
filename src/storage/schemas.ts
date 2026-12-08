@@ -69,7 +69,7 @@ export const receiptSchema = z.object({
   reviewed: z.boolean(),
   invoiceNumber: z.string().regex(/^[A-Z]{2}\d{8}$/).optional(),
   sellerId: z.string().regex(/^\d{8}$/).optional(),
-  merchantNamed: z.literal(true).optional(),
+  merchantNamedAt: z.string().max(40).optional(),
 });
 
 export const sessionSchema = z.object({
