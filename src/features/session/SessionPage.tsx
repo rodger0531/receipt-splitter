@@ -45,7 +45,7 @@ export function SessionPage({ id }: { id: string }) {
   const progress = sessionProgress(session);
 
   const scanPhotos = async (files: File[]) => {
-    for (const name of await addPhotos(id, files)) toast(t('capture.decodeFailed', { name }));
+    for (const f of await addPhotos(id, files)) toast(t(f.key, { name: f.name }));
     useAutoScan.getState().set(id);
     navigate({ name: 'capture', id });
   };

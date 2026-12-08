@@ -49,6 +49,14 @@ export function CapturePage({ id }: { id: string }) {
   const [results, setResults] = useState<Receipt[] | null>(null);
   const [uncovered, setUncovered] = useState(0);
   const run = useRef<{ ctrl: AbortController } | null>(null);
+  // Photos added while a scan runs: that scan saves nothing and a new one starts with them when it ends. Reads already
+  // done are remembered (memo), so the new scan only reads the new photos.
+  const queued = useRef<DraftPhoto[] | null>(null);
+  // The camera or gallery is open (a next photo is coming): a clean scan does not jump to assigning meanwhile.
+  const picking = useRef(false);
+  const onPicking = (open: boolean) => {
+    picking.current = open;
+  };
   // One OCR engine, loaded once there are photos to scan (models and workers take seconds on a phone) and kept for the
   // next scan (adding a photo rescans). Closed after two idle minutes, on leaving, and after a failure or cancel.
   const engineRef = useRef<Promise<BrowserEngine> | null>(null);
@@ -121,6 +129,7 @@ export function CapturePage({ id }: { id: string }) {
         skipRead: (photo, regions, size) => skipTextRead(list.length, found[photo] ?? [], regions, size),
       });
       if (ctrl.signal.aborted) return; // left the page or cancelled: never save or redirect
+      if (queued.current) return; // photos were added meanwhile: scanned again with them (finally)
       const names = await skuNameMap(db);
       const read = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
       // A secondary source: invoice QR codes check a Costco receipt's total, or are another shop's receipt.
@@ -137,7 +146,9 @@ export function CapturePage({ id }: { id: string }) {
       void setSetting(db, 'captureHelpSeen', true);
       // Clean scans (every receipt matches its printed total, nothing read without a header) go straight to assigning.
       setUncovered(res.uncoveredColumns);
-      if (receipts.length && res.uncoveredColumns === 0 && receipts.every((r) => receiptStatus(r).state === 'matched') && (await acceptReceipts(id, receipts))) {
+      // Not while another photo is coming (added, or the camera is open): the results wait for it instead.
+      if (queued.current) return;
+      if (!picking.current && receipts.length && res.uncoveredColumns === 0 && receipts.every((r) => receiptStatus(r).state === 'matched') && (await acceptReceipts(id, receipts))) {
         if (!left.current) navigate({ name: 'assign', id }, { replace: true });
         return;
       }
@@ -150,7 +161,11 @@ export function CapturePage({ id }: { id: string }) {
     } finally {
       run.current = null;
       setProgress(null);
-      if (!left.current) closeWhenIdle();
+      const next = queued.current;
+      queued.current = null;
+      // Scan again with the photos added meanwhile, unless cancelled or left (they wait, listed, for a tap on Scan).
+      if (next && !ctrl.signal.aborted && !left.current) void scan(next);
+      else if (!left.current) closeWhenIdle();
     }
   };
 
@@ -164,14 +179,19 @@ export function CapturePage({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per hand-off from the home screen
   }, [autoId, id, pending]);
 
-  /** Add photos and rescan everything pending (later photos continue a long receipt). */
+  /**
+   * Add photos and rescan everything pending (later photos continue a long receipt). During a scan the photos are
+   * queued: it ends without saving and a scan of them all follows.
+   */
   const add = async (files: File[]) => {
     const failed = await addPhotos(id, files);
-    for (const name of failed) toast(t('capture.decodeFailed', { name }));
+    for (const f of failed) toast(t(f.key, { name: f.name }));
+    if (left.current) return; // stored: the session page offers to scan them
     const all = await pendingPhotos(id);
     const ordered = [...(photos ?? []).map((p) => all.find((x) => x.id === p.id)).filter((p) => !!p), ...all.filter((x) => !photos?.some((p) => p.id === x.id))];
     setOrder(ordered.map((p) => p.id));
-    void scan(ordered);
+    if (run.current) queued.current = ordered;
+    else void scan(ordered);
   };
   const move = (i: number, dir: -1 | 1) => {
     const ids = photos!.map((p) => p.id);
@@ -218,11 +238,12 @@ export function CapturePage({ id }: { id: string }) {
           <Icon name="lock" size={12} /> {t('capture.privacy')} {t('capture.offlineFirst')}</p>
       </details>
       <div className="grid grid-cols-2 gap-2">
-        <PhotoPicker camera className="bg-accent text-on-fill" onFiles={(f) => void add(f)} disabled={busy}>
+        {/* Not disabled while scanning: a photo taken meanwhile joins the scan (a long receipt in parts). */}
+        <PhotoPicker camera className="bg-accent text-on-fill" onFiles={(f) => void add(f)} onPicking={onPicking}>
           <Icon name="camera" size={18} />
-          {t('capture.camera')}
+          {photos?.length ? t('capture.addMore') : t('capture.camera')}
         </PhotoPicker>
-        <PhotoPicker className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)} disabled={busy}>
+        <PhotoPicker className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)} onPicking={onPicking}>
           <Icon name="gallery" size={18} />
           {t('capture.gallery')}
         </PhotoPicker>
@@ -269,6 +290,7 @@ export function CapturePage({ id }: { id: string }) {
           <div role="status" aria-live="polite" className="text-sm">
             {t('capture.scanning', { photo: Math.min(progress.photo + 1, progress.photos), photos: progress.photos, stage: t(`capture.stage.${progress.stage}`) })}
           </div>
+          <p className="text-xs text-secondary">{t('capture.addWhileScanning')}</p>
           {/* The four stages of the photo being read: done, under way, to come. */}
           <ol className="grid grid-cols-4 gap-1.5" aria-hidden>
             {STAGES.map((stage, i) => {
@@ -302,11 +324,12 @@ export function CapturePage({ id }: { id: string }) {
               </div>
             </div>
           ))}
-          {/* Not every total matched: often the photo missed part of a long receipt. */}
-          <p className="text-sm text-warn-deep">{t('capture.incomplete')}</p>
+          {/* Not every total matched: often the photo missed part of a long receipt. (Clean results land here too when
+              they waited for a photo that did not come.) */}
+          {results.some((r) => receiptStatus(r).state !== 'matched') && <p className="text-sm text-warn-deep">{t('capture.incomplete')}</p>}
           {uncovered > 0 && <p className="text-sm font-medium text-warn-deep">{t('capture.uncovered')}</p>}
           <div className="grid grid-cols-2 gap-2">
-            <PhotoPicker camera className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)}>
+            <PhotoPicker camera className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)} onPicking={onPicking}>
               <Icon name="camera" size={18} />
               {t('capture.addMore')}
             </PhotoPicker>

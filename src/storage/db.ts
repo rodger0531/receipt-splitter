@@ -6,6 +6,12 @@ import type { Person, Preset, Session } from '../core/types.ts';
 import type { SkuName } from './schemas.ts';
 
 export type DraftPhoto = { id: string; sessionId: string; blob: Blob; width: number; height: number; createdAt: string };
+/**
+ * A draft photo as stored: its bytes, not a Blob. Safari (iOS included) can fail to store a Blob in IndexedDB ("Error
+ * preparing Blob/File data to be stored in object store") or to read one back, while bytes always work. Reads turn
+ * them back into `blob` (see the reading hook); photos stored as Blobs by earlier versions are read as they are.
+ */
+export type StoredPhoto = Omit<DraftPhoto, 'blob'> & { bytes: ArrayBuffer; type: string };
 export type Setting = { key: string; value: unknown };
 
 export class AppDB extends Dexie {
@@ -50,6 +56,11 @@ export class AppDB extends Dexie {
           p.key = itemKey({ sku: null, description: p.key.slice(2) }, shop.get(p.receiptId) ?? 'Costco') ?? p.key;
         });
       });
+    this.draftPhotos.hook('reading', (p: DraftPhoto | StoredPhoto): DraftPhoto => {
+      if (!('bytes' in p)) return p;
+      const { bytes, type, ...photo } = p;
+      return { ...photo, blob: new Blob([bytes], { type }) };
+    });
   }
 }
 

@@ -40,7 +40,7 @@ export function HomePage() {
     try {
       const s = await startQuickSession(db);
       if (!s) return navigate({ name: 'people' });
-      for (const name of await addPhotos(s.id, files)) toast(t('capture.decodeFailed', { name }));
+      for (const f of await addPhotos(s.id, files)) toast(t(f.key, { name: f.name }));
       useAutoScan.getState().set(s.id);
       navigate({ name: 'capture', id: s.id });
     } finally {

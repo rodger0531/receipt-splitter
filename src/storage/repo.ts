@@ -4,7 +4,7 @@ import type { Person, Preset, Session } from '../core/types.ts';
 import { priceRecords } from '../core/prices.ts';
 import { invalidPicks, type ReturnPick } from '../core/returns.ts';
 import { receiptStatus } from '../core/session.ts';
-import type { AppDB, DraftPhoto } from './db.ts';
+import type { AppDB, DraftPhoto, StoredPhoto } from './db.ts';
 import { personSchema, presetSchema, sessionSchema } from './schemas.ts';
 
 export class RepoError extends Error {}
@@ -177,9 +177,11 @@ export async function skuNameMap(db: AppDB): Promise<Map<string, string>> {
 let lastPhotoTime = 0;
 export async function addDraftPhoto(db: AppDB, sessionId: string, blob: Blob, width: number, height: number): Promise<DraftPhoto> {
   lastPhotoTime = Math.max(Date.now(), lastPhotoTime + 1);
-  const photo: DraftPhoto = { id: newId(), sessionId, blob, width, height, createdAt: new Date(lastPhotoTime).toISOString() };
-  await db.draftPhotos.add(photo);
-  return photo;
+  const fields = { id: newId(), sessionId, width, height, createdAt: new Date(lastPhotoTime).toISOString() };
+  // Stored as bytes (see StoredPhoto); the table's reads give the Blob back.
+  const stored: StoredPhoto = { ...fields, bytes: await blob.arrayBuffer(), type: blob.type };
+  await db.draftPhotos.add(stored as unknown as DraftPhoto);
+  return { ...fields, blob };
 }
 
 /** Photos of a session not turned into a receipt yet (waiting to be scanned), in the order last arranged on Capture, then oldest first. */

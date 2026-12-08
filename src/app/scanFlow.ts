@@ -9,15 +9,24 @@ import { mutateSession } from './data.ts';
 /** Session whose capture page should start scanning as soon as it opens. */
 export const useAutoScan = create<{ sessionId: string | null; set: (id: string | null) => void }>((set) => ({ sessionId: null, set: (sessionId) => set({ sessionId }) }));
 
-/** Store picked photos (re-encoded, metadata dropped). Returns the names that could not be decoded. */
-export async function addPhotos(sessionId: string, files: FileList | File[]): Promise<string[]> {
-  const failed: string[] = [];
+/** A picked photo that was not added: it could not be decoded, or not saved on this device. */
+export type PhotoFailure = { name: string; key: 'capture.decodeFailed' | 'capture.saveFailed' };
+
+/** Store picked photos (re-encoded, metadata dropped). Returns the ones that could not be added, and why. */
+export async function addPhotos(sessionId: string, files: FileList | File[]): Promise<PhotoFailure[]> {
+  const failed: PhotoFailure[] = [];
   for (const f of Array.from(files)) {
+    let n;
     try {
-      const n = await normalisePhoto(f);
+      n = await normalisePhoto(f);
+    } catch {
+      failed.push({ name: f.name, key: 'capture.decodeFailed' });
+      continue;
+    }
+    try {
       await addDraftPhoto(db, sessionId, n.blob, n.width, n.height);
     } catch {
-      failed.push(f.name);
+      failed.push({ name: f.name, key: 'capture.saveFailed' });
     }
   }
   return failed;

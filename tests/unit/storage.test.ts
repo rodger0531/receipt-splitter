@@ -114,6 +114,19 @@ describe('sessions', () => {
     const d = await addDraftPhoto(db, s.id, new Blob(['d']), 1, 1);
     expect((await unscannedPhotos(db, s.id)).map((p) => p.id)).toEqual([c.id, a.id, b.id, d.id]);
   });
+  test('draft photos are stored as bytes (Safari fails on Blobs) and read back as Blobs; older Blob rows still read', async () => {
+    const s = await saveSession(db, newSession());
+    const p = await addDraftPhoto(db, s.id, new Blob(['jpeg bytes'], { type: 'image/jpeg' }), 3, 4);
+    const raw = await db.draftPhotos.db.table('draftPhotos').toCollection().raw().first();
+    expect(raw.bytes).toBeInstanceOf(ArrayBuffer);
+    expect(raw.blob).toBeUndefined();
+    const read = await db.draftPhotos.get(p.id);
+    expect(read?.blob.type).toBe('image/jpeg');
+    expect(await read?.blob.text()).toBe('jpeg bytes');
+    expect((await unscannedPhotos(db, s.id))[0]).toMatchObject({ id: p.id, width: 3, height: 4 });
+    await db.draftPhotos.add({ id: 'old', sessionId: s.id, blob: new Blob(['old']), width: 1, height: 1, createdAt: new Date().toISOString() });
+    expect(await (await db.draftPhotos.get('old'))?.blob.text()).toBe('old');
+  });
   test('draft photos expire after 7 days; photos used by receipts go once the session is reviewed', async () => {
     const s = await saveSession(db, newSession({ receipts: [newReceipt({ reviewed: false })] }));
     await addDraftPhoto(db, s.id, new Blob(['x']), 1, 1);
