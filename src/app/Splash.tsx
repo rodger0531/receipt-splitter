@@ -4,7 +4,10 @@
 // motion, or where the burn cannot be drawn, it fades instead. It never waits for anything loading behind it (the OCR
 // engine, the database).
 import { useEffect, useRef, useState } from 'react';
+import { PaidStamp } from '../components/PaidStamp.tsx';
 import { Wordmark } from './Shell.tsx';
+import { lateNight } from './lateNight.ts';
+import { pickStamp, rememberStamp } from './stamps.ts';
 import {
   burnSupported,
   ignitionField,
@@ -15,6 +18,7 @@ import {
   primeMask,
   runBurn,
   scatterSeeds,
+  type BurnControl,
   type Field,
   type Grid,
   type Mask,
@@ -67,7 +71,19 @@ function markShown() {
 }
 
 /** Burning: taps on the splash do nothing. Open: most of it has burned, and taps go through to the page. */
-type Phase = 'shown' | 'stamped' | 'burning' | 'open' | 'fading';
+type Phase = 'shown' | 'stamped' | 'burning' | 'open' | 'doused' | 'fading';
+
+/** Hold the burning splash this long and the fire goes out (until most of it has burned). */
+const HOLD_TO_DOUSE_MS = 350;
+
+const TAGLINE = { zh: '沒有情色，只有金額。', en: 'No nudity. Just numbers.' };
+const NIGHT_TAGLINE = { zh: '這麼晚還在分帳？', en: 'Splitting bills at this hour?' };
+/** Creases of a crumpled receipt: faint folds, each a shadow beside a highlight. */
+const CREASES = [
+  'linear-gradient(112deg, transparent 31%, rgba(15,23,42,0.07) 32%, rgba(255,255,255,0.35) 33%, transparent 35%)',
+  'linear-gradient(64deg, transparent 58%, rgba(15,23,42,0.06) 59%, rgba(255,255,255,0.3) 60%, transparent 62%)',
+  'linear-gradient(170deg, transparent 70%, rgba(15,23,42,0.05) 71%, rgba(255,255,255,0.25) 72%, transparent 74%)',
+].join(', ');
 
 /**
  * `onRelease`: the page underneath may take input now (most of the splash has burned, or it is fading); until then the
@@ -75,6 +91,10 @@ type Phase = 'shown' | 'stamped' | 'burning' | 'open' | 'fading';
  */
 export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: () => void }) {
   const [phase, setPhase] = useState<Phase>('shown');
+  // A different stamp each visit (never the last one), and the night version from 2 to 5 am: chosen once.
+  const [stamp] = useState(() => pickStamp());
+  const [night] = useState(() => lateNight(new Date()));
+  const [doused, setDoused] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const amounts = useRef<HTMLSpanElement>(null);
   const char = useRef<HTMLCanvasElement>(null);
@@ -88,7 +108,10 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
     const canBurn = !still && burnSupported();
     let alive = true;
     let leaving = false;
-    let stopBurn: (() => void) | undefined;
+    let control: BurnControl | undefined;
+    // Held down (to douse the fire, once it burns).
+    let pressed = false;
+    let holdTimer: number | undefined;
     // What is being made; a newer start (a skip) cancels the one before.
     let making = { cancelled: false };
     const begin = () => {
@@ -141,7 +164,7 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
       if (!button.current || !char.current || !fx.current) return fade();
       letGo();
       setPhase('burning');
-      stopBurn = runBurn({
+      control = runBurn({
         field,
         mask,
         target: button.current,
@@ -156,7 +179,18 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
         },
         onSettled: done,
         onFail: () => alive && fade(),
+        onDoused: () => alive && fade(),
       });
+      if (pressed) armHold();
+    };
+    // Held long enough while it burns: the fire goes out, and the receipt says so.
+    const armHold = () => {
+      window.clearTimeout(holdTimer);
+      holdTimer = window.setTimeout(() => {
+        if (!control?.douse()) return;
+        setPhase('doused');
+        setDoused(true);
+      }, HOLD_TO_DOUSE_MS);
     };
 
     // Ahead: the grid and the mask in slices, from the stamp, primed on the splash once the jolt is over.
@@ -181,7 +215,10 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
     };
     let ahead: Promise<{ field: Field; mask: Mask } | null> | undefined;
     if (canBurn) after(PREP_AT_MS, () => (ahead = prepareAhead()));
-    after(STAMP_MS, () => setPhase('stamped'));
+    after(STAMP_MS, () => {
+      setPhase('stamped');
+      rememberStamp(stamp);
+    });
     after(LEAVE_MS, () => {
       if (!canBurn || !ahead) {
         leaving = true;
@@ -223,20 +260,36 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
     // Enter or Space on the focused button also clicks it, with no position (detail 0): that is the key's skip.
     const onClick = (e: MouseEvent) => skip(e.detail === 0 ? undefined : { x: e.clientX, y: e.clientY });
     const el = button.current;
+    const onDown = (e: PointerEvent) => {
+      pressed = true;
+      // Kept until it is let go, even once taps go through.
+      el?.setPointerCapture?.(e.pointerId);
+      if (control) armHold();
+    };
+    const onUp = () => {
+      pressed = false;
+      window.clearTimeout(holdTimer);
+    };
     window.addEventListener('keydown', onKey);
     el?.addEventListener('click', onClick);
+    el?.addEventListener('pointerdown', onDown);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el?.addEventListener(type, onUp);
     return () => {
       alive = false;
       making.cancelled = true;
       clearTimers();
-      stopBurn?.();
+      control?.stop();
+      window.clearTimeout(holdTimer);
       made.forEach((m) => m.dispose());
       window.removeEventListener('keydown', onKey);
       el?.removeEventListener('click', onClick);
+      el?.removeEventListener('pointerdown', onDown);
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el?.removeEventListener(type, onUp);
     };
-  }, [onDone, onRelease]);
+  }, [onDone, onRelease, stamp]);
 
   const stamped = phase !== 'shown';
+  const tagline = night ? NIGHT_TAGLINE : TAGLINE;
   const leader = <span aria-hidden className="mb-1 flex-1 border-b-2 border-dotted border-line-strong" />;
   return (
     <>
@@ -246,19 +299,21 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
       <button
         ref={button}
         type="button"
-        aria-label="OnlyFunds：沒有情色，只有金額。No nudity. Just numbers.（點一下略過）"
+        aria-label={`OnlyFunds：${tagline.zh}${tagline.en}（點一下略過）`}
         data-testid="splash"
         inert={phase === 'open' || phase === 'fading'}
-        className={`fixed inset-0 z-50 flex cursor-default items-center justify-center overflow-hidden bg-page px-5 outline-none ${
+        onContextMenu={(e) => e.preventDefault()}
+        className={`fixed inset-0 z-50 flex cursor-default touch-manipulation select-none items-center justify-center overflow-hidden bg-page px-5 outline-none [-webkit-touch-callout:none] ${
           phase === 'fading' ? 'pointer-events-none opacity-0 transition-opacity duration-200 ease-out' : 'transition-none'
         } ${phase === 'open' ? 'pointer-events-none' : ''}`}
       >
-        {/* The receipt: jolts when the stamp hits. */}
+        {/* The receipt: jolts when the stamp hits; crumpled (tilted, creased) late at night. */}
         <span
           aria-hidden
-          className={`relative flex w-[300px] max-w-full flex-col text-left motion-reduce:animate-none ${stamped ? 'animate-jolt' : ''}`}
+          className={`relative flex w-[300px] max-w-full flex-col text-left motion-reduce:animate-none ${stamped ? 'animate-jolt' : ''} ${night ? '-rotate-2' : ''}`}
         >
-          <span className="flex flex-col gap-[18px] rounded-t-md bg-card px-6 pb-6 pt-8 shadow-[0_20px_40px_rgba(15,23,42,0.08)]">
+          <span className="relative flex flex-col gap-[18px] rounded-t-md bg-card px-6 pb-6 pt-8 shadow-[0_20px_40px_rgba(15,23,42,0.08)]">
+            {night && <span data-testid="splash-creases" className="pointer-events-none absolute inset-0 rounded-t-md" style={{ background: CREASES }} />}
             <span className="block text-center text-[38px] leading-tight">
               <Wordmark />
             </span>
@@ -276,23 +331,14 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
                   <span className="font-bold text-brand">全部</span>
                 </span>
               </span>
-              {/* The stamp, centred on the amounts so it covers the dotted leaders and both amounts stay readable, at any
-                  receipt width: a double-ruled red box (the outer rule a ring that follows the corners), tilted as a hand
-                  would press it. */}
-              {stamped && (
-                <span
-                  data-testid="splash-stamp"
-                  className="absolute left-1/2 top-1/2 flex w-max -translate-x-1/2 -translate-y-1/2 -rotate-12 flex-col items-center rounded-lg border-[3px] border-stamp px-3 pb-1 pt-0.5 text-stamp shadow-[0_0_0_2px_var(--color-card),0_0_0_4px_var(--color-stamp)] animate-stamp motion-reduce:animate-none"
-                >
-                  <span className="pl-[0.15em] text-[28px] font-black leading-tight tracking-[0.15em]">已結清</span>
-                  <span className="pl-[0.4em] text-xs font-bold tracking-[0.4em]">PAID</span>
-                </span>
-              )}
+              {/* The stamp (a different one each visit), centred on the amounts so it covers the dotted leaders and both
+                  amounts stay readable, at any receipt width. */}
+              {stamped && <PaidStamp words={stamp} landing testId="splash-stamp" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />}
             </span>
             <span className="block border-t-2 border-dashed border-line-strong" />
             <span className="flex flex-col gap-1.5 text-center">
-              <span className="text-[17px] font-bold text-ink">沒有情色，只有金額。</span>
-              <span className="text-sm text-secondary">No nudity. Just numbers.</span>
+              <span className="text-[17px] font-bold text-ink">{tagline.zh}</span>
+              <span className="text-sm text-secondary">{tagline.en}</span>
             </span>
           </span>
           {/* The receipt's torn edge, in the card's colour. */}
@@ -305,6 +351,17 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
       </button>
       {/* Embers, ash and smoke, over the burning screen; never in the way of a tap. */}
       <canvas ref={fx} aria-hidden className="pointer-events-none fixed inset-0 z-50 size-full" />
+      {/* Put out: the receipt objects (over the splash, so no hole burned in it can take a word). */}
+      {doused && (
+        <p
+          role="status"
+          data-testid="splash-doused"
+          className={`pointer-events-none fixed inset-x-0 bottom-[14%] z-50 flex flex-col items-center gap-1 px-6 text-center animate-rise motion-reduce:animate-none ${phase === 'fading' ? 'opacity-0 transition-opacity duration-200' : ''}`}
+        >
+          <span className="text-2xl font-black text-stamp">還沒結清，不准燒！</span>
+          <span className="text-sm font-semibold text-secondary">Not settled yet. No burning.</span>
+        </p>
+      )}
     </>
   );
 }

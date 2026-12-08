@@ -171,8 +171,11 @@ const STOPS = [
   [72, 24, 9],
 ] as const;
 
-/** Paints the glow and char (RGBA, one pixel per cell) for progress `p`; `now` makes the glow flicker. */
-export function paintChar(px: Uint8ClampedArray, field: Field, p: number, now: number) {
+/**
+ * Paints the glow and char (RGBA, one pixel per cell) for progress `p`; `now` makes the glow flicker. `cool` (0..1):
+ * how far a doused fire has gone out, its glow turned to char.
+ */
+export function paintChar(px: Uint8ClampedArray, field: Field, p: number, now: number, cool = 0) {
   const { ignite, flicker } = field;
   for (let i = 0; i < ignite.length; i++) {
     const d = p - ignite[i]!;
@@ -186,15 +189,15 @@ export function paintChar(px: Uint8ClampedArray, field: Field, p: number, now: n
       px[o + 2] = 22;
       px[o + 3] = q * q * 140;
     } else if (d < GLOW) {
-      const q = (d / GLOW) * 0.75 + 0.3 * Math.sin(now / 55 + flicker[i]! * 30) * (1 - d / GLOW);
+      const q = (d / GLOW) * 0.75 + 0.3 * (1 - cool) * Math.sin(now / 55 + flicker[i]! * 30) * (1 - d / GLOW);
       const x = Math.min(0.9999, Math.max(0, q)) * (STOPS.length - 1);
       const k = Math.floor(x);
       const f = x - k;
       const a = STOPS[k]!;
       const b = STOPS[k + 1]!;
-      px[o] = a[0] + (b[0] - a[0]) * f;
-      px[o + 1] = a[1] + (b[1] - a[1]) * f;
-      px[o + 2] = a[2] + (b[2] - a[2]) * f;
+      px[o] = a[0] + (b[0] - a[0]) * f + (60 - a[0] - (b[0] - a[0]) * f) * cool;
+      px[o + 1] = a[1] + (b[1] - a[1]) * f + (22 - a[1] - (b[1] - a[1]) * f) * cool;
+      px[o + 2] = a[2] + (b[2] - a[2]) * f + (9 - a[2] - (b[2] - a[2]) * f) * cool;
       px[o + 3] = 255;
     } else {
       const q = (d - GLOW) / (CHAR - GLOW);
@@ -442,10 +445,18 @@ export type RunOptions = {
   onSettled: () => void;
   /** The mask never came (or no canvas): the burn has stopped, its embers cleared; the target is still whole. */
   onFail: () => void;
+  /** After `douse`: the fire is out and its smoke has cleared (DOUSE_MS). */
+  onDoused?: () => void;
 };
 
+/** A running burn: stop it, or douse it (put the fire out where it is; false once it is too late, past OPEN_AT). */
+export type BurnControl = { stop: () => void; douse: () => boolean };
+
+/** How long a doused fire takes to go out and its smoke to clear. */
+const DOUSE_MS = 1300;
+
 /** Runs the burn; returns a stop. */
-export function runBurn({ field, mask: given, target, char, fx, durationMs, smoke, onOpen, onSettled, onFail }: RunOptions): () => void {
+export function runBurn({ field, mask: given, target, char, fx, durationMs, smoke, onOpen, onSettled, onFail, onDoused }: RunOptions): BurnControl {
   const { cols, rows, ignite } = field;
   char.width = cols;
   char.height = rows;
@@ -453,7 +464,7 @@ export function runBurn({ field, mask: given, target, char, fx, durationMs, smok
   const fctx = fx.getContext('2d');
   if (!cctx || !fctx) {
     onFail();
-    return () => undefined;
+    return { stop: () => undefined, douse: () => false };
   }
   let stopped = false;
   let mask: Mask | undefined;
@@ -503,6 +514,9 @@ export function runBurn({ field, mask: given, target, char, fx, durationMs, smok
   let last = -1;
   let burntAt = -1;
   let raf = 0;
+  // Doused: the progress it stopped at, and when.
+  let p = 0;
+  let dousedAt = -1;
   const stop = () => {
     stopped = true;
     cancelAnimationFrame(raf);
@@ -522,8 +536,17 @@ export function runBurn({ field, mask: given, target, char, fx, durationMs, smok
       emberRate = 0.05;
     }
 
-    if (burntAt < 0) {
-      let p = progressAt((now - start) / durationMs);
+    if (dousedAt >= 0) {
+      // Put out: the glow cools to char where it stopped, the holes stay, the smoke rises and clears.
+      paintChar(image.data, field, p, now, Math.min(1, (now - dousedAt) / 400));
+      cctx.putImageData(image, 0, 0);
+      if (now - dousedAt > DOUSE_MS) {
+        stop();
+        onDoused?.();
+        return;
+      }
+    } else if (burntAt < 0) {
+      p = progressAt((now - start) / durationMs);
       if (whole) {
         if (failed || now - begun > HOLD_LIMIT_MS) {
           stop();
@@ -621,5 +644,23 @@ export function runBurn({ field, mask: given, target, char, fx, durationMs, smok
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
-  return stop;
+  const douse = () => {
+    if (stopped || dousedAt >= 0 || opened || burntAt >= 0) return false;
+    dousedAt = performance.now();
+    // A puff of smoke (and some ash) off the burning edge, smoke even on a phone that dropped it.
+    for (let n = 0, puffs = 0; n < 4000 && puffs < 36; n++) {
+      const i = (Math.random() * ignite.length) | 0;
+      const d = p - ignite[i]!;
+      if (d < 0 || d >= CHAR) continue;
+      const x = ox + ((i % cols) + 0.5) * sx;
+      const y = oy + (Math.floor(i / cols) + 0.5) * sy;
+      const puff = spawn('smoke', x, y);
+      puff.vy *= 1.8;
+      puff.size *= 1.6;
+      parts.push(puff, ...(puffs % 3 === 0 ? [spawn('ash', x, y)] : []));
+      puffs++;
+    }
+    return true;
+  };
+  return { stop, douse };
 }

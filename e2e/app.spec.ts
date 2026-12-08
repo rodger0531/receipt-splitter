@@ -461,7 +461,7 @@ test('breadcrumbs: where each page is, every level a link; Home alone has no ›
   await expect(where).toBeVisible();
 });
 
-test('splash: once per visit, announced and focused, stamped PAID, burns away (sooner on a tap or any key), fades with reduced motion', async ({ page, context }) => {
+test('splash: once per visit, announced and focused, stamped, burns away (sooner on a tap or any key), fades with reduced motion', async ({ page, context }) => {
   // The burn shows as a mask on the splash: one sheet of frames (a blob: image), stepped through by its position. It is
   // put on ahead with a solid second layer that keeps the splash whole (so the browser has painted it before it
   // matters; WebKit shows an image it has not painted yet as an empty mask, and Home would flash); the burn has begun
@@ -469,6 +469,8 @@ test('splash: once per visit, announced and focused, stamped PAID, burns away (s
   const mask = (splash: Locator) => splash.evaluate((el) => el.style.getPropertyValue('mask-image')).catch(() => '');
   const burning = (splash: Locator) =>
     expect.poll(() => mask(splash), { intervals: [50], timeout: 6000 }).toMatch(/^url\([^,]*blob:[^,]*\)$/);
+  // Midday: from 2 to 5 am the splash says something else.
+  await page.clock.setFixedTime(new Date('2026-01-01T12:00:00'));
   await page.goto('./');
   const splash = page.getByTestId('splash');
   await expect(splash).toHaveAccessibleName(/OnlyFunds：沒有情色，只有金額。No nudity\. Just numbers\./);
@@ -533,7 +535,7 @@ test('splash: once per visit, announced and focused, stamped PAID, burns away (s
   await expect(third.getByTestId('splash')).toHaveCount(0, { timeout: 3000 });
   // With reduced motion the stamp just appears, nothing jolts or burns, and the splash fades quickly; a key skips it
   // at once. The page's clock is paused and stepped, so the splash cannot close while its styles are read.
-  const start = new Date('2026-01-01T00:00:00');
+  const start = new Date('2026-01-01T13:00:00'); // after the midday set above (one clock per context), not at night
   const reduced = async () => {
     const p = await context.newPage();
     await p.emulateMedia({ reducedMotion: 'reduce' });
@@ -566,4 +568,40 @@ test('splash: once per visit, announced and focused, stamped PAID, burns away (s
   await expect(fifth.getByTestId('splash')).toBeVisible();
   await fifth.keyboard.press('x');
   await expect(fifth.getByTestId('splash')).toHaveCount(0);
+});
+
+test('splash extras: a different stamp each visit, a crumpled one at 3 am, and holding the fire puts it out', async ({ context }) => {
+  const visit = async (time: string) => {
+    const p = await context.newPage();
+    await p.clock.setFixedTime(new Date(time));
+    await p.goto('./');
+    return p;
+  };
+  // Never the same stamp twice in a row (remembered on the device, like Home's slogan).
+  const stamps: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const p = await visit('2026-01-01T12:00:00');
+    stamps.push(await p.getByTestId('splash-stamp').innerText({ timeout: 3000 }));
+    await p.close();
+  }
+  expect(stamps[1]).not.toBe(stamps[0]);
+  expect(stamps[2]).not.toBe(stamps[1]);
+  // From 2 to 5 am: what are you doing up, on a crumpled receipt.
+  const night = await visit('2026-01-01T03:00:00');
+  await expect(night.getByTestId('splash')).toHaveAccessibleName(/這麼晚還在分帳？Splitting bills at this hour\?/);
+  await expect(night.getByTestId('splash-creases')).toBeAttached();
+  await night.close();
+  // Held while it burns (before most of it has gone), the fire goes out, the receipt objects, and the splash fades.
+  const p = await visit('2026-01-01T12:00:00');
+  const splash = p.getByTestId('splash');
+  await expect
+    .poll(() => splash.evaluate((el) => el.style.getPropertyValue('mask-image')).catch(() => ''), { intervals: [50], timeout: 6000 })
+    .toMatch(/^url\([^,]*blob:[^,]*\)$/);
+  const box = (await splash.boundingBox())!;
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height * 0.9);
+  await p.mouse.down();
+  await expect(p.getByTestId('splash-doused')).toBeVisible({ timeout: 2000 });
+  await p.mouse.up();
+  await expect(p.getByTestId('splash-doused')).toContainText('還沒結清，不准燒');
+  await expect(splash).toHaveCount(0, { timeout: 4000 });
 });

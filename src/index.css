@@ -15,6 +15,11 @@
   /* The splash: the stamp lands (big to a little squash to its size), the receipt jolts as it hits. */
   --animate-stamp: stamp 280ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
   --animate-jolt: jolt 260ms ease-out 170ms both;
+  /* A line that comes up into place (the splash's "put out" words). */
+  --animate-rise: rise 300ms ease-out both;
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(10px); }
+  }
   @keyframes stamp {
     0% { opacity: 0; transform: scale(2.4); }
     60% { opacity: 1; transform: scale(0.94); }
