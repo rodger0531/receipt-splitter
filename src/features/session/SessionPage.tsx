@@ -71,21 +71,22 @@ export function SessionPage({ id }: { id: string }) {
   return (
     <Page
       title={session.name || t('session.new')}
+      titleAction={<IconButton icon="edit" label={t('session.details')} onClick={() => setDetails(true)} />}
       back={{ name: 'home' }}
       trail={trail}
       actions={
         <IconButton icon="more" label={t('common.more')} onClick={() => setMenu(true)} />
       }
     >
-      <button className="flex w-full items-center gap-2 rounded-card bg-card p-3 text-left ring-1 ring-line" onClick={() => setDetails(true)} aria-label={t('session.details')}>
+      {/* Date and members at a glance; the pencil beside the title edits them. */}
+      <div className="flex w-full items-center gap-2 rounded-card bg-card p-3 ring-1 ring-line">
         <span className="text-sm text-secondary">{session.date}</span>
         <span className="flex flex-1 flex-wrap gap-1">
           {session.members.map((m) => (
             <MemberChip key={m.personId} member={m} size="sm" active dashed={false} />
           ))}
         </span>
-        <span className="text-sm text-link">{t('common.edit')}</span>
-      </button>
+      </div>
 
       {session.receipts.length > 0 && <Steps progress={progress} t={t} />}
 

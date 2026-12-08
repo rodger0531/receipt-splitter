@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { config } from '@fortawesome/fontawesome-svg-core';
 import '@fortawesome/fontawesome-svg-core/styles.css';
-import { faArrowDown, faArrowRight, faArrowUp, faCamera, faChartColumn, faCheck, faChevronDown, faChevronLeft, faChevronRight, faClockRotateLeft, faEllipsis, faGear, faImage, faLock, faPlus, faRotateLeft, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faArrowDown, faArrowRight, faArrowUp, faCamera, faChartColumn, faCheck, faChevronDown, faChevronLeft, faChevronRight, faClockRotateLeft, faEllipsis, faGear, faImage, faLock, faPen, faPlus, faRotateLeft, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { create } from 'zustand';
 import { parseMoney, toDecimalString } from '../core/money.ts';
@@ -58,6 +58,7 @@ const ICONS = {
   crumb: faChevronRight,
   chart: faChartColumn,
   undo: faRotateLeft,
+  edit: faPen,
 } as const;
 export type IconName = keyof typeof ICONS;
 

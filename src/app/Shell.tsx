@@ -13,7 +13,7 @@ export type Crumb = { label: string; to?: Route };
  * the pages above it, each a link, over the page's title in large type. Once the title scrolls away, the bar keeps
  * the back button and the title (the trail scrolls away with it). `back` defaults to the last page of the trail.
  */
-export function Page({ title, subtitle, back, trail, actions, children }: { title: ReactNode; /** A line under a page's title in the bar (Home's slogan). */ subtitle?: string; back?: Route; trail?: Crumb[]; actions?: ReactNode; children: ReactNode }) {
+export function Page({ title, titleAction, subtitle, back, trail, actions, children }: { title: ReactNode; /** A button beside the large title (an edit pencil). */ titleAction?: ReactNode; /** A line under a page's title in the bar (Home's slogan). */ subtitle?: string; back?: Route; trail?: Crumb[]; actions?: ReactNode; children: ReactNode }) {
   const t = useT();
   const up = back ?? [...(trail ?? [])].reverse().find((c) => c.to)?.to;
   const backButton = up && <IconButton icon="back" label={t('common.back')} onClick={() => navigate(up)} />;
@@ -45,7 +45,10 @@ export function Page({ title, subtitle, back, trail, actions, children }: { titl
             )}
             {actions}
           </header>
-          <h1 ref={titleRef} className="break-words px-4 pt-2 text-2xl font-bold leading-tight">{title}</h1>
+          <div className="flex items-start gap-1 px-4 pt-2">
+            <h1 ref={titleRef} className="min-w-0 break-words text-2xl font-bold leading-tight">{title}</h1>
+            {titleAction && <span className="-my-1.5 shrink-0">{titleAction}</span>}
+          </div>
         </>
       ) : (
         <header className={bar}>
