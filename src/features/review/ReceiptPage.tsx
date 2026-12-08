@@ -311,6 +311,8 @@ function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
           {t('receipt.computed')} {st.computedTotal === null ? '?' : formatMoney(st.computedTotal)}
         </span>
       </div>
+      {/* A receipt that comes to nothing at all: the splash's tagline, let down. */}
+      {st.computedTotal === 0 && receipt.lines.length > 0 && <div className="text-xs italic text-secondary">{t('receipt.zeroJoke')}</div>}
       {st.difference !== null && st.difference !== 0 && (
         <div className="text-right font-semibold tabular-nums text-danger-strong">
           {t('receipt.difference')} {formatMoney(st.difference, { sign: true })}

@@ -6,12 +6,12 @@ import { db } from '../../storage/db.ts';
 import { getSetting, listSessions, startQuickSession } from '../../storage/repo.ts';
 import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page, Wordmark } from '../../app/Shell.tsx';
 import { Badge, Button, Icon, IconButton, MemberChip, toast } from '../../components/ui.tsx';
-import { pickSlogan, rememberSlogan } from '../../app/slogans.ts';
+import { allSlogansSeen, pickSlogan, rememberSlogan, seenSlogans, SLOGANS } from '../../app/slogans.ts';
 import { nextLabel, sessionTotal, Steps } from '../common.tsx';
 
 export function HomePage() {
@@ -20,6 +20,15 @@ export function HomePage() {
   // which React may repeat).
   const [slogan] = useState(() => pickSlogan());
   useEffect(() => rememberSlogan(slogan), [slogan]);
+  // Seven quick taps on the name: how many slogans this device has collected (all of them: the name is gold).
+  const taps = useRef({ n: 0, at: 0 });
+  const tapName = () => {
+    const now = Date.now();
+    taps.current = { n: now - taps.current.at < 600 ? taps.current.n + 1 : 1, at: now };
+    if (taps.current.n < 7) return;
+    taps.current.n = 0;
+    toast(allSlogansSeen() ? t('slogans.all', { total: SLOGANS.length }) : t('slogans.collected', { n: seenSlogans().size, total: SLOGANS.length }));
+  };
   const sessions = useLiveQuery(() => listSessions(db), []);
   const people = useLiveQuery(() => db.people.toArray(), []);
   const hasPeople = people?.some((p) => !p.archived);
@@ -53,7 +62,11 @@ export function HomePage() {
 
   return (
     <Page
-      title={<Wordmark />}
+      title={
+        <span className="cursor-default select-none" onClick={tapName}>
+          <Wordmark />
+        </span>
+      }
       subtitle={slogan}
       actions={
         <>

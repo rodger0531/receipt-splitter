@@ -390,6 +390,18 @@ export const en = {
   'settle.markPaid': 'Mark {from} → {to} as paid',
   'assign.replaceCustom': 'Clear this custom split? The line will be split equally between the people left on it.',
   'settle.perPerson': 'Per person',
+  'lucky.520': 'NT$520 on the dot: 520 sounds like “I love you” in Chinese.',
+  'lucky.1314': 'NT$1314 on the dot: 一生一世, forever and ever.',
+  'lucky.888': 'NT$888 on the dot: 發發發, triple fortune!',
+  'lucky.666': 'NT$666 on the dot: smooth, 溜溜溜.',
+  'receipt.zeroJoke': 'No nudity. Just numbers… not even numbers.',
+  'slogans.collected': 'Slogans collected: {n} / {total}',
+  'slogans.all': 'All {total} slogans collected. The name is gold now.',
+  'whoPays.title': 'Who’s paying today?',
+  'whoPays.spinning': 'Spinning…',
+  'whoPays.result': 'Today {name} pays!',
+  'whoPays.again': 'Spin again',
+  'whoPays.note': 'Just for fun: nothing in the session changes.',
 } as const;
 
 export type MessageKey = keyof typeof en;

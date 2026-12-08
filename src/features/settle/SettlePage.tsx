@@ -14,6 +14,10 @@ import { Page } from '../../app/Shell.tsx';
 import { Button, Card, Icon, MemberChip, toast, useHeight } from '../../components/ui.tsx';
 import { download, memberById, receiptTitle, MissingSession, useSessionTrail } from '../common.tsx';
 import { isTransferPaid, setTransferPaid } from '../../core/progress.ts';
+import { useEffect, useState } from 'react';
+import { PaidStamp } from '../../components/PaidStamp.tsx';
+import { luckyTotal, sparks } from '../../app/lucky.ts';
+import { STAMPS } from '../../app/stamps.ts';
 
 type Problem = { chargeableId: string; message: string };
 type ReceiptOf = (chargeableId: string) => Receipt | undefined;
@@ -37,9 +41,21 @@ export function SettlePage({ id }: { id: string }) {
   // Detailed or transfers-only summary; the last choice is kept for next time.
   const detail = useLiveQuery(() => getSetting<'full' | 'transfers'>(db, 'summaryDetail', 'full'), []) ?? 'full';
   const [barRef, barHeight] = useHeight<HTMLDivElement>(112);
+  const settled = session ? settleSession(session) : null;
+  // A lucky total (NT$520, 1314, 888, 666) gets its line, and some a shower of sparks: once a visit, and again if
+  // the total changes into another.
+  const lucky = settled?.ok && checkSettlement(settled).length === 0 ? luckyTotal(settled.total) : null;
+  useEffect(() => {
+    if (!lucky) return;
+    toast(t(`lucky.${lucky.amount}`));
+    if (lucky.sparks) sparks(lucky.sparks);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per lucky number, not per render
+  }, [lucky?.amount]);
+  // The last transfer ticked off here: the 已結清 stamp slams onto the list (opened already paid, it is just there).
+  const [justSettled, setJustSettled] = useState(false);
   if (session === null) return <MissingSession t={t} />;
-  if (!session) return null;
-  const st = settleSession(session);
+  if (!session || !settled) return null;
+  const st = settled;
   const invariantErrors = checkSettlement(st);
   // Only a settlement that passed its own balance check may be shared or exported.
   const ok = st.ok && invariantErrors.length === 0;
@@ -49,6 +65,7 @@ export function SettlePage({ id }: { id: string }) {
     key === 'section' ? `${vars?.n} ${t(`section.${vars?.section as 'main'}`)}` : t(`summary.${key}`, vars);
   const summary = ok ? settlementText(session, st, label, detail) : '';
   const paidCount = st.transfers.filter((tr) => isTransferPaid(session, tr)).length;
+  const allPaid = st.transfers.length > 0 && paidCount === st.transfers.length;
   const file = `${session.name || 'session'}-${session.date ?? ''}`.replace(/[^\p{L}\p{N}-]+/gu, '_');
 
   const canShare = typeof navigator.share === 'function';
@@ -174,36 +191,50 @@ export function SettlePage({ id }: { id: string }) {
               </h2>
               {st.transfers.length > 0 && <span className="text-sm text-secondary tabular-nums">{t('settle.paidCount', { paid: paidCount, n: st.transfers.length })}</span>}
             </div>
-            <ul className="flex flex-col gap-2">
-              {st.transfers.map((tr) => {
-                const paid = isTransferPaid(session, tr);
-                const from = memberById(session, tr.from);
-                const to = memberById(session, tr.to);
-                return (
-                  <li key={`${tr.from}-${tr.to}`} className={`flex items-center gap-2 rounded-card p-3 pl-4 ring-1 ring-line ${paid ? 'bg-inset' : 'bg-card shadow-sm'}`}>
-                    {from && <MemberChip member={from} active />}
-                    <Icon name="next" size={14} className="text-muted" />
-                    {to && <MemberChip member={to} active />}
-                    <span className="flex min-w-0 flex-1 flex-col items-end">
-                      <span className={`text-2xl font-bold tabular-nums ${paid ? 'text-muted line-through' : ''}`}>{formatMoney(tr.amount)}</span>
-                      <span className="truncate text-xs text-secondary">
-                        {name(tr.from)} → {name(tr.to)}
+            <div className="relative">
+              <ul className={`flex flex-col gap-2 ${allPaid && justSettled ? 'animate-jolt motion-reduce:animate-none' : ''}`}>
+                {st.transfers.map((tr) => {
+                  const paid = isTransferPaid(session, tr);
+                  const from = memberById(session, tr.from);
+                  const to = memberById(session, tr.to);
+                  return (
+                    <li key={`${tr.from}-${tr.to}`} className={`flex items-center gap-2 rounded-card p-3 pl-4 ring-1 ring-line ${paid ? 'bg-inset' : 'bg-card shadow-sm'}`}>
+                      {from && <MemberChip member={from} active />}
+                      <Icon name="next" size={14} className="text-muted" />
+                      {to && <MemberChip member={to} active />}
+                      <span className="flex min-w-0 flex-1 flex-col items-end">
+                        <span className={`text-2xl font-bold tabular-nums ${paid ? 'text-muted line-through' : ''}`}>{formatMoney(tr.amount)}</span>
+                        <span className="truncate text-xs text-secondary">
+                          {name(tr.from)} → {name(tr.to)}
+                        </span>
                       </span>
-                    </span>
-                    <button
-                      type="button"
-                      aria-pressed={paid}
-                      aria-label={t('settle.markPaid', { from: name(tr.from), to: name(tr.to) })}
-                      title={t('settle.markPaid', { from: name(tr.from), to: name(tr.to) })}
-                      onClick={() => void mutateSession(id, (s) => setTransferPaid(s, st.transfers, tr, !paid))}
-                      className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-focus ${paid ? 'bg-accent text-on-fill' : 'bg-card text-faint ring-2 ring-line-strong'}`}
-                    >
-                      <Icon name="check" size={18} />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                      <button
+                        type="button"
+                        aria-pressed={paid}
+                        aria-label={t('settle.markPaid', { from: name(tr.from), to: name(tr.to) })}
+                        title={t('settle.markPaid', { from: name(tr.from), to: name(tr.to) })}
+                        onClick={() => {
+                          if (!paid && paidCount === st.transfers.length - 1) setJustSettled(true);
+                          void mutateSession(id, (s) => setTransferPaid(s, st.transfers, tr, !paid));
+                        }}
+                        className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-focus ${paid ? 'bg-accent text-on-fill' : 'bg-card text-faint ring-2 ring-line-strong'}`}
+                      >
+                        <Icon name="check" size={18} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {/* Everyone has paid: stamped settled, over the list (the ticks still work through it). */}
+              {allPaid && (
+                <PaidStamp
+                  words={STAMPS[0]!}
+                  landing={justSettled}
+                  testId="settle-stamp"
+                  className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-card/60"
+                />
+              )}
+            </div>
           </section>
           <Card>
             <div className="mb-2 flex items-center justify-between gap-2">

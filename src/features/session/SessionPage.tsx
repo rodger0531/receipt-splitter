@@ -15,6 +15,7 @@ import { Page } from '../../app/Shell.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
 import { memberInUse, MissingSession, nextLabel, useSessionTrail, receiptTitle, sessionTotal, StatusBadge, Steps } from '../common.tsx';
+import { WhoPays } from './WhoPays.tsx';
 import { PayerChips } from './PayerChips.tsx';
 import { ReturnSheet, ReturnsCard } from './Returns.tsx';
 import { returnableLines } from '../../core/returns.ts';
@@ -27,6 +28,14 @@ export function SessionPage({ id }: { id: string }) {
   const [menu, setMenu] = useState(false);
   const [returning, setReturning] = useState(false);
   const adding = useRef(false);
+  // A long press on the total: who pays today (a roulette, for fun).
+  const [whoPays, setWhoPays] = useState(false);
+  const press = useRef<number | undefined>(undefined);
+  const pressStart = () => {
+    window.clearTimeout(press.current);
+    press.current = window.setTimeout(() => setWhoPays(true), 600);
+  };
+  const pressEnd = () => window.clearTimeout(press.current);
   // Photos picked earlier but not scanned (the scan was left or the app closed): offer to finish.
   const unscanned = useLiveQuery(() => unscannedPhotos(db, id).then((p) => p.length), [id]);
   if (session === undefined) return null;
@@ -82,7 +91,17 @@ export function SessionPage({ id }: { id: string }) {
 
       <div className="flex items-baseline justify-between px-1 pt-1">
         <h2 className="text-sm font-semibold text-muted">{t('session.receipts')}</h2>
-        <span className="tabular-nums text-sm">{total === null || !session.receipts.length ? '' : `${t('common.total')} ${formatMoney(total)}`}</span>
+        <span
+          data-testid="session-total"
+          className="touch-manipulation select-none tabular-nums text-sm [-webkit-touch-callout:none]"
+          onPointerDown={session.members.length > 1 ? pressStart : undefined}
+          onPointerUp={pressEnd}
+          onPointerLeave={pressEnd}
+          onPointerCancel={pressEnd}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {total === null || !session.receipts.length ? '' : `${t('common.total')} ${formatMoney(total)}`}
+        </span>
       </div>
       {session.receipts.length === 0 && <p className="px-1 text-sm text-muted">{t('session.noReceipts')}</p>}
       {session.receipts.map((r, i) => {
@@ -226,6 +245,7 @@ export function SessionPage({ id }: { id: string }) {
           </Button>
         </div>
       </Sheet>
+      <WhoPays open={whoPays} onClose={() => setWhoPays(false)} members={session.members} />
     </Page>
   );
 }

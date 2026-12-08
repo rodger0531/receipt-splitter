@@ -43,5 +43,26 @@ export function pickSlogan(random: () => number = Math.random): string {
   return choices[Math.floor(random() * choices.length)] ?? SLOGANS[0];
 }
 
-/** Remember the slogan shown, once it is on screen (so the next pick avoids it). */
-export const rememberSlogan = (slogan: string) => writePref(LAST, slogan);
+const SEEN = 'slogansSeen';
+
+/** The slogans this device has shown (a hidden collection: tap the name on Home seven times to see the count). */
+export function seenSlogans(): Set<string> {
+  try {
+    const list: unknown = JSON.parse(readPref(SEEN) ?? '[]');
+    return new Set(Array.isArray(list) ? list.filter((s): s is string => (SLOGANS as readonly string[]).includes(s)) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Every slogan seen: the name turns gold. */
+export const allSlogansSeen = () => seenSlogans().size === SLOGANS.length;
+
+/** Remember the slogan shown, once it is on screen (so the next pick avoids it, and it counts as collected). */
+export function rememberSlogan(slogan: string) {
+  writePref(LAST, slogan);
+  const seen = seenSlogans();
+  if (seen.has(slogan)) return;
+  seen.add(slogan);
+  writePref(SEEN, JSON.stringify([...seen]));
+}

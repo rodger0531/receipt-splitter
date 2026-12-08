@@ -3,6 +3,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { Icon, IconButton, useHeight } from '../components/ui.tsx';
 import { useT, type T } from './i18n.ts';
 import { navigate, routePath, type Route } from './router.ts';
+import { allSlogansSeen } from './slogans.ts';
 
 /** One level above the current page. Without `to` it is shown but not a link (a page that no longer exists). */
 export type Crumb = { label: string; to?: Route };
@@ -197,12 +198,17 @@ export function StatusBar() {
   );
 }
 
-/** The app's name as a wordmark: "Only" light, "Funds" bold, close together, in two shades of the app's teal. */
+/**
+ * The app's name as a wordmark: "Only" light, "Funds" bold, close together, in two shades of the app's teal; in gold
+ * once every slogan has been seen on this device.
+ */
 export function Wordmark() {
+  const gold = allSlogansSeen();
+  const goldText = 'bg-gradient-to-b from-amber-300 via-amber-500 to-amber-700 bg-clip-text text-transparent';
   return (
-    <span className="tracking-tight">
-      <span className="font-normal text-brand-light">Only</span>
-      <span className="font-extrabold text-brand">Funds</span>
+    <span className="tracking-tight" data-gold={gold || undefined}>
+      <span className={`font-normal ${gold ? goldText : 'text-brand-light'}`}>Only</span>
+      <span className={`font-extrabold ${gold ? goldText : 'text-brand'}`}>Funds</span>
     </span>
   );
 }
