@@ -199,21 +199,16 @@ export function StatusBar() {
 }
 
 /**
- * The app's name as a wordmark: "Only" light in the app's teal, then "Funds" bold under a censor bar (the logo's joke:
- * the only thing hidden is the money), drawn as a slanted amber highlighter swipe. In gold once every slogan has
- * been seen on this device: gold "Only", and a gold bar.
+ * The app's name as a wordmark: "Only" light, "Funds" bold, close together, in two shades of the app's teal; in gold
+ * once every slogan has been seen on this device.
  */
 export function Wordmark() {
   const gold = allSlogansSeen();
-  const goldGradient = 'bg-gradient-to-b from-amber-300 via-amber-500 to-amber-700';
+  const goldText = 'bg-gradient-to-b from-amber-300 via-amber-500 to-amber-700 bg-clip-text text-transparent';
   return (
     <span className="tracking-tight" data-gold={gold || undefined}>
-      <span className={`font-normal ${gold ? `${goldGradient} bg-clip-text text-transparent` : 'text-brand-light'}`}>Only</span>
-      <span
-        className={`ml-[0.08em] inline-block -skew-x-6 rounded-[0.06em] px-[0.14em] font-extrabold ${gold ? `${goldGradient} text-on-pale` : 'bg-censor text-on-censor'}`}
-      >
-        Funds
-      </span>
+      <span className={`font-normal ${gold ? goldText : 'text-brand-light'}`}>Only</span>
+      <span className={`font-extrabold ${gold ? goldText : 'text-brand'}`}>Funds</span>
     </span>
   );
 }
