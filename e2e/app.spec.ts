@@ -183,8 +183,12 @@ test('quick start: photo from the home screen → scanned, added, assign → sha
   await page.goto('./');
   // One tap on 選擇照片 in the 拍照分帳 card opens the picker; choosing the photo starts everything else.
   await page.locator('label', { hasText: '選擇照片' }).locator('input[type=file]').setInputFiles(receiptImage);
-  // A clean scan (total matches) is added automatically and lands on Assign.
-  await expect(page.getByRole('heading', { name: '分配' })).toBeVisible({ timeout: 200_000 });
+  // A clean scan (total matches) is added at once; the page stays, with the session named after the receipt, until
+  // 分配品項 is tapped.
+  await expect(page.getByText('已加入 1 張收據')).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByLabel('名稱')).toHaveValue('Costco 10/07');
+  await page.getByRole('button', { name: '分配品項' }).click();
+  await expect(page.getByRole('heading', { name: '分配' })).toBeVisible();
   await expect(page.getByText('超能量電池').first()).toBeVisible();
   // PaddleOCR read the text (not the Tesseract fallback).
   expect(logs.filter((l) => l.startsWith('PaddleOCR'))).toEqual([expect.stringMatching(/^PaddleOCR ready/)]);
@@ -217,7 +221,8 @@ test('a HEIC photo (iPhone) is decoded where the browser cannot, from the app\'s
   // The picker offers HEIC by name too (some systems give .heic files no image type).
   await expect(page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]')).toHaveAttribute('accept', /\.heic/);
   await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(receiptHeic);
-  await expect(page.getByRole('heading', { name: '分配' })).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByText('已加入 1 張收據')).toBeVisible({ timeout: 200_000 });
+  await page.getByRole('button', { name: '分配品項' }).click();
   await expect(page.getByText('超能量電池').first()).toBeVisible();
   noExternal();
 });
@@ -226,7 +231,10 @@ test('session page: scan photos from the main button, payer chips', async ({ pag
   test.setTimeout(240_000);
   await seedPeopleAndSession(page);
   await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(receiptImage);
-  await expect(page.getByRole('heading', { name: '分配' })).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByText('已加入 1 張收據')).toBeVisible({ timeout: 200_000 });
+  // A name someone typed is kept; the receipts' name is offered.
+  await expect(page.getByLabel('名稱')).toHaveValue('E2E trip');
+  await expect(page.getByRole('button', { name: '改用「Costco 10/07」' })).toBeVisible();
   await page.getByRole('button', { name: '返回' }).click();
   await expect(page.getByText('與總額相符')).toBeVisible();
   await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'J', exact: true }).click();
@@ -265,7 +273,8 @@ test('Data Saver: PaddleOCR is not downloaded; the scan reads with Tesseract', a
   page.on('console', (m) => logs.push(m.text()));
   await seedPeopleAndSession(page);
   await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(receiptImage);
-  await expect(page.getByRole('heading', { name: '分配' }).or(page.getByRole('button', { name: /加入/ }))).toBeVisible({ timeout: 200_000 });
+  // Added at once (its total matched), or waiting for 加入分帳.
+  await expect(page.getByText(/已加入 \d+ 張收據/).or(page.getByRole('button', { name: '加入分帳' }))).toBeVisible({ timeout: 200_000 });
   expect(models).toEqual([]);
   expect(logs.some((l) => l.startsWith('PaddleOCR unavailable') && l.includes('Data Saver'))).toBe(true);
 });
@@ -339,7 +348,8 @@ test('e-invoice QR codes: another shop\'s invoice becomes the receipt', async ({
   await seedPeopleAndSession(page);
   await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(invoiceImage);
   // Every item is in the codes and they add up: added straight away.
-  await expect(page.getByRole('heading', { name: '分配' })).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByText('已加入 1 張收據')).toBeVisible({ timeout: 200_000 });
+  await page.getByRole('button', { name: '分配品項' }).click();
   for (const name of ['有機豆漿', '全麥吐司', '香蕉']) await expect(page.getByText(name, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '返回' }).click();
   await page.getByText(/1\. 統編 22099131 · 2026-12-05/).click();

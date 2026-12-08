@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { formatMoney } from '../../core/money.ts';
-import { receiptStatus } from '../../core/session.ts';
+import { receiptStatus, suggestedSessionName } from '../../core/session.ts';
 import type { Receipt } from '../../core/types.ts';
 import { memoEngine, scanPhotos, type OcrMemo, type ScanStage } from '../../ocr/pipeline.ts';
 import { extractionToReceipt } from '../../ocr/toReceipt.ts';
@@ -12,12 +12,12 @@ import { createBrowserEngine, type BrowserEngine, type Reader } from '../../ocr-
 import { blobToRgba } from '../../ocr-browser/photos.ts';
 import { db, type DraftPhoto } from '../../storage/db.ts';
 import { getSetting, saveCaptureOrder, setSetting, skuNameMap, unscannedPhotos } from '../../storage/repo.ts';
-import { useSession } from '../../app/data.ts';
+import { mutateSession, useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { acceptReceipts, addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Button, Card, Icon, IconButton, toast } from '../../components/ui.tsx';
+import { Button, Card, CommitInput, Field, Icon, IconButton, toast } from '../../components/ui.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { receiptTitle, StatusBadge, MissingSession, useSessionTrail } from '../common.tsx';
 
@@ -54,11 +54,9 @@ export function CapturePage({ id }: { id: string }) {
   // Photos added while a scan runs: that scan saves nothing and a new one starts with them when it ends. Reads already
   // done are remembered (memo), so the new scan only reads the new photos.
   const queued = useRef<DraftPhoto[] | null>(null);
-  // The camera or gallery is open (a next photo is coming): a clean scan does not jump to assigning meanwhile.
-  const picking = useRef(false);
-  const onPicking = (open: boolean) => {
-    picking.current = open;
-  };
+  // Receipts added to the session during this visit (scans that matched their totals are added at once). The page stays:
+  // more photos can follow, the session's name is shown to edit, and assigning starts on a tap.
+  const [added, setAdded] = useState<string[]>([]);
   // One OCR engine, loaded once there are photos to scan (models and workers take seconds on a phone) and kept for the
   // next scan (adding a photo rescans). Closed after two idle minutes, on leaving, and after a failure or cancel.
   const engineRef = useRef<Promise<BrowserEngine> | null>(null);
@@ -150,12 +148,11 @@ export function CapturePage({ id }: { id: string }) {
       }
       if (receipts.some((r) => r.invoiceNumber && saved.has(r.invoiceNumber))) toast(t('capture.duplicateInvoice'));
       void setSetting(db, 'captureHelpSeen', true);
-      // Clean scans (every receipt matches its printed total, nothing read without a header) go straight to assigning.
+      // Clean scans (every receipt matches its printed total, nothing read without a header) are added at once.
       setUncovered(res.uncoveredColumns);
-      // Not while another photo is coming (added, or the camera is open): the results wait for it instead.
-      if (queued.current) return;
-      if (!picking.current && receipts.length && res.uncoveredColumns === 0 && receipts.every((r) => receiptStatus(r).state === 'matched') && (await acceptReceipts(id, receipts))) {
-        if (!left.current) navigate({ name: 'assign', id }, { replace: true });
+      if (queued.current) return; // another photo was added meanwhile: the results wait for it
+      if (receipts.length && res.uncoveredColumns === 0 && receipts.every((r) => receiptStatus(r).state === 'matched') && (await acceptReceipts(id, receipts))) {
+        if (!left.current) setAdded((prev) => [...prev, ...receipts.map((r) => r.id)]);
         return;
       }
       setResults(receipts);
@@ -224,8 +221,11 @@ export function CapturePage({ id }: { id: string }) {
     savingRef.current = true;
     setSaving(true);
     try {
-      // Stay on this page if saving failed, so nothing is lost.
-      if (await acceptReceipts(id, results)) navigate({ name: 'assign', id }, { replace: true });
+      // Added: listed with the others added here (if saving failed, the results stay so nothing is lost).
+      if (await acceptReceipts(id, results)) {
+        setAdded((prev) => [...prev, ...results.map((r) => r.id)]);
+        setResults(null);
+      }
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -235,6 +235,8 @@ export function CapturePage({ id }: { id: string }) {
   if (session === null) return <MissingSession t={t} />;
   if (!session) return null;
   const busy = !!progress;
+  const addedHere = session.receipts.map((r, i) => ({ r, i })).filter(({ r }) => added.includes(r.id));
+  const suggestion = suggestedSessionName(session);
   return (
     <Page title={t('capture.title')} trail={trail}>
       <details open={helpSeen === false} className="rounded-card bg-card p-4 text-sm text-secondary ring-1 ring-line">
@@ -245,11 +247,11 @@ export function CapturePage({ id }: { id: string }) {
       </details>
       <div className="grid grid-cols-2 gap-2">
         {/* Not disabled while scanning: a photo taken meanwhile joins the scan (a long receipt in parts). */}
-        <PhotoPicker camera className="bg-accent text-on-fill" onFiles={(f) => void add(f)} onPicking={onPicking}>
+        <PhotoPicker camera className="bg-accent text-on-fill" onFiles={(f) => void add(f)}>
           <Icon name="camera" size={18} />
           {photos?.length ? t('capture.addMore') : t('capture.camera')}
         </PhotoPicker>
-        <PhotoPicker className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)} onPicking={onPicking}>
+        <PhotoPicker className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)}>
           <Icon name="gallery" size={18} />
           {t('capture.gallery')}
         </PhotoPicker>
@@ -336,7 +338,7 @@ export function CapturePage({ id }: { id: string }) {
           {results.some((r) => receiptStatus(r).state !== 'matched') && <p className="text-sm text-warn-deep">{t('capture.incomplete')}</p>}
           {uncovered > 0 && <p className="text-sm font-medium text-warn-deep">{t('capture.uncovered')}</p>}
           <div className="grid grid-cols-2 gap-2">
-            <PhotoPicker camera className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)} onPicking={onPicking}>
+            <PhotoPicker camera className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)}>
               <Icon name="camera" size={18} />
               {t('capture.addMore')}
             </PhotoPicker>
@@ -344,6 +346,38 @@ export function CapturePage({ id }: { id: string }) {
               {t('capture.addToSession')}
             </Button>
           </div>
+        </Card>
+      )}
+      {addedHere.length > 0 && (
+        <Card className="flex flex-col gap-3" tone="done">
+          <h2 className="flex items-center gap-2 font-semibold text-accent-deep">
+            <Icon name="check" size={16} />
+            {t('capture.added', { n: addedHere.length })}
+          </h2>
+          <ul className="flex flex-col gap-2">
+            {addedHere.map(({ r, i }) => (
+              <li key={r.id} className="flex items-center justify-between gap-2 rounded-control bg-card p-3 ring-1 ring-line">
+                <span className="min-w-0 truncate font-medium">{receiptTitle(r, i, t)}</span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <span className="tabular-nums">{r.printedTotal === null ? '—' : formatMoney(r.printedTotal)}</span>
+                  <StatusBadge status={receiptStatus(r)} reviewed={r.reviewed} t={t} />
+                </span>
+              </li>
+            ))}
+          </ul>
+          <Field label={t('session.name')}>
+            {(fid) => <CommitInput id={fid} value={session.name} maxLength={80} placeholder={suggestion ?? ''} onCommit={(v) => void mutateSession(id, (s) => void (s.name = v.trim()))} />}
+          </Field>
+          {suggestion && suggestion !== session.name && (
+            <button type="button" className="-mt-2 self-start text-sm text-link" onClick={() => void mutateSession(id, (s) => void (s.name = suggestion))}>
+              {t('capture.useName', { name: suggestion })}
+            </button>
+          )}
+          <p className="text-xs text-secondary">{t('capture.addedMore')}</p>
+          <Button variant="primary" size="lg" disabled={busy} onClick={() => navigate({ name: 'assign', id })}>
+            {t('session.assign')}
+            <Icon name="next" size={16} />
+          </Button>
         </Card>
       )}
     </Page>
