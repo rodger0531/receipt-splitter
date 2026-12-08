@@ -4,9 +4,9 @@
 // A noise map gives every point of the screen the moment it catches (0 to 1). As the burn runs, a point just past its
 // moment glows, a little later it chars, then it is gone. "Gone" is a CSS mask on the splash: a few dozen frames made
 // ahead into one image (while the receipt is on show, in slices so nothing stutters), so the burn itself only moves
-// the mask to the next frame. The glow and char are painted each frame on a small canvas inside the splash, scaled
-// up; embers, ash and smoke on one canvas over it, which never takes taps. On a phone that cannot keep up, the smoke
-// goes first, then half the embers.
+// the mask to the next frame (a skip starts burning at once and holds, glowing, until its sheet is there). The glow
+// and char are painted each frame on a small canvas inside the splash, scaled up; embers, ash and smoke on one canvas
+// over it, which never takes taps. On a phone that cannot keep up, the smoke goes first, then half the embers.
 
 export type Point = { x: number; y: number };
 /** Where the fire starts, and how late (in units of the burn) it catches there. */
@@ -79,23 +79,43 @@ export function scatterSeeds(first: Point, width: number, height: number, extra:
  */
 export type Grid = { width: number; height: number; cols: number; rows: number; noise: Float32Array; flicker: Float32Array };
 
-export function makeGrid(width: number, height: number, seed: number): Grid {
+function newGrid(width: number, height: number, seed: number) {
   const scale = Math.min(MAX_SCALE, Math.sqrt(MAX_CELLS / Math.max(1, width * height)));
   const cols = Math.max(8, Math.round(width * scale));
   const rows = Math.max(8, Math.round(height * scale));
   const rough = makeNoise(seed);
   const shimmer = makeNoise(seed + 77);
-  const noise = new Float32Array(cols * rows);
-  const flicker = new Float32Array(cols * rows);
-  for (let r = 0; r < rows; r++) {
+  const grid: Grid = { width, height, cols, rows, noise: new Float32Array(cols * rows), flicker: new Float32Array(cols * rows) };
+  const fillRow = (r: number) => {
+    const y = ((r + 0.5) / rows) * height;
     for (let c = 0; c < cols; c++) {
       const x = ((c + 0.5) / cols) * width;
-      const y = ((r + 0.5) / rows) * height;
-      noise[r * cols + c] = rough(x / 55, y / 55);
-      flicker[r * cols + c] = shimmer(x / 8, y / 8);
+      grid.noise[r * cols + c] = rough(x / 55, y / 55);
+      grid.flicker[r * cols + c] = shimmer(x / 8, y / 8);
+    }
+  };
+  return { grid, fillRow };
+}
+
+export function makeGrid(width: number, height: number, seed: number): Grid {
+  const { grid, fillRow } = newGrid(width, height, seed);
+  for (let r = 0; r < grid.rows; r++) fillRow(r);
+  return grid;
+}
+
+/** The same grid as makeGrid, made a few rows at a time, yielding to the page every `sliceMs`. Null if cancelled. */
+export async function makeGridSliced(width: number, height: number, seed: number, sliceMs: number, cancelled: () => boolean): Promise<Grid | null> {
+  const { grid, fillRow } = newGrid(width, height, seed);
+  let slice = performance.now();
+  for (let r = 0; r < grid.rows; r++) {
+    fillRow(r);
+    if (performance.now() - slice > sliceMs) {
+      await pause();
+      if (cancelled()) return null;
+      slice = performance.now();
     }
   }
-  return { width, height, cols, rows, noise, flicker };
+  return grid;
 }
 
 /** Every cell's ignition time (0 first, 1 last), and the grid's flicker. */
@@ -136,6 +156,11 @@ export function maskAlpha(d: number): number {
 /** How far the burn is (0..END) at a fraction of its run: slow to catch, then quicker. */
 export function progressAt(t: number): number {
   return END * Math.min(1, Math.max(0, t)) ** 1.3;
+}
+
+/** The fraction of its run at which the burn reaches `p` (progressAt's inverse). */
+export function timeAt(p: number): number {
+  return (Math.min(END, Math.max(0, p)) / END) ** (1 / 1.3);
 }
 
 const STOPS = [
@@ -242,33 +267,27 @@ export function frameOrigin(sheet: Sheet, f: number): Point {
   };
 }
 
-export type Burn = {
-  field: Field;
+/** A burn's mask: its sheet of frames, as an image. */
+export type Mask = {
   sheet: Sheet;
   frames: number;
   /** The sheet as a blob: URL; free it with `dispose`. */
   url: string;
-  /** Lets go of the sheet's image. */
   dispose: () => void;
   /** When `primeMask` put it on the splash (performance.now()). */
   primedAt?: number;
 };
 
-const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+function pause() {
+  return new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
 
 /**
- * Makes the ignition map and a sheet of `frames` mask frames from the screen's noise, yielding to the page every
- * `sliceMs` of work (Infinity: all at once, for a skip). Null if cancelled or there is no canvas. Put it on the target
- * with `primeMask` as soon as it is made.
+ * Makes a sheet of `frames` mask frames for the field, yielding to the page every `sliceMs` of work (Infinity: all at
+ * once). Null if cancelled or there is no canvas. Put it on the target with `primeMask` well before it must open holes
+ * (a burn given it primes it itself, and waits).
  */
-export async function prepareBurn(
-  grid: Grid,
-  seeds: readonly Seed[],
-  frames: number,
-  sliceMs: number,
-  cancelled: () => boolean,
-): Promise<Burn | null> {
-  const field = ignitionField(grid, seeds);
+export async function makeMask(field: Field, frames: number, sliceMs: number, cancelled: () => boolean): Promise<Mask | null> {
   const { cols, rows, ignite } = field;
   const sheet = sheetLayout(cols, rows, frames);
   const canvas = document.createElement('canvas');
@@ -307,7 +326,7 @@ export async function prepareBurn(
     dispose();
     return null;
   }
-  return { field, sheet, frames, url, dispose };
+  return { sheet, frames, url, dispose };
 }
 
 type Particle = {
@@ -355,25 +374,32 @@ function setStyle(el: HTMLElement, props: Record<string, string>) {
 }
 
 /**
- * How long the sheet must have been on the target (primed) before the burn may rely on it. WebKit decodes a large
- * image the first time it paints it, and paints nothing for it until then: as a mask, nothing hides the whole splash,
- * so Home would flash for a frame. Primed, the sheet is painted (and decoded) behind a solid second layer that keeps
- * the splash whole, long before the burn drops that layer.
+ * How long the sheet must have been on the target (primed) before the burn may open holes with it. WebKit decodes a
+ * large image the first time it paints it, and paints nothing for it until then: as a mask, nothing hides the whole
+ * splash, so Home would flash for a frame. Primed, the sheet is painted (and decoded) behind a solid second layer
+ * that keeps the splash whole; the burn drops that layer once this has passed.
  */
 const PRIME_MS = 200;
+/**
+ * Until then the burn's clock is held at this progress: it glows and chars where it caught, but no point is past the
+ * crumbling part of its char band (where the mask starts to open), so nothing shows a patch the mask cannot open yet.
+ */
+const HOLD_P = CHAR * 0.5;
+/** If the mask is still not there (or not usable) this long into the burn, it gives up: `onFail`. */
+const HOLD_LIMIT_MS = 1500;
 
 type MaskFit = { sx: number; sy: number };
 
 /** The sheet's layer at frame `f` (and, while `whole`, a solid layer under it that keeps the target fully shown). */
-function setMask(target: HTMLElement, burn: Burn, fit: MaskFit, f: number, whole: boolean, all: boolean) {
-  const at = frameOrigin(burn.sheet, f);
+function setMask(target: HTMLElement, mask: Mask, fit: MaskFit, f: number, whole: boolean, all: boolean) {
+  const at = frameOrigin(mask.sheet, f);
   const position = `${-at.x * fit.sx}px ${-at.y * fit.sy}px`;
   if (!all) {
     setStyle(target, { 'mask-position': whole ? `${position}, 0 0` : position });
     return;
   }
-  const size = `${burn.sheet.width * fit.sx}px ${burn.sheet.height * fit.sy}px`;
-  const image = `url(${burn.url})`;
+  const size = `${mask.sheet.width * fit.sx}px ${mask.sheet.height * fit.sy}px`;
+  const image = `url(${mask.url})`;
   setStyle(
     target,
     whole
@@ -393,13 +419,15 @@ const fitOf = (target: HTMLElement, field: Field): MaskFit => {
 };
 
 /** Puts the burn's mask on the target, still whole, so it is painted and decoded before the burn needs it. */
-export function primeMask(target: HTMLElement, burn: Burn) {
-  setMask(target, burn, fitOf(target, burn.field), 0, true, true);
-  burn.primedAt = performance.now();
+export function primeMask(target: HTMLElement, field: Field, mask: Mask) {
+  setMask(target, mask, fitOf(target, field), 0, true, true);
+  mask.primedAt = performance.now();
 }
 
 export type RunOptions = {
-  burn: Burn;
+  field: Field;
+  /** Its mask, or one still being made: until it is there (and primed PRIME_MS), the burn holds at HOLD_P. */
+  mask: Mask | Promise<Mask | null>;
   /** What burns away: masked, frame by frame, until nothing of it shows. */
   target: HTMLElement;
   /** Inside the target, covering it: the glow and char. */
@@ -412,36 +440,55 @@ export type RunOptions = {
   onOpen: () => void;
   /** Once burned through and the last embers have gone (or after TAIL_MS). */
   onSettled: () => void;
+  /** The mask never came (or no canvas): the burn has stopped, its embers cleared; the target is still whole. */
+  onFail: () => void;
 };
 
 /** Runs the burn; returns a stop. */
-export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onSettled }: RunOptions): () => void {
-  const { field, frames } = burn;
+export function runBurn({ field, mask: given, target, char, fx, durationMs, smoke, onOpen, onSettled, onFail }: RunOptions): () => void {
   const { cols, rows, ignite } = field;
   char.width = cols;
   char.height = rows;
   const cctx = char.getContext('2d');
   const fctx = fx.getContext('2d');
   if (!cctx || !fctx) {
-    onOpen();
-    onSettled();
+    onFail();
     return () => undefined;
   }
+  let stopped = false;
+  let mask: Mask | undefined;
+  let failed = false;
+  if (given instanceof Promise)
+    given.then(
+      (m) => (m ? (mask = m) : (failed = true)),
+      () => (failed = true),
+    );
+  else mask = given;
+
   const image = cctx.createImageData(cols, rows);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const box = target.getBoundingClientRect();
-  const over = fx.getBoundingClientRect();
-  fx.width = Math.round(over.width * dpr);
-  fx.height = Math.round(over.height * dpr);
-  const ox = box.left - over.left;
-  const oy = box.top - over.top;
-  const sx = box.width / cols;
-  const sy = box.height / rows;
-  // The sheet, scaled so one frame covers the target: put on whole (if not already primed), the solid layer dropped
-  // once it has been there PRIME_MS, then only moved from frame to frame.
-  if (burn.primedAt === undefined) primeMask(target, burn);
-  const fit = { sx, sy };
+  // Where the target and the effects canvas are, and how the sheet fits the target: measured now and on every resize
+  // (a phone turned mid-burn), when the mask is fitted again.
+  let over = fx.getBoundingClientRect();
+  let ox = 0;
+  let oy = 0;
+  let sx = 1;
+  let sy = 1;
+  let shown = -1;
   let whole = true;
+  const measure = () => {
+    const box = target.getBoundingClientRect();
+    over = fx.getBoundingClientRect();
+    fx.width = Math.round(over.width * dpr);
+    fx.height = Math.round(over.height * dpr);
+    ox = box.left - over.left;
+    oy = box.top - over.top;
+    sx = box.width / cols;
+    sy = box.height / rows;
+    if (mask?.primedAt !== undefined) setMask(target, mask, { sx, sy }, Math.max(0, shown), whole, true);
+  };
+  measure();
+  window.addEventListener('resize', measure);
   const smokeSprite = sprite('110,105,110', 1);
   const lightSprite = sprite('255,120,30', 0.1);
 
@@ -451,32 +498,57 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onS
   let emberRate = 0.1;
   const behind = frameWatch();
   let opened = false;
+  let begun = -1;
   let start = -1;
   let last = -1;
-  let shown = -1;
   let burntAt = -1;
   let raf = 0;
+  const stop = () => {
+    stopped = true;
+    cancelAnimationFrame(raf);
+    window.removeEventListener('resize', measure);
+  };
 
   const frame = (now: number) => {
-    if (start < 0) start = last = now;
+    if (stopped) return;
+    if (start < 0) begun = start = last = now;
     const raw = (now - last) / 1000;
     const dt = Math.min(0.05, raw);
     last = now;
     // Falling behind (a slow phone): the smoke goes first, then half the embers. Not judged in the first 150 ms, while
     // the first masks go up.
-    if (now - start > 150 && behind(raw)) {
+    if (now - begun > 150 && behind(raw)) {
       smokeOn = false;
       emberRate = 0.05;
     }
 
     if (burntAt < 0) {
-      const t = (now - start) / durationMs;
-      const p = progressAt(t);
-      const m = Math.round((p / END) * (frames - 1));
-      if (whole && now - (burn.primedAt ?? 0) >= PRIME_MS) {
-        whole = false;
-        setMask(target, burn, fit, (shown = m), false, true);
-      } else if (m !== shown) setMask(target, burn, fit, (shown = m), whole, false);
+      let p = progressAt((now - start) / durationMs);
+      if (whole) {
+        if (failed || now - begun > HOLD_LIMIT_MS) {
+          stop();
+          fctx.setTransform(1, 0, 0, 1, 0, 0);
+          fctx.clearRect(0, 0, fx.width, fx.height);
+          onFail();
+          return;
+        }
+        if (mask && mask.primedAt === undefined) {
+          primeMask(target, field, mask);
+          measure();
+        }
+        const held = Math.min(p, HOLD_P);
+        if (mask && now - mask.primedAt! >= PRIME_MS) {
+          // The mask can open holes now: the clock goes on from where it was held.
+          whole = false;
+          start = now - timeAt(held) * durationMs;
+          setMask(target, mask, { sx, sy }, (shown = Math.round((held / END) * (mask.frames - 1))), false, true);
+        }
+        p = held;
+      }
+      if (mask) {
+        const m = Math.round((p / END) * (mask.frames - 1));
+        if (m !== shown) setMask(target, mask, { sx, sy }, (shown = m), whole, false);
+      }
       paintChar(image.data, field, p, now);
       cctx.putImageData(image, 0, 0);
       if (!opened && p >= OPEN_AT) {
@@ -496,7 +568,7 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onS
           if (lights.length < 10 && Math.random() < 0.1) lights.push({ x, y });
         } else if (d > CHAR * 0.7 && Math.random() < 0.05) parts.push(spawn('ash', x, y));
       }
-      if (t >= 1) burntAt = now;
+      if (!whole && p >= END) burntAt = now;
     }
 
     fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -542,11 +614,12 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onS
     fctx.globalCompositeOperation = 'source-over';
 
     if (burntAt >= 0 && (parts.length === 0 || now - burntAt > TAIL_MS)) {
+      stop();
       onSettled();
       return;
     }
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
-  return () => cancelAnimationFrame(raf);
+  return stop;
 }

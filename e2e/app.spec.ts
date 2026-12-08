@@ -475,7 +475,9 @@ test('splash: once per visit, announced and focused, stamped PAID, burns away (s
   await expect(splash).toBeFocused();
   // The stamp lands, then the screen burns open (and taps go through the holes) until it is gone.
   await expect(page.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
-  expect(await mask(splash)).toMatch(/blob:.*linear-gradient/);
+  // Not under the stamp's landing: the mask goes on (whole) once the jolt is over, and before the burn.
+  expect(await mask(splash)).toBe('');
+  await expect.poll(() => mask(splash), { intervals: [50] }).toMatch(/blob:.*linear-gradient/);
   await burning(splash);
   // While it burns, the mask's image stays the same and only its position moves: a new image per frame flickers on
   // iOS (WebKit shows an image not yet loaded as an empty mask).
@@ -504,6 +506,17 @@ test('splash: once per visit, announced and focused, stamped PAID, burns away (s
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
   await expect(splash).toHaveCount(0);
+  // The page under it takes no keys while it covers it: Shift+Tab finds nothing there to press (the splash, then
+  // burning, ignores the keys).
+  const keys = await context.newPage();
+  await keys.goto('./');
+  await expect(keys.getByTestId('splash')).toBeFocused();
+  const home = keys.url();
+  await keys.keyboard.press('Shift+Tab');
+  await keys.keyboard.press('Enter');
+  await expect(keys.getByTestId('splash')).toHaveCount(0, { timeout: 3000 });
+  expect(keys.url()).toBe(home);
+  await keys.close();
   // A new visit (another tab) does; a tap burns it away at once, before the stamp.
   const second = await context.newPage();
   await second.goto('./');

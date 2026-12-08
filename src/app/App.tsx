@@ -36,6 +36,10 @@ export function App() {
   // The opening screen, once per visit to the site: not on page changes, nor on a reload in the same tab.
   const [splash, setSplash] = useState(splashDue);
   const endSplash = useCallback(() => setSplash(false), []);
+  // While the splash covers the page, the page is inert: no key (Shift+Tab, Enter) or tap reaches a control under it.
+  const [released, setReleased] = useState(false);
+  const releaseSplash = useCallback(() => setReleased(true), []);
+  const covered = splash && !released;
   useEffect(() => {
     void requestPersistence();
     void getSetting(db, 'photoRetentionDays', 7).then((days) => purgeDraftPhotos(db, days));
@@ -88,11 +92,13 @@ export function App() {
   }
   return (
     <div className="flex min-h-full flex-col">
-      <StatusBar />
-      <Suspense fallback={<p className="p-6 text-center text-muted">…</p>}>{page}</Suspense>
-      <ConfirmHost />
-      <ToastHost />
-      {splash && <Splash onDone={endSplash} />}
+      <div className="contents" inert={covered}>
+        <StatusBar />
+        <Suspense fallback={<p className="p-6 text-center text-muted">…</p>}>{page}</Suspense>
+        <ConfirmHost />
+        <ToastHost />
+      </div>
+      {splash && <Splash onDone={endSplash} onRelease={releaseSplash} />}
     </div>
   );
 }

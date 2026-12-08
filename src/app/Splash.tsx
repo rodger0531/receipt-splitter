@@ -7,14 +7,17 @@ import { useEffect, useRef, useState } from 'react';
 import { Wordmark } from './Shell.tsx';
 import {
   burnSupported,
+  ignitionField,
   lowEndDevice,
   makeGrid,
-  prepareBurn,
+  makeGridSliced,
+  makeMask,
   primeMask,
   runBurn,
   scatterSeeds,
-  type Burn,
+  type Field,
   type Grid,
+  type Mask,
   type Point,
 } from './splashBurn.ts';
 
@@ -23,13 +26,19 @@ const STAMP_MS = 1500;
 const HOLD_MS = 1200;
 const LEAVE_MS = STAMP_MS + HOLD_MS;
 const BURN_MS = 1900;
-/** A tap or key: a quicker burn, made on the spot with fewer mask frames. */
+/** A tap or key: a quicker burn, started at once (glowing where it caught while its fewer mask frames are made). */
 const SKIP_BURN_MS = 700;
 const FRAMES = 36;
 const SKIP_FRAMES = 14;
+const SKIP_SLICE_MS = 12;
 /** The burn is made ahead while the receipt is still (before the stamp), in slices of this much work. */
 const PREP_AT_MS = 300;
 const PREP_SLICE_MS = 8;
+/**
+ * Its mask goes on the splash (still whole, to be painted and decoded before the burn) once the stamp has landed and
+ * the receipt's jolt is over, so those animations never run under a full-screen mask.
+ */
+const PRIME_AT_MS = 2000;
 /** If it is still not made this long after it was due (a very slow phone), the splash fades instead. */
 const PREP_GRACE_MS = 1000;
 /** With reduced motion, or no burn: a quick fade. */
@@ -60,7 +69,11 @@ function markShown() {
 /** Burning: taps on the splash do nothing. Open: most of it has burned, and taps go through to the page. */
 type Phase = 'shown' | 'stamped' | 'burning' | 'open' | 'fading';
 
-export function Splash({ onDone }: { onDone: () => void }) {
+/**
+ * `onRelease`: the page underneath may take input now (most of the splash has burned, or it is fading); until then the
+ * page should be inert, so no key or tap reaches a control it covers. `onDone`: it is gone.
+ */
+export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: () => void }) {
   const [phase, setPhase] = useState<Phase>('shown');
   const button = useRef<HTMLButtonElement>(null);
   const amounts = useRef<HTMLSpanElement>(null);
@@ -76,13 +89,28 @@ export function Splash({ onDone }: { onDone: () => void }) {
     let alive = true;
     let leaving = false;
     let stopBurn: (() => void) | undefined;
-    // The burn being made; a newer one (a skip) cancels the one before.
+    // What is being made; a newer start (a skip) cancels the one before.
     let making = { cancelled: false };
-    // Every burn made (used or not), freed when the splash goes.
-    const made: Burn[] = [];
+    const begin = () => {
+      making.cancelled = true;
+      const mine = { cancelled: false };
+      making = mine;
+      return () => mine.cancelled || !alive;
+    };
+    // Every mask made (used or not), freed when the splash goes.
+    const made: Mask[] = [];
+    const keep = (m: Promise<Mask | null>) =>
+      m.then(
+        (x) => {
+          if (x) made.push(x);
+          return x;
+        },
+        () => null, // no canvas, out of memory: the burn gives up and fades
+      );
     const timers: number[] = [];
     const after = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
     const clearTimers = () => timers.splice(0).forEach(clearTimeout);
+    const mountedAt = performance.now();
     const done = () => alive && onDone();
 
     const screen = () => button.current?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight);
@@ -92,78 +120,104 @@ export function Splash({ onDone }: { onDone: () => void }) {
       const s = screen();
       return r ? { x: r.left + r.width / 2 - s.left, y: r.top + r.height / 2 - s.top } : { x: s.width / 2, y: s.height / 2 };
     };
-    // The screen's noise, made once (ahead, while the receipt is still) and again only if the screen changed size.
+    // The screen's noise, made once (ahead, in slices, while the receipt is still) and again only if the screen changed
+    // size; a skip that comes before it is ready makes it on the spot.
     let grid: Grid | undefined;
-    const gridFor = (width: number, height: number) =>
-      grid && grid.width === width && grid.height === height
-        ? grid
-        : (grid = makeGrid(width, height, Math.floor(Math.random() * 2 ** 31)));
-    const make = async (from: Point, sparks: number, frames: number, sliceMs: number) => {
-      making.cancelled = true;
-      const mine = { cancelled: false };
-      making = mine;
-      const { width, height } = screen();
-      try {
-        const seeds = scatterSeeds(from, width, height, sparks);
-        const b = await prepareBurn(gridFor(width, height), seeds, frames, sliceMs, () => mine.cancelled || !alive);
-        if (b) {
-          made.push(b);
-          // On the splash at once (still whole), so the browser has painted it by the time the burn shows holes.
-          if (button.current) primeMask(button.current, b);
-        }
-        return b;
-      } catch {
-        return null; // no canvas, out of memory: a fade
-      }
-    };
+    const fits = (g: Grid | undefined, width: number, height: number): g is Grid => !!g && g.width === width && g.height === height;
+    const seed = () => Math.floor(Math.random() * 2 ** 31);
+    const gridNow = (width: number, height: number) => (fits(grid, width, height) ? grid : (grid = makeGrid(width, height, seed())));
+
     // Once it starts to go, it lets go of focus (keys then reach the page, not the splash), and with it the screen
     // reader's attention.
     const letGo = () => button.current?.blur();
     const fade = () => {
       letGo();
       setPhase('fading');
+      onRelease?.();
       after(FADE_MS, done);
     };
-    const burn = (b: Burn | null, ms: number) => {
+    const burn = (field: Field, mask: Mask | Promise<Mask | null>, ms: number) => {
       if (!alive) return;
-      if (!b || !button.current || !char.current || !fx.current) return fade();
+      if (!button.current || !char.current || !fx.current) return fade();
       letGo();
       setPhase('burning');
       stopBurn = runBurn({
-        burn: b,
+        field,
+        mask,
         target: button.current,
         char: char.current,
         fx: fx.current,
         durationMs: ms,
         smoke: !lowEndDevice(),
-        onOpen: () => alive && setPhase('open'),
+        onOpen: () => {
+          if (!alive) return;
+          setPhase('open');
+          onRelease?.();
+        },
         onSettled: done,
+        onFail: () => alive && fade(),
       });
     };
 
-    let ahead: Promise<Burn | null> | undefined;
-    if (canBurn) after(PREP_AT_MS, () => (ahead = make(stampCentre(), 3, FRAMES, PREP_SLICE_MS)));
+    // Ahead: the grid and the mask in slices, from the stamp, primed on the splash once the jolt is over.
+    const prepareAhead = async (): Promise<{ field: Field; mask: Mask } | null> => {
+      const cancelled = begin();
+      const { width, height } = screen();
+      try {
+        const g = fits(grid, width, height) ? grid : await makeGridSliced(width, height, seed(), PREP_SLICE_MS, cancelled);
+        if (!g || cancelled()) return null;
+        grid = g;
+        const field = ignitionField(g, scatterSeeds(stampCentre(), width, height, 3));
+        const mask = await keep(makeMask(field, FRAMES, PREP_SLICE_MS, cancelled));
+        if (!mask || cancelled()) return null;
+        const prime = () => !cancelled() && button.current && primeMask(button.current, field, mask);
+        const wait = PRIME_AT_MS - (performance.now() - mountedAt);
+        if (wait > 0) after(wait, prime);
+        else prime();
+        return { field, mask };
+      } catch {
+        return null;
+      }
+    };
+    let ahead: Promise<{ field: Field; mask: Mask } | null> | undefined;
+    if (canBurn) after(PREP_AT_MS, () => (ahead = prepareAhead()));
     after(STAMP_MS, () => setPhase('stamped'));
     after(LEAVE_MS, () => {
-      leaving = true;
-      if (!canBurn || !ahead) return fade();
+      if (!canBurn || !ahead) {
+        leaving = true;
+        return fade();
+      }
+      // Waiting for a late mask, a tap or key still skips (it gets there first, and this then does nothing).
       const late = new Promise<null>((resolve) => after(PREP_GRACE_MS, () => resolve(null)));
-      void Promise.race([ahead, late]).then((b) => {
-        if (!b) making.cancelled = true;
-        burn(b, BURN_MS);
+      void Promise.race([ahead, late]).then((a) => {
+        if (leaving) return;
+        leaving = true;
+        if (!a) {
+          making.cancelled = true;
+          return fade();
+        }
+        burn(a.field, a.mask, BURN_MS);
       });
     });
 
-    // A tap (from where it was tapped) or a key (from the stamp): a quick burn, or with reduced motion straight away.
+    // A tap (from where it was tapped) or a key (from the stamp): a quick burn, started at once while its mask is made,
+    // or with reduced motion straight away.
     const skip = (at?: Point) => {
       if (leaving) return;
       leaving = true;
       clearTimers();
       if (!canBurn) return done();
+      const cancelled = begin();
       const s = screen();
-      void make(at ? { x: at.x - s.left, y: at.y - s.top } : stampCentre(), 2, SKIP_FRAMES, Infinity).then((b) =>
-        burn(b, SKIP_BURN_MS),
-      );
+      const from = at ? { x: at.x - s.left, y: at.y - s.top } : stampCentre();
+      try {
+        const field = ignitionField(gridNow(s.width, s.height), scatterSeeds(from, s.width, s.height, 2));
+        // The mask is made after the burn's first frame is up, in slices, so the glow shows at once.
+        const afterFirstFrame = new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        burn(field, keep(afterFirstFrame.then(() => makeMask(field, SKIP_FRAMES, SKIP_SLICE_MS, cancelled))), SKIP_BURN_MS);
+      } catch {
+        fade();
+      }
     };
     const onKey = () => skip();
     // Enter or Space on the focused button also clicks it, with no position (detail 0): that is the key's skip.
@@ -176,11 +230,11 @@ export function Splash({ onDone }: { onDone: () => void }) {
       making.cancelled = true;
       clearTimers();
       stopBurn?.();
-      made.forEach((b) => b.dispose());
+      made.forEach((m) => m.dispose());
       window.removeEventListener('keydown', onKey);
       el?.removeEventListener('click', onClick);
     };
-  }, [onDone]);
+  }, [onDone, onRelease]);
 
   const stamped = phase !== 'shown';
   const leader = <span aria-hidden className="mb-1 flex-1 border-b-2 border-dotted border-line-strong" />;

@@ -10,10 +10,12 @@ import {
   SCORCH,
   ignitionField,
   makeGrid,
+  makeGridSliced,
   makeNoise,
   maskAlpha,
   paintChar,
   progressAt,
+  timeAt,
   scatterSeeds,
   sheetLayout,
 } from '../../src/app/splashBurn.ts';
@@ -131,5 +133,21 @@ describe('splash burn', () => {
       // Small enough for any phone's largest image (4096 px a side).
       expect(Math.max(sheet.width, sheet.height)).toBeLessThanOrEqual(4096);
     }
+  });
+
+  test('the grid made in slices is the same grid, and stops when cancelled', async () => {
+    const whole = makeGrid(390, 844, 5);
+    const sliced = await makeGridSliced(390, 844, 5, 0, () => false);
+    expect(sliced).not.toBeNull();
+    expect(sliced!.cols).toBe(whole.cols);
+    expect(Array.from(sliced!.noise)).toEqual(Array.from(whole.noise));
+    expect(Array.from(sliced!.flicker)).toEqual(Array.from(whole.flicker));
+    expect(await makeGridSliced(390, 844, 5, 0, () => true)).toBeNull();
+  });
+
+  test('a held burn goes on from where it was: timeAt undoes progressAt', () => {
+    for (const p of [0, 0.05, 0.3, 0.8, END]) expect(progressAt(timeAt(p))).toBeCloseTo(p, 9);
+    expect(timeAt(-1)).toBe(0);
+    expect(timeAt(END + 1)).toBe(1);
   });
 });
