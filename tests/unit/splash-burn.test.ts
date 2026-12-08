@@ -4,6 +4,7 @@ import {
   CHAR,
   END,
   OPEN_AT,
+  frameOrigin,
   frameWatch,
   GLOW,
   SCORCH,
@@ -14,6 +15,7 @@ import {
   paintChar,
   progressAt,
   scatterSeeds,
+  sheetLayout,
 } from '../../src/app/splashBurn.ts';
 
 describe('splash burn', () => {
@@ -108,5 +110,26 @@ describe('splash burn', () => {
     const late = frameWatch(); // anything over 45 ms is slow, even if it is all that was ever seen
     expect(Array.from({ length: 6 }, () => late(0.05)).at(-1)).toBe(true);
     expect(frameWatch()(0)).toBe(false); // the first frame (no time passed)
+  });
+
+  test('the sheet: every frame has its own cells and gutter, inside the image, none overlapping', () => {
+    for (const frames of [14, 36]) {
+      const sheet = sheetLayout(150, 325, frames);
+      expect(sheet.across * sheet.down).toBeGreaterThanOrEqual(frames);
+      const seen = new Set<string>();
+      for (let f = 0; f < frames; f++) {
+        const at = frameOrigin(sheet, f);
+        expect(at.x).toBeGreaterThanOrEqual(sheet.gutter);
+        expect(at.y).toBeGreaterThanOrEqual(sheet.gutter);
+        expect(at.x + 150 + sheet.gutter).toBeLessThanOrEqual(sheet.width);
+        expect(at.y + 325 + sheet.gutter).toBeLessThanOrEqual(sheet.height);
+        expect((at.x - sheet.gutter) % sheet.cellW).toBe(0);
+        expect((at.y - sheet.gutter) % sheet.cellH).toBe(0);
+        seen.add(`${at.x},${at.y}`);
+      }
+      expect(seen.size).toBe(frames);
+      // Small enough for any phone's largest image (4096 px a side).
+      expect(Math.max(sheet.width, sheet.height)).toBeLessThanOrEqual(4096);
+    }
   });
 });

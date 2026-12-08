@@ -77,6 +77,8 @@ export function Splash({ onDone }: { onDone: () => void }) {
     let stopBurn: (() => void) | undefined;
     // The burn being made; a newer one (a skip) cancels the one before.
     let making = { cancelled: false };
+    // Every burn made (used or not), freed when the splash goes.
+    const made: Burn[] = [];
     const timers: number[] = [];
     const after = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
     const clearTimers = () => timers.splice(0).forEach(clearTimeout);
@@ -102,7 +104,9 @@ export function Splash({ onDone }: { onDone: () => void }) {
       const { width, height } = screen();
       try {
         const seeds = scatterSeeds(from, width, height, sparks);
-        return await prepareBurn(gridFor(width, height), seeds, frames, sliceMs, () => mine.cancelled || !alive);
+        const b = await prepareBurn(gridFor(width, height), seeds, frames, sliceMs, () => mine.cancelled || !alive);
+        if (b) made.push(b);
+        return b;
       } catch {
         return null; // no canvas, out of memory: a fade
       }
@@ -167,6 +171,7 @@ export function Splash({ onDone }: { onDone: () => void }) {
       making.cancelled = true;
       clearTimers();
       stopBurn?.();
+      made.forEach((b) => b.dispose());
       window.removeEventListener('keydown', onKey);
       el?.removeEventListener('click', onClick);
     };

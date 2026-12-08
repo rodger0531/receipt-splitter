@@ -2,10 +2,11 @@
 // the holes. Plain canvas, no libraries.
 //
 // A noise map gives every point of the screen the moment it catches (0 to 1). As the burn runs, a point just past its
-// moment glows, a little later it chars, then it is gone. "Gone" is a CSS mask on the splash: a few dozen small images
-// made ahead (while the receipt is on show, in slices so nothing stutters), so the burn itself only swaps them. The glow
-// and char are painted each frame on a small canvas inside the splash, scaled up; embers, ash and smoke on one canvas
-// over it, which never takes taps. On a phone that cannot keep up, the smoke goes first, then half the embers.
+// moment glows, a little later it chars, then it is gone. "Gone" is a CSS mask on the splash: a few dozen frames made
+// ahead into one image (while the receipt is on show, in slices so nothing stutters), so the burn itself only moves
+// the mask to the next frame. The glow and char are painted each frame on a small canvas inside the splash, scaled
+// up; embers, ash and smoke on one canvas over it, which never takes taps. On a phone that cannot keep up, the smoke
+// goes first, then half the embers.
 
 export type Point = { x: number; y: number };
 /** Where the fire starts, and how late (in units of the burn) it catches there. */
@@ -217,14 +218,48 @@ export function lowEndDevice(): boolean {
   return memory !== undefined && memory <= 2;
 }
 
-export type Burn = { field: Field; masks: string[]; images: HTMLImageElement[] };
+/**
+ * The mask frames sit side by side in one image (a sheet), each with a gutter repeating its edge cells, so a frame
+ * never picks up its neighbour's edge when scaled. The burn sets the sheet once and steps through it with
+ * mask-position: swapping in a new image per frame flickers in WebKit (iOS Safari, and Chrome on iOS), which shows
+ * an image not yet loaded for CSS as an empty mask, so the whole splash blinks out.
+ */
+export type Sheet = { across: number; down: number; gutter: number; cellW: number; cellH: number; width: number; height: number };
+
+export function sheetLayout(cols: number, rows: number, frames: number, gutter = 2): Sheet {
+  const across = Math.ceil(Math.sqrt(frames));
+  const down = Math.ceil(frames / across);
+  const cellW = cols + 2 * gutter;
+  const cellH = rows + 2 * gutter;
+  return { across, down, gutter, cellW, cellH, width: across * cellW, height: down * cellH };
+}
+
+/** Where frame `f` starts in the sheet, in sheet pixels (the corner of its cells, past the gutter). */
+export function frameOrigin(sheet: Sheet, f: number): Point {
+  return {
+    x: (f % sheet.across) * sheet.cellW + sheet.gutter,
+    y: Math.floor(f / sheet.across) * sheet.cellH + sheet.gutter,
+  };
+}
+
+export type Burn = {
+  field: Field;
+  sheet: Sheet;
+  frames: number;
+  /** The sheet as a blob: URL; free it with `dispose`. */
+  url: string;
+  /** Lets go of the sheet's image (and its warm-up element). */
+  dispose: () => void;
+};
 
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 /**
- * Makes the ignition map and `frames` mask images from the screen's noise, yielding to the page every `sliceMs` of work
- * (Infinity: all at once, for a skip). The images are decoded before it resolves, so swapping in a mask never shows an
- * unloaded (fully transparent) one. Null if cancelled or there is no canvas.
+ * Makes the ignition map and a sheet of `frames` mask frames from the screen's noise, yielding to the page every
+ * `sliceMs` of work (Infinity: all at once, for a skip). Before it resolves the sheet is decoded and already in use
+ * as a CSS image (on a 1px element off screen), so the burn's mask shows at once, with no empty frame. Null if
+ * cancelled or there is no canvas.
  */
 export async function prepareBurn(
   grid: Grid,
@@ -234,28 +269,54 @@ export async function prepareBurn(
   cancelled: () => boolean,
 ): Promise<Burn | null> {
   const field = ignitionField(grid, seeds);
+  const { cols, rows, ignite } = field;
+  const sheet = sheetLayout(cols, rows, frames);
   const canvas = document.createElement('canvas');
-  canvas.width = field.cols;
-  canvas.height = field.rows;
+  canvas.width = sheet.width;
+  canvas.height = sheet.height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  const image = ctx.createImageData(field.cols, field.rows);
-  const masks: string[] = [];
+  const { cellW, cellH, gutter } = sheet;
+  const cell = ctx.createImageData(cellW, cellH);
   let slice = performance.now();
   for (let f = 0; f < frames; f++) {
     const p = (f / (frames - 1)) * END;
-    for (let i = 0; i < field.ignite.length; i++) image.data[i * 4 + 3] = maskAlpha(p - field.ignite[i]!);
-    ctx.putImageData(image, 0, 0);
-    masks.push(canvas.toDataURL());
+    for (let y = 0; y < cellH; y++) {
+      const r = Math.min(rows - 1, Math.max(0, y - gutter)) * cols;
+      for (let x = 0; x < cellW; x++) {
+        const c = Math.min(cols - 1, Math.max(0, x - gutter));
+        cell.data[(y * cellW + x) * 4 + 3] = maskAlpha(p - ignite[r + c]!);
+      }
+    }
+    const at = frameOrigin(sheet, f);
+    ctx.putImageData(cell, at.x - gutter, at.y - gutter);
     if (performance.now() - slice > sliceMs) {
       await pause();
       if (cancelled()) return null;
       slice = performance.now();
     }
   }
-  const images = masks.map((src) => Object.assign(new Image(), { src }));
-  await Promise.all(images.map((im) => im.decode().catch(() => undefined)));
-  return cancelled() ? null : { field, masks, images };
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+  if (!blob || cancelled()) return null;
+  const url = URL.createObjectURL(blob);
+  const warm = document.createElement('div');
+  warm.setAttribute('aria-hidden', 'true');
+  warm.style.cssText = `position:fixed;left:-2px;top:-2px;width:1px;height:1px;pointer-events:none;background:url(${url}) no-repeat`;
+  document.body.append(warm);
+  const dispose = () => {
+    warm.remove();
+    URL.revokeObjectURL(url);
+  };
+  const image = Object.assign(new Image(), { src: url });
+  await image.decode().catch(() => undefined);
+  // Two frames, so the warm-up element's style (and with it the CSS image) has been resolved and loaded.
+  await nextFrame();
+  await nextFrame();
+  if (cancelled()) {
+    dispose();
+    return null;
+  }
+  return { field, sheet, frames, url, dispose };
 }
 
 type Particle = {
@@ -295,10 +356,11 @@ function sprite(rgb: string, alpha: number): HTMLCanvasElement {
   return c;
 }
 
-function setMask(el: HTMLElement, url: string) {
-  const value = `url(${url})`;
-  el.style.setProperty('-webkit-mask-image', value);
-  el.style.setProperty('mask-image', value);
+function setStyle(el: HTMLElement, props: Record<string, string>) {
+  for (const [name, value] of Object.entries(props)) {
+    el.style.setProperty(name, value);
+    el.style.setProperty(`-webkit-${name}`, value);
+  }
 }
 
 export type RunOptions = {
@@ -319,7 +381,7 @@ export type RunOptions = {
 
 /** Runs the burn; returns a stop. */
 export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onSettled }: RunOptions): () => void {
-  const { field, masks } = burn;
+  const { field, sheet, frames, url } = burn;
   const { cols, rows, ignite } = field;
   char.width = cols;
   char.height = rows;
@@ -330,13 +392,6 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onS
     onSettled();
     return () => undefined;
   }
-  const maskProps: [string, string][] = [
-    ['mask-size', '100% 100%'],
-    ['-webkit-mask-size', '100% 100%'],
-    ['mask-repeat', 'no-repeat'],
-    ['-webkit-mask-repeat', 'no-repeat'],
-  ];
-  for (const [name, value] of maskProps) target.style.setProperty(name, value);
   const image = cctx.createImageData(cols, rows);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const box = target.getBoundingClientRect();
@@ -347,6 +402,14 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onS
   const oy = box.top - over.top;
   const sx = box.width / cols;
   const sy = box.height / rows;
+  // The sheet, scaled so one frame covers the target; set once (frame 0 first, which is whole), then only moved.
+  const showFrame = (f: number) => {
+    const at = frameOrigin(sheet, f);
+    setStyle(target, { 'mask-position': `${-at.x * sx}px ${-at.y * sy}px` });
+  };
+  showFrame(0);
+  setStyle(target, { 'mask-size': `${sheet.width * sx}px ${sheet.height * sy}px`, 'mask-repeat': 'no-repeat' });
+  setStyle(target, { 'mask-image': `url(${url})` });
   const smokeSprite = sprite('110,105,110', 1);
   const lightSprite = sprite('255,120,30', 0.1);
 
@@ -377,8 +440,8 @@ export function runBurn({ burn, target, char, fx, durationMs, smoke, onOpen, onS
     if (burntAt < 0) {
       const t = (now - start) / durationMs;
       const p = progressAt(t);
-      const m = Math.round((p / END) * (masks.length - 1));
-      if (m !== shown) setMask(target, masks[(shown = m)]!);
+      const m = Math.round((p / END) * (frames - 1));
+      if (m !== shown) showFrame((shown = m));
       paintChar(image.data, field, p, now);
       cctx.putImageData(image, 0, 0);
       if (!opened && p >= OPEN_AT) {

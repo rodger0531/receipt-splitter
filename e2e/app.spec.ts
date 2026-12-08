@@ -462,11 +462,11 @@ test('breadcrumbs: where each page is, every level a link; Home alone has no ›
 });
 
 test('splash: once per visit, announced and focused, stamped PAID, burns away (sooner on a tap or any key), fades with reduced motion', async ({ page, context }) => {
-  // The burn shows as a mask (frames of data: images) on the splash, swapped as it burns.
+  // The burn shows as a mask on the splash: one sheet of frames (a blob: image), stepped through by its position.
   const burning = (splash: Locator) =>
     expect
       .poll(() => splash.evaluate((el) => el.style.getPropertyValue('mask-image')).catch(() => ''), { intervals: [50], timeout: 6000 })
-      .toContain('data:image/png');
+      .toContain('blob:');
   await page.goto('./');
   const splash = page.getByTestId('splash');
   await expect(splash).toHaveAccessibleName(/OnlyFunds：沒有情色，只有金額。No nudity\. Just numbers\./);
@@ -474,6 +474,20 @@ test('splash: once per visit, announced and focused, stamped PAID, burns away (s
   // The stamp lands, then the screen burns open (and taps go through the holes) until it is gone.
   await expect(page.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
   await burning(splash);
+  // While it burns, the mask's image stays the same and only its position moves: a new image per frame flickers on
+  // iOS (WebKit shows an image not yet loaded as an empty mask).
+  const seen = await splash.evaluate(async (el) => {
+    const images = new Set<string>();
+    const positions = new Set<string>();
+    for (let i = 0; i < 12 && el.isConnected; i++) {
+      images.add(el.style.getPropertyValue('mask-image'));
+      positions.add(el.style.getPropertyValue('mask-position'));
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return { images: images.size, positions: positions.size };
+  });
+  expect(seen.images).toBe(1);
+  expect(seen.positions).toBeGreaterThan(1);
   // It lets go of focus as it starts to burn; once most of it has gone, taps go through to the page.
   await expect(splash).not.toBeFocused();
   await expect
