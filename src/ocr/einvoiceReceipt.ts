@@ -71,18 +71,26 @@ function totalIsCertain(r: Receipt): boolean {
 
 /** Printed in a Costco receipt's header (as read by the layout pass). */
 const COSTCO_RE = /costco|好市多|wholesale/i;
+/**
+ * The title printed large at the top of every e-invoice, 電子發票證明聯 (as read by the layout pass, so a part of it
+ * counts). A Costco receipt prints its invoice at the bottom, under the items: never at the top of a print column.
+ */
+const INVOICE_TITLE_RE = /電子發票|發票證明|證明聯/;
 
 /**
  * A photo whose text need not be read: it holds one invoice whose QR codes list every item and add up to its total,
- * and every receipt region the layout pass found in it is that invoice (holds one of its codes; the two codes side by
- * side often make a print column each), none with a Costco header. Its OCR would only be replaced by the codes (see
- * applyInvoices). Anything less certain (another region, a Costco header, a partial item list, which may be a Costco
- * receipt whose header was not read) is read as usual. `size`: the image the regions are in.
+ * every receipt region the layout pass found in it is that invoice (holds one of its codes; the two codes side by
+ * side often make a print column each), none with a Costco header, and one of them is headed by the e-invoice title.
+ * Its OCR would only be replaced by the codes (see applyInvoices). Anything less certain is read as usual: another
+ * region, a Costco header, a partial item list, or no title at the top, which may be a Costco receipt whose header
+ * the layout pass missed, with its invoice (and codes) printed at the bottom of the same column. `size`: the image
+ * the regions are in.
  */
 export function onlyAnInvoice(invoices: readonly EInvoice[], regions: readonly Region[], size: { width: number; height: number }): boolean {
   const inv = invoices[0];
   if (invoices.length !== 1 || !inv!.complete || regions.some((r) => COSTCO_RE.test(r.headerText.join(' ')))) return false;
-  if (!inv!.where?.length) return regions.length <= 1; // where the codes are is unknown: only a photo with one region
+  if (!regions.some((r) => INVOICE_TITLE_RE.test(r.headerText.join('')))) return false;
+  if (!inv!.where?.length) return regions.length === 1; // where the codes are is unknown: only a photo with one region
   const holdsCode = (r: Region) => inv!.where!.some((c) => c.x * size.width >= r.x0 && c.x * size.width <= r.x1 && c.y * size.height >= r.y0 && c.y * size.height <= r.y1);
   return regions.every(holdsCode);
 }

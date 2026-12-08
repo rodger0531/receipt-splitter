@@ -170,24 +170,31 @@ describe('photos that need no text read', () => {
   const complete = at(parseInvoice(`${HEADER}:**********:1:1:1:鮮奶:1:1050`), [0.3, 0.6], [0.7, 0.6]);
   const partial = at(parseInvoice(`${HEADER}:**********:1:2:1:鮮奶:1:600`), [0.3, 0.6], [0.7, 0.6]);
   const region = (x0: number, x1: number, headerText: string[] = []) => ({ x0, y0: 0, x1, y1: 1000, anchored: headerText.length > 0, headerText });
-  test('one complete invoice, every region holding one of its codes, no Costco header: skip', () => {
+  const title = ['全聯福利中心', '電子發票證明聯', '台北市松山區民生東路100號'];
+  test('one complete invoice headed by the e-invoice title, every region holding one of its codes, no Costco header: skip', () => {
     // The paper with the left code, and a column made by the right code beside it.
-    expect(onlyAnInvoice([complete], [region(100, 520, ['台北市松山區民生東路100號']), region(520, 900)], size)).toBe(true);
-    expect(onlyAnInvoice([complete], [], size)).toBe(true);
+    expect(onlyAnInvoice([complete], [region(100, 520, title), region(520, 900)], size)).toBe(true);
+    expect(onlyAnInvoice([complete], [region(100, 520, ['電子發票證', '115年01-02月'])], size)).toBe(true); // partly read
+  });
+  test('no e-invoice title at the top: read as usual (a Costco receipt whose header was missed, its invoice below)', () => {
+    // Its column holds the codes, printed under the items; the layout pass read neither COSTCO nor a title.
+    expect(onlyAnInvoice([complete], [region(100, 900, ['#1234567 KS 衛生紙', '#7654321 鮮奶'])], size)).toBe(false);
+    expect(onlyAnInvoice([complete], [region(100, 520, ['台北市松山區民生東路100號']), region(520, 900)], size)).toBe(false);
+    expect(onlyAnInvoice([complete], [], size)).toBe(false); // nothing found to say what it is
   });
   test('anything less certain is read as usual', () => {
     expect(onlyAnInvoice([], [region(0, 1000)], size)).toBe(false); // no invoice
     expect(onlyAnInvoice([partial], [region(0, 1000)], size)).toBe(false); // items left out: may be a Costco receipt
-    expect(onlyAnInvoice([complete], [region(0, 1000, ['COSTCO WHOLESALE'])], size)).toBe(false); // a Costco receipt
-    expect(onlyAnInvoice([complete], [region(100, 900), region(900, 1000)], size)).toBe(false); // another receipt beside it
+    expect(onlyAnInvoice([complete], [region(0, 1000, ['COSTCO WHOLESALE', '電子發票證明聯'])], size)).toBe(false); // a Costco receipt
+    expect(onlyAnInvoice([complete], [region(100, 900, title), region(900, 1000)], size)).toBe(false); // another receipt beside it
     expect(onlyAnInvoice([complete, complete], [region(0, 1000)], size)).toBe(false); // two invoices
     // Where the codes are unknown: only a photo with a single region.
     const nowhere = { ...complete, where: undefined };
-    expect(onlyAnInvoice([nowhere], [region(0, 1000)], size)).toBe(true);
-    expect(onlyAnInvoice([nowhere], [region(0, 500), region(500, 1000)], size)).toBe(false);
+    expect(onlyAnInvoice([nowhere], [region(0, 1000, title)], size)).toBe(true);
+    expect(onlyAnInvoice([nowhere], [region(0, 500, title), region(500, 1000)], size)).toBe(false);
   });
   test('only in a scan of that one photo: in several, it may be the bottom of a long receipt started in another', () => {
-    const regions = [region(100, 520), region(520, 900)];
+    const regions = [region(100, 520, title), region(520, 900)];
     expect(skipTextRead(1, [complete], regions, size)).toBe(true);
     expect(skipTextRead(2, [complete], regions, size)).toBe(false);
   });
