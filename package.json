@@ -11,6 +11,7 @@
     "@tesseract.js-data/eng": "^1.0.0",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
+    "libheif-js": "1.23.7",
     "onnxruntime-web": "1.31.1",
     "paddleocr": "1.2.1",
     "react": "^19.3.1",

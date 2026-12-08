@@ -10,6 +10,7 @@ declare const self: ServiceWorkerGlobalScope;
 
 const FALLBACK_CORE_CACHE = 'ocr-core-fallback'; // see warmup.ts
 const PADDLE_CACHE = 'ocr-paddle'; // see warmup.ts
+const HEIF_CACHE = 'ocr-heif'; // libheif, for HEIC photos outside Safari: cached on first use
 
 precache(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
@@ -35,6 +36,7 @@ function runtimeCacheOf(url: URL): string | null {
   const rest = url.pathname.slice(ocr.length);
   if (rest === 'core/tesseract-core-lstm.wasm.js') return FALLBACK_CORE_CACHE;
   if (rest.startsWith('paddle/') || rest.startsWith('ort-')) return PADDLE_CACHE;
+  if (rest.startsWith('heif-')) return HEIF_CACHE;
   return null;
 }
 

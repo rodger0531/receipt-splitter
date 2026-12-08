@@ -3,7 +3,8 @@
 // - tesseract.js worker, core and language data, from node_modules;
 // - ONNX Runtime Web WASM files, from node_modules;
 // - PaddleOCR models, downloaded once (pinned, hash-checked) by paddle-models.ts;
-// - the zxing-cpp QR reader WASM (e-invoice codes), from node_modules.
+// - the zxing-cpp QR reader WASM (e-invoice codes), from node_modules;
+// - libheif's WASM (HEIC photos outside Safari), unmodified, with its LGPL-3.0 licence, from node_modules.
 // Paddle file names carry a content hash or version, so cached copies are never stale.
 import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -23,6 +24,9 @@ const files: [string, string][] = [
   [nm('@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'), 'tessdata/eng.traineddata.gz'],
   [nm('zxing-wasm/dist/reader/zxing_reader.wasm'), 'zxing_reader.wasm'],
 ];
+
+const heifVersion = (JSON.parse(readFileSync(nm('libheif-js/package.json'), 'utf8')) as { version: string }).version;
+files.push([nm('libheif-js/libheif-wasm/libheif.wasm'), `heif-${heifVersion}/libheif.wasm`], [nm('libheif-js/LICENSE'), `heif-${heifVersion}/LICENSE.txt`]);
 
 const ortVersion = (JSON.parse(readFileSync(nm('onnxruntime-web/package.json'), 'utf8')) as { version: string }).version;
 const ort = `ort-${ortVersion}/`;

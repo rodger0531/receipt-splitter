@@ -1,6 +1,12 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 
 /**
+ * Every image type, plus HEIC/HEIF by name: some systems (Windows) give .heic files no image type, which would hide
+ * them from an image/* picker. Decoding: see normalisePhoto.
+ */
+const PHOTO_TYPES = 'image/*,image/heic,image/heif,.heic,.heif,.jpg,.jpeg,.png,.webp';
+
+/**
  * Photo picker: a <label> around a hidden input, so the tap itself opens the camera/gallery. `onPicking` says when the
  * camera/gallery opens (true) and when it closes with photos or without (false), for pages that should wait meanwhile.
  */
@@ -20,7 +26,7 @@ export function PhotoPicker({ children, className, camera, onFiles, onPicking, d
       <input
         ref={input}
         type="file"
-        accept="image/*"
+        accept={camera ? 'image/*' : PHOTO_TYPES}
         {...(camera ? { capture: 'environment' as const } : { multiple: true })}
         className="sr-only"
         disabled={disabled}

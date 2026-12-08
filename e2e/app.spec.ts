@@ -5,6 +5,8 @@ const receiptImage = fileURLToPath(new URL('./fixtures/synthetic-receipt.jpg', i
 // Another shop's e-invoice: two QR codes (generated with the `qrcode` package) for 有機豆漿 2 × 89, 全麥吐司 120 and 香蕉 82,
 // NT$380, seller 22099131; no Costco receipt in the photo.
 const invoiceImage = fileURLToPath(new URL('./fixtures/einvoice-other-shop.jpg', import.meta.url));
+// The same receipt saved as HEIC (an iPhone's format), which Chromium cannot decode on its own.
+const receiptHeic = fileURLToPath(new URL('./fixtures/synthetic-receipt.heic', import.meta.url));
 
 /** Fails the test if the app talks to anything but its own origin. */
 function guardNetwork(page: Page) {
@@ -205,6 +207,18 @@ test('quick start: photo from the home screen → scanned, added, assign → sha
   await expect(page.locator('pre')).toContainText('👤 J｜應付 NT$2,296');
   await expect(page.locator('pre')).toContainText('・台灣松阪豬肉 1,211');
   await expect(page.getByRole('button', { name: '複製摘要' })).toBeVisible();
+  noExternal();
+});
+
+test('a HEIC photo (iPhone) is decoded where the browser cannot, from the app\'s own copy of libheif, and scanned', async ({ page }) => {
+  test.setTimeout(240_000);
+  const noExternal = guardNetwork(page);
+  await seedPeopleAndSession(page);
+  // The picker offers HEIC by name too (some systems give .heic files no image type).
+  await expect(page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]')).toHaveAttribute('accept', /\.heic/);
+  await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(receiptHeic);
+  await expect(page.getByRole('heading', { name: '分配' })).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByText('超能量電池').first()).toBeVisible();
   noExternal();
 });
 

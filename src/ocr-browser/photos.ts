@@ -1,6 +1,7 @@
 // Photo decoding in the browser. Photos are re-encoded (drops EXIF/GPS) and
 // capped in size before storage; the stored image is also the OCR input.
 import type { Rgba } from '../ocr/image.ts';
+import { decodeHeif, isHeif } from './heif.ts';
 
 export const MAX_SIDE = 3000;
 
@@ -14,9 +15,22 @@ const toBlob = (c: OffscreenCanvas | HTMLCanvasElement, quality: number): Promis
     ? new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', quality))
     : c.convertToBlob({ type: 'image/jpeg', quality });
 
-/** Decode a camera/gallery file (EXIF-rotated), cap its size, re-encode as JPEG. Throws if undecodable (e.g. HEIC outside Safari). */
+/**
+ * Decode a photo as the browser can (JPEG, PNG, WebP, GIF, BMP, AVIF; HEIC and TIFF in Safari), turned as its EXIF
+ * says; a HEIC/HEIF photo another browser cannot decode goes through libheif (heif.ts).
+ */
+async function decodePhoto(file: Blob): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch (e) {
+    if (!isHeif(new Uint8Array(await file.slice(0, 64).arrayBuffer()))) throw e;
+    return createImageBitmap(await decodeHeif(file)); // the decoder itself loads only now (a worker)
+  }
+}
+
+/** Decode a camera/gallery file (EXIF-rotated), cap its size, re-encode as JPEG. Throws if undecodable. */
 export async function normalisePhoto(file: Blob): Promise<{ blob: Blob; width: number; height: number }> {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const bmp = await decodePhoto(file);
   try {
     const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
     const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
