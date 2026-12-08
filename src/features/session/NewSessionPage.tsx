@@ -43,7 +43,7 @@ export function NewSessionPage() {
     creating.current = true;
     setBusy(true);
     const members = memberIds.map((id) => people!.find((p) => p.id === id)!).map(memberFromPerson);
-    const s = await saveSession(db, newSession({ name: name.trim() || t('session.namePlaceholder', { date: date.slice(5).replace('-', '/') }), date: date || null, members, defaultMemberId: defaultMemberId || null }));
+    const s = await saveSession(db, newSession({ name: name.trim(), date: date || null, members, defaultMemberId: defaultMemberId || null }));
     const preset = presets?.find((p) => p.id === presetId);
     if (preset?.defaultPayerId && memberIds.includes(preset.defaultPayerId)) await setSuggestedPayer(db, s.id, preset.defaultPayerId);
     navigate({ name: 'session', id: s.id }, { replace: true });
@@ -58,7 +58,7 @@ export function NewSessionPage() {
           </Field>
         )}
         <Field label={t('session.name')}>
-          {(id) => <input id={id} className={inputClass} value={name} maxLength={80} placeholder={t('session.namePlaceholder', { date: date.slice(5).replace('-', '/') })} onChange={(e) => setName(e.target.value)} />}
+          {(id) => <input id={id} className={inputClass} value={name} maxLength={80} placeholder={t('session.namePlaceholder')} onChange={(e) => setName(e.target.value)} />}
         </Field>
         <Field label={t('common.date')}>{(id) => <input id={id} type="date" className={dateInputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
         <fieldset>

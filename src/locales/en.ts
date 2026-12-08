@@ -68,7 +68,7 @@ export const en = {
   'session.missingHome': 'Go home',
   'session.new': 'New session',
   'session.name': 'Session name',
-  'session.namePlaceholder': 'Costco {date}',
+  'session.namePlaceholder': 'Leave blank to name it after the receipts',
   'session.preset': 'Start from preset',
   'session.members': 'Members',
   'session.defaultMember': 'Default member',

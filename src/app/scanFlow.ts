@@ -1,5 +1,6 @@
 // Shared steps of the photo → receipts flow (home quick start and capture page).
 import { create } from 'zustand';
+import { suggestedSessionName } from '../core/session.ts';
 import type { Receipt } from '../core/types.ts';
 import { normalisePhoto } from '../ocr-browser/photos.ts';
 import { db } from '../storage/db.ts';
@@ -54,5 +55,7 @@ export async function acceptReceipts(sessionId: string, receipts: Receipt[]): Pr
     // A date the scan could not read (it is printed inverted, or cropped out of the photo) defaults to the session's day.
     for (const r of receipts) r.date ??= s.date;
     s.receipts.push(...receipts);
+    // A session nobody named is named after its receipts (shop and day); a name someone typed is kept.
+    if (!s.name.trim()) s.name = suggestedSessionName(s) ?? '';
   });
 }

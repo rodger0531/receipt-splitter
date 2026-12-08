@@ -4,6 +4,7 @@ import { memberFromPerson, newLine, newReceipt, newSession } from '../../src/cor
 import { db } from '../../src/storage/db.ts';
 import { getSuggestedPayer, saveSession, savePerson, startQuickSession } from '../../src/storage/repo.ts';
 import { acceptReceipts } from '../../src/app/scanFlow.ts';
+import { suggestedSessionName } from '../../src/core/session.ts';
 import type { Person } from '../../src/core/types.ts';
 
 const person = (initials: string, extra: Partial<Person> = {}): Person => ({ id: `p-${initials}`, name: initials, initials, color: '#000', archived: false, ...extra });
@@ -21,7 +22,7 @@ describe('quick start', () => {
     for (const i of ['R', 'J', 'X']) await savePerson(db, person(i, i === 'X' ? { archived: true } : {}));
     const s = (await startQuickSession(db, '2026-12-04'))!;
     expect(s.members.map((m) => m.initials).sort()).toEqual(['J', 'R']);
-    expect(s).toMatchObject({ name: 'Costco 12/04', date: '2026-12-04', defaultMemberId: null });
+    expect(s).toMatchObject({ name: '', date: '2026-12-04', defaultMemberId: null }); // named by its receipts later
     expect(await getSuggestedPayer(db, s.id)).toBeNull();
   });
 
@@ -58,6 +59,16 @@ describe('accepting scanned receipts', () => {
     expect(saved.date).toBe('2026-12-04');
     expect(saved.receipts.map((x) => x.date)).toEqual(['2026-07-08', '2026-12-04']);
   });
+  test('an unnamed session is named after its receipts (shop and day); a typed name is kept', async () => {
+    const [r] = await Promise.all(['R'].map((i) => savePerson(db, person(i))));
+    const s = (await startQuickSession(db, '2026-12-08'))!;
+    expect(await acceptReceipts(s.id, [newReceipt({ merchant: '盛禾商行', date: '2026-11-30' })])).toBe(true);
+    expect((await db.sessions.get(s.id))!.name).toBe('盛禾商行 11/30');
+    const named = newSession({ name: '週末採買', members: [memberFromPerson(r!)], date: '2026-12-08' });
+    await saveSession(db, named);
+    await acceptReceipts(named.id, [newReceipt({ merchant: '盛禾商行', date: '2026-11-30' })]);
+    expect((await db.sessions.get(named.id))!.name).toBe('週末採買');
+  });
   test('accepting the same receipts twice (double tap) adds them once', async () => {
     const [r] = await Promise.all(['R'].map((i) => savePerson(db, person(i))));
     const s = newSession({ members: [memberFromPerson(r!)] });
@@ -84,5 +95,15 @@ describe('invoices and returns in the session', () => {
     await saveSession(db, newSession({ members, returnOf: { sessionId: 'x', name: 'x' }, receipts: [newReceipt({ lines: [newLine({ amount: -100 })], printedTotal: -100, payment: { kind: 'single', memberId: j!.id } })] }));
     const s = (await startQuickSession(db, '2026-12-07'))!;
     expect(await getSuggestedPayer(db, s.id)).toBe(r!.id);
+  });
+});
+
+describe('suggested session names', () => {
+  test('shop and day of the first dated receipt; two shops joined, more counted; none without receipts', () => {
+    const r = (merchant: string, date: string | null = null) => newReceipt({ merchant, date });
+    expect(suggestedSessionName({ receipts: [r('Costco', '2026-12-01'), r('Costco')], date: '2026-12-08' })).toBe('Costco 12/01');
+    expect(suggestedSessionName({ receipts: [r('Costco', '2026-12-01'), r('盛禾商行')], date: null })).toBe('Costco、盛禾商行 12/01');
+    expect(suggestedSessionName({ receipts: [r('Costco'), r('盛禾商行'), r('lululemon')], date: '2026-12-08' })).toBe('Costco +2 12/08');
+    expect(suggestedSessionName({ receipts: [], date: '2026-12-08' })).toBeNull();
   });
 });

@@ -238,7 +238,8 @@ export async function startQuickSession(db: AppDB, today = localDate()): Promise
   const defaultMemberId = last?.defaultMemberId && ids.has(last.defaultMemberId) ? last.defaultMemberId : null;
   const lastPayment = last?.receipts.map((r) => r.payment).find((p) => p?.kind === 'single');
   const payer = lastPayment?.kind === 'single' && ids.has(lastPayment.memberId) ? lastPayment.memberId : null;
-  const session = await saveSession(db, newSession({ name: `Costco ${today.slice(5).replace('-', '/')}`, date: today, members, defaultMemberId }));
+  // Unnamed: the receipts name it once they are added (their shop and day; see acceptReceipts).
+  const session = await saveSession(db, newSession({ name: '', date: today, members, defaultMemberId }));
   await setSuggestedPayer(db, session.id, payer);
   return session;
 }

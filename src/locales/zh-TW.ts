@@ -69,7 +69,7 @@ export const zhTW: Record<MessageKey, string> = {
   'session.missingHome': '回首頁',
   'session.new': '新增分帳',
   'session.name': '名稱',
-  'session.namePlaceholder': 'Costco {date}',
+  'session.namePlaceholder': '留白則依收據的店名與日期命名',
   'session.preset': '使用常用組合',
   'session.members': '成員',
   'session.defaultMember': '預設成員',
