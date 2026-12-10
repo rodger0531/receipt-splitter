@@ -30,6 +30,9 @@ export const zhTW: Record<MessageKey, string> = {
   'common.offline': '離線中：除了更新以外都能使用',
   'common.updateReady': '有新版本。',
   'common.updateNow': '更新',
+  'error.title': '這個頁面出了問題',
+  'error.body': '資料仍安全地存在這台裝置上。請重新載入，或回到首頁。',
+  'error.reload': '重新載入',
   'common.error': '發生錯誤：{message}',
 
   'home.newSession': '新增分帳',

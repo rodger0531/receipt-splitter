@@ -5,6 +5,7 @@ import { getSetting, purgeDraftPhotos } from '../storage/repo.ts';
 import { routePath, useRoute } from './router.ts';
 import { cacheFallbackCoreIfNeeded, cachePaddleAssets } from '../ocr-browser/warmup.ts';
 import { StatusBar } from './Shell.tsx';
+import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { Splash, splashDue } from './Splash.tsx';
 import { HomePage } from '../features/home/HomePage.tsx';
 
@@ -94,7 +95,9 @@ export function App() {
     <div className="flex min-h-full flex-col">
       <div className="contents" inert={covered}>
         <StatusBar />
-        <Suspense fallback={<p className="p-6 text-center text-muted">…</p>}>{page}</Suspense>
+        <ErrorBoundary key={path}>
+          <Suspense fallback={<p className="p-6 text-center text-muted">…</p>}>{page}</Suspense>
+        </ErrorBoundary>
         <ConfirmHost />
         <ToastHost />
       </div>

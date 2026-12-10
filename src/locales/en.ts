@@ -29,6 +29,9 @@ export const en = {
   'common.offline': 'Offline: everything except updates still works',
   'common.updateReady': 'A new version is ready.',
   'common.updateNow': 'Update',
+  'error.title': 'Something went wrong on this page',
+  'error.body': 'Your data is safe on this device. Reload to try again, or go back to Home.',
+  'error.reload': 'Reload',
   'common.error': 'Something went wrong: {message}',
 
   'home.newSession': 'New session',

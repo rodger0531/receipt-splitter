@@ -21,7 +21,7 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
   - Until PaddleOCR is downloaded (or if it cannot load), Tesseract reads everything: handwriting is then removed for a second read, and each line keeps whichever read's numbers agree.
   - The digits under the barcode give a second, plain-print reading of the date and total.
   - Photos are re-encoded on the device, which drops EXIF/GPS metadata.
-  - E-invoice QR codes (電子發票證明聯), when a photo has them, are read with jsQR. On a Costco receipt they are one more check on the total and date. A photo of another shop's invoice, with no Costco receipt in it, becomes a receipt built from the codes: the merchant is shown by its tax ID until renamed, and a flagged line covers any items the codes leave out. Most invoices go to a mobile carrier or the member account instead, so this is a secondary path.
+  - E-invoice QR codes (電子發票證明聯), when a photo has them, are read with zxing-cpp (zxing-wasm). On a Costco receipt they are one more check on the total and date. A photo of another shop's invoice, with no Costco receipt in it, becomes a receipt built from the codes: the merchant is shown by its tax ID until renamed, and a flagged line covers any items the codes leave out. Most invoices go to a mobile carrier or the member account instead, so this is a secondary path.
 - **Review:**
   - Lines show the slice of the photo they were read from.
   - Flagged lines come first, with one-tap alternative readings.
