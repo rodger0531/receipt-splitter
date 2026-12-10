@@ -1,6 +1,7 @@
 // Data access. Functions take the db so tests can use an isolated instance.
 import { localDate, memberFromPerson, newId, newSession, nowIso } from '../core/factory.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
+import { sessionOverview } from '../core/overview.ts';
 import { priceRecords } from '../core/prices.ts';
 import { invalidPicks, type ReturnPick } from '../core/returns.ts';
 import { receiptStatus } from '../core/session.ts';
@@ -61,11 +62,12 @@ export async function savePreset(db: AppDB, p: Preset): Promise<Preset> {
 export async function saveSession(db: AppDB, s: Session): Promise<Session> {
   const session = { ...s, updatedAt: nowIso() };
   sessionSchema.parse(session);
-  await db.transaction('rw', db.sessions, db.prices, db.settings, async () => {
+  await db.transaction('rw', [db.sessions, db.overviews, db.prices, db.settings], async () => {
     // Checked here, in the same transaction as the write: two returns saved at once (two taps, two tabs) are checked
     // one after the other, and so is an edit to a refund on its receipt.
     if (session.returnOf) await checkRefunds(db, session);
     await db.sessions.put(session);
+    await db.overviews.put(sessionOverview(session));
     await syncPrices(db, session);
   });
   return session;
@@ -128,6 +130,29 @@ export async function forgetPrices(db: AppDB, receiptIds: string[]): Promise<voi
 
 export const listSessions = (db: AppDB) => db.sessions.orderBy('updatedAt').reverse().toArray();
 
+/** Every session at a glance, newest first (see core/overview.ts). */
+export const listOverviews = (db: AppDB) => db.overviews.orderBy('updatedAt').reverse().toArray();
+
+/**
+ * Make the overviews match the sessions: one per session, as of its last save. Every write keeps them in step, so this
+ * normally finds nothing to do; it compares keys only, and reads just the sessions that need a new overview. Returns
+ * how many it fixed.
+ */
+export async function syncOverviews(db: AppDB): Promise<number> {
+  return db.transaction('rw', db.sessions, db.overviews, async () => {
+    const saved = new Map<string, string>();
+    await db.sessions.orderBy('updatedAt').eachKey((at, cursor) => void saved.set(String(cursor.primaryKey), String(at)));
+    const shown = new Map<string, string>();
+    await db.overviews.orderBy('updatedAt').eachKey((at, cursor) => void shown.set(String(cursor.primaryKey), String(at)));
+    const stale = [...saved].filter(([id, at]) => shown.get(id) !== at).map(([id]) => id);
+    const gone = [...shown.keys()].filter((id) => !saved.has(id));
+    const sessions = (await db.sessions.bulkGet(stale)).filter((s): s is Session => !!s);
+    await db.overviews.bulkPut(sessions.map(sessionOverview));
+    await db.overviews.bulkDelete(gone);
+    return stale.length + gone.length;
+  });
+}
+
 export async function duplicateSession(db: AppDB, id: string): Promise<Session> {
   const s = await db.sessions.get(id);
   if (!s) throw new RepoError('session not found');
@@ -151,13 +176,17 @@ export async function duplicateSession(db: AppDB, id: string): Promise<Session> 
     for (const a of r.adjustments) a.id = newId();
   }
   sessionSchema.parse(copy);
-  await db.sessions.add(copy);
+  await db.transaction('rw', db.sessions, db.overviews, async () => {
+    await db.sessions.add(copy);
+    await db.overviews.put(sessionOverview(copy));
+  });
   return copy;
 }
 
 export async function deleteSession(db: AppDB, id: string): Promise<void> {
-  await db.transaction('rw', db.sessions, db.draftPhotos, db.settings, async () => {
+  await db.transaction('rw', [db.sessions, db.overviews, db.draftPhotos, db.settings], async () => {
     await db.sessions.delete(id);
+    await db.overviews.delete(id);
     await db.draftPhotos.where('sessionId').equals(id).delete();
     await db.settings.delete(`payerForSession:${id}`);
     await db.settings.delete(captureOrderKey(id));
@@ -249,7 +278,8 @@ export async function startQuickSession(db: AppDB, today = localDate()): Promise
   const people = (await db.people.toArray()).filter((p) => !p.archived);
   if (!people.length) return null;
   // The last trip, not a return made since (its payer is whoever got the refund).
-  const last = (await listSessions(db)).find((s) => !s.returnOf);
+  const lastId = (await listOverviews(db)).find((o) => !o.isReturn)?.id;
+  const last = lastId ? await db.sessions.get(lastId) : undefined;
   const byId = new Map(people.map((p) => [p.id, p]));
   const fromLast = last?.members.map((m) => byId.get(m.personId)).filter((p): p is Person => !!p) ?? [];
   const sorted = [...people].sort((a, b) => a.initials.localeCompare(b.initials));

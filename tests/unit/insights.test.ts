@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { monthlySpending, monthsEnding, monthsWithData } from '../../src/core/insights.ts';
+import { sessionOverview } from '../../src/core/overview.ts';
 import { buildReturnSession } from '../../src/core/returns.ts';
 import type { Member, Receipt } from '../../src/core/types.ts';
 
@@ -27,7 +28,7 @@ describe('monthly spending', () => {
       { place: { kind: 'section', section: 'food_court' }, amount: 20000 },
     ]);
     expect([m.sessions, m.unsettled]).toEqual([3, 1]);
-    expect(monthsWithData([a, nov, open])).toEqual(['2026-12', '2026-11']);
+    expect(monthsWithData([a, nov, open].map(sessionOverview))).toEqual(['2026-12', '2026-11']);
   });
   test('months ending with a month, across a year', () => {
     expect(monthsEnding('2027-02', 4)).toEqual(['2026-11', '2026-12', '2027-01', '2027-02']);

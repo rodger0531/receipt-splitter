@@ -5,7 +5,7 @@ import { localDate } from '../../core/factory.ts';
 import { monthlySpending, monthsEnding, monthsWithData, shiftMonth, type MonthSpending, type Place } from '../../core/insights.ts';
 import { formatMoney } from '../../core/money.ts';
 import { priceChanges, priceHistory, type PriceRecord } from '../../core/prices.ts';
-import type { Member } from '../../core/types.ts';
+import type { Member, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { usePeople } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
@@ -17,18 +17,25 @@ const shortDate = (d: string) => d.slice(5).replace('-', '/');
 
 export function InsightsPage() {
   const t = useT();
-  const sessions = useLiveQuery(() => db.sessions.toArray(), []);
+  // Overviews say which months have trips; only the trips of the months shown are read (and settled).
+  const overviews = useLiveQuery(() => db.overviews.toArray(), []);
   const prices = useLiveQuery(() => db.prices.toArray(), []);
   const people = usePeople();
   const [picked, setMonth] = useState<string | null>(null);
   const [item, setItem] = useState<string | null>(null);
-  if (!sessions || !prices) return null;
-
-  const months = monthsWithData(sessions);
+  const months = monthsWithData(overviews ?? []);
   const month = picked ?? months[0] ?? localDate().slice(0, 7);
   // The chart ends at the latest month (or the one shown, if later), so picking a column only moves the highlight.
   const latest = months[0] && months[0] > month ? months[0] : month;
-  const trend = monthsEnding(month < shiftMonth(latest, -5) ? month : latest, 6).map((m) => monthlySpending(sessions, m));
+  const chart = monthsEnding(month < shiftMonth(latest, -5) ? month : latest, 6);
+  const shown = [...new Set([...chart, month, shiftMonth(month, -1)])].sort();
+  const sessions = useLiveQuery(
+    async () => (await db.sessions.bulkGet(await db.overviews.where('month').anyOf(shown).primaryKeys())).filter((s): s is Session => !!s),
+    [shown.join()],
+  );
+  if (!overviews || !sessions || !prices) return null;
+
+  const trend = chart.map((m) => monthlySpending(sessions, m));
   const current = monthlySpending(sessions, month);
   const previous = monthlySpending(sessions, shiftMonth(month, -1));
   const step = (n: number) => setMonth(shiftMonth(month, n));
@@ -37,7 +44,7 @@ export function InsightsPage() {
   const memberOf = (personId: string): Pick<Member, 'name' | 'initials' | 'color'> => {
     const p = people?.find((x) => x.id === personId);
     if (p) return p;
-    const snap = sessions.flatMap((s) => s.members).find((m) => m.personId === personId);
+    const snap = overviews.flatMap((o) => o.members).find((m) => m.personId === personId);
     return snap ?? { name: '?', initials: '?', color: 'var(--color-muted)' };
   };
   const changes = priceChanges(prices);

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type ComponentType } from 'react';
 import { ConfirmHost, ToastHost } from '../components/ui.tsx';
 import { db, requestPersistence } from '../storage/db.ts';
-import { getSetting, purgeDraftPhotos } from '../storage/repo.ts';
+import { getSetting, purgeDraftPhotos, syncOverviews } from '../storage/repo.ts';
 import { routePath, useRoute } from './router.ts';
 import { cacheFallbackCoreIfNeeded, cachePaddleAssets } from '../ocr-browser/warmup.ts';
 import { StatusBar } from './Shell.tsx';
@@ -62,6 +62,7 @@ export function App() {
   const covered = splash && !released;
   useEffect(() => {
     void requestPersistence();
+    void syncOverviews(db).catch(() => undefined); // normally nothing to fix: every save keeps them in step
     void getSetting(db, 'photoRetentionDays', 7).then((days) => purgeDraftPhotos(db, days));
     // Best effort, each on its own; retried on next start.
     void cacheFallbackCoreIfNeeded().catch(() => undefined);

@@ -2,6 +2,7 @@
 import { nowIso } from '../core/factory.ts';
 import type { Person, Session } from '../core/types.ts';
 import type { AppDB } from './db.ts';
+import { sessionOverview } from '../core/overview.ts';
 import { priceRecords } from '../core/prices.ts';
 import { forgetPrices, PRICES_CLEARED, syncPrices } from './repo.ts';
 
@@ -59,17 +60,18 @@ export function previewBackup(text: string): BackupPreview {
 
 /** Apply a validated backup in one transaction. 'merge' overwrites rows with the same id; 'replace' clears first (app settings such as retention are kept). */
 export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | 'replace'): Promise<void> {
-  await db.transaction('rw', [db.people, db.presets, db.sessions, db.skuNames, db.draftPhotos, db.settings, db.prices], async () => {
+  await db.transaction('rw', [db.people, db.presets, db.sessions, db.overviews, db.skuNames, db.draftPhotos, db.settings, db.prices], async () => {
     if (mode === 'replace') {
       // Draft photos, session-scoped settings and the price history belong to the data being replaced (prices
       // cleared here say nothing about the backup's).
-      await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.skuNames.clear(), db.draftPhotos.clear(), db.prices.clear()]);
+      await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.overviews.clear(), db.skuNames.clear(), db.draftPhotos.clear(), db.prices.clear()]);
       await db.settings.where('key').startsWith('payerForSession:').delete();
       await db.settings.delete(PRICES_CLEARED);
     }
     await db.people.bulkPut(mode === 'merge' ? await withUniqueInitials(db, backup.people as Person[]) : backup.people);
     await db.presets.bulkPut(backup.presets);
     await db.sessions.bulkPut(backup.sessions as never);
+    await db.overviews.bulkPut((backup.sessions as Session[]).map(sessionOverview));
     await db.skuNames.bulkPut(backup.skuNames);
     // A session from the backup replaces the one here, and so do its prices.
     for (const s of backup.sessions) await db.prices.where('sessionId').equals(s.id).delete();

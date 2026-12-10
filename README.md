@@ -88,7 +88,7 @@ src/
   ocr/          pure: pixel ops, Costco TW parser, multi-photo merge, total voting, scan pipeline
   ocr-browser/  OCR engine (PaddleOCR worker + tesseract.js workers), asset caching, photo decoding/re-encoding
   sw.ts         service worker: precache, runtime caches, cross-origin isolation headers
-  storage/      Dexie (IndexedDB) schema, repositories, Zod schemas, backup/restore
+  storage/      Dexie (IndexedDB) schema, repositories (each session with an overview for lists), Zod schemas, backup/restore
   features/     pages: home, people, session, capture, review, assign, settle, settings
   app/          hash router, i18n, shell (offline + update banners)
   locales/      zh-TW, en

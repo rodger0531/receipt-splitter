@@ -168,3 +168,14 @@ export function suggestedSessionName(s: Pick<Session, 'receipts' | 'date'>): str
   const who = shops.length <= 2 ? shops.join('、') : `${shops[0]} +${shops.length - 1}`;
   return `${who}${day ? ` ${day.slice(5).replace('-', '/')}` : ''}`.trim().slice(0, 80) || null;
 }
+
+/** What the session's receipts add up to; null while any amount is unknown. */
+export function sessionTotal(s: Session): number | null {
+  let total = 0;
+  for (const r of s.receipts) {
+    const t = receiptStatus(r).computedTotal;
+    if (t === null) return null;
+    total += t;
+  }
+  return total;
+}

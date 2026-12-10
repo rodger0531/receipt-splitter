@@ -1,6 +1,6 @@
 // Display helpers shared by feature pages.
 import type { ReceiptStatus } from '../core/session.ts';
-import { receiptStatus } from '../core/session.ts';
+export { sessionTotal } from '../core/session.ts';
 import type { Allocation, Member, Payment, Receipt, Session } from '../core/types.ts';
 import { allocationMembers } from '../core/allocation.ts';
 import { Badge, Button, Icon } from '../components/ui.tsx';
@@ -8,7 +8,8 @@ import { navigate } from '../app/router.ts';
 import { Page, type Crumb } from '../app/Shell.tsx';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../storage/db.ts';
-import type { SessionProgress, Step } from '../core/progress.ts';
+import type { Step } from '../core/progress.ts';
+import type { ProgressView } from '../core/overview.ts';
 import type { T } from '../app/i18n.ts';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -17,16 +18,6 @@ export function StatusBadge({ status, reviewed, t }: { status: ReceiptStatus; re
   if (reviewed) return <Badge tone="green">{t('status.reviewed')}</Badge>;
   const tone = { matched: 'teal', mismatch: 'red', unverified: 'amber', incomplete: 'red' } as const;
   return <Badge tone={tone[status.state]}>{t(`status.${status.state}`)}</Badge>;
-}
-
-export function sessionTotal(s: Session): number | null {
-  let total = 0;
-  for (const r of s.receipts) {
-    const t = receiptStatus(r).computedTotal;
-    if (t === null) return null;
-    total += t;
-  }
-  return total;
 }
 
 export const memberById = (s: Session, id: string | null | undefined): Member | undefined => s.members.find((m) => m.personId === id);
@@ -54,7 +45,7 @@ export function download(filename: string, content: string | Blob, type = 'appli
 }
 
 /** What the session's main button does next, in words ("確認藥局收據"). */
-export function nextLabel(p: SessionProgress, t: T): string {
+export function nextLabel(p: ProgressView, t: T): string {
   if (p.next === 'scan') return t('session.scan');
   if (p.next === 'review' && p.toCheck) return t('next.review', { section: t(`section.${p.toCheck.section}`) });
   if (p.next === 'assign') return t('next.assign', { n: p.unassigned });
@@ -63,7 +54,7 @@ export function nextLabel(p: SessionProgress, t: T): string {
 
 type StepView = { key: Step; state: 'done' | 'current' | 'todo'; detail: string | null };
 
-function stepViews(p: SessionProgress): StepView[] {
+function stepViews(p: ProgressView): StepView[] {
   const has = p.receipts > 0;
   const allPaid = p.settled && p.paid === p.transfers.length;
   const view = (key: Step, done: boolean, detail: string | null): StepView => ({ key, state: done ? 'done' : p.next === key ? 'current' : 'todo', detail: done ? null : detail });
@@ -79,7 +70,7 @@ function stepViews(p: SessionProgress): StepView[] {
  * The four steps of a session. `compact`: thin bars under each label (a home-screen card);
  * otherwise numbered dots (the session page), the current one showing how far along it is.
  */
-export function Steps({ progress, t, compact }: { progress: SessionProgress; t: T; compact?: boolean }) {
+export function Steps({ progress, t, compact }: { progress: ProgressView; t: T; compact?: boolean }) {
   const steps = stepViews(progress);
   if (compact) {
     return (

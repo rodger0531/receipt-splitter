@@ -1,9 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { formatMoney } from '../../core/money.ts';
-import { sessionProgress, type SessionProgress } from '../../core/progress.ts';
+import type { SessionOverview } from '../../core/overview.ts';
 import type { Person, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
-import { getSetting, listSessions, startQuickSession } from '../../storage/repo.ts';
+import { getSetting, listOverviews, startQuickSession } from '../../storage/repo.ts';
 import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { useLongPress } from '../../components/longPress.ts';
@@ -14,21 +14,7 @@ import { navigate } from '../../app/router.ts';
 import { Page, Wordmark } from '../../app/Shell.tsx';
 import { Badge, Button, Icon, IconButton, MemberChip, toast } from '../../components/ui.tsx';
 import { allSlogansSeen, pickSlogan, rememberSlogan, seenSlogans, SLOGANS } from '../../app/slogans.ts';
-import { nextLabel, sessionTotal, Steps } from '../common.tsx';
-
-/**
- * Each session's progress (a full settlement) is worked out again only when the session was saved since: Home lists
- * every trip and renders often (a tap, the menu), and years of trips would make each render slow on a phone. Keyed by
- * `updatedAt`, which every save of a changed session stamps (saveSession).
- */
-const progressCache = new Map<string, { at: string; p: SessionProgress }>();
-function progressOf(s: Session): SessionProgress {
-  const hit = progressCache.get(s.id);
-  if (hit?.at === s.updatedAt) return hit.p;
-  const p = sessionProgress(s);
-  progressCache.set(s.id, { at: s.updatedAt, p });
-  return p;
-}
+import { nextLabel, Steps } from '../common.tsx';
 
 export function HomePage() {
   const t = useT();
@@ -45,7 +31,8 @@ export function HomePage() {
     taps.current.n = 0;
     toast(allSlogansSeen() ? t('slogans.all', { total: SLOGANS.length }) : t('slogans.collected', { n: seenSlogans().size, total: SLOGANS.length }));
   };
-  const sessions = useLiveQuery(() => listSessions(db), []);
+  // Overviews, not sessions: Home lists every trip, and an overview is all it shows (see core/overview.ts).
+  const sessions = useLiveQuery(() => listOverviews(db), []);
   const people = useLiveQuery(() => db.people.toArray(), []);
   const hasPeople = people?.some((p) => !p.archived);
   const [busy, setBusy] = useState(false);
@@ -53,7 +40,9 @@ export function HomePage() {
   // its own sheet from there.
   const [menuFor, setMenuFor] = useState<Session | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const openMenu = (s: Session) => {
+  const openMenu = async (id: string) => {
+    const s = await db.sessions.get(id);
+    if (!s) return;
     setMenuFor(s);
     setMenuOpen(true);
   };
@@ -77,12 +66,12 @@ export function HomePage() {
   }, []);
 
   // Sessions with something left to do come first; settled ones are history.
-  const all = sessions?.map((s) => ({ s, p: progressOf(s) })) ?? [];
+  const all = sessions?.map((s) => ({ s, p: s.progress })) ?? [];
   const open = all.filter(({ p }) => !p.settled);
   const done = all.filter(({ p }) => p.settled);
   // The people a quick scan will use, as startQuickSession picks them: last session's, with current names and colours,
   // archived ones dropped.
-  const lastPeople = (sessions?.find((s) => !s.returnOf)?.members ?? []).map((m) => people?.find((p) => p.id === m.personId)).filter((p): p is Person => !!p && !p.archived);
+  const lastPeople = (sessions?.find((s) => !s.isReturn)?.members ?? []).map((m) => people?.find((p) => p.id === m.personId)).filter((p): p is Person => !!p && !p.archived);
 
   return (
     <Page
@@ -151,7 +140,7 @@ export function HomePage() {
           <h2 className="px-1 pt-2 text-sm font-semibold text-muted">{t('home.inProgress')}</h2>
           <ul className="flex flex-col gap-2">
             {open.map(({ s, p }) => (
-              <LongPressItem key={s.id} onLongPress={() => openMenu(s)} className="relative flex flex-col gap-3 rounded-card bg-card p-4 shadow-sm ring-1 ring-line">
+              <LongPressItem key={s.id} onLongPress={() => void openMenu(s.id)} className="relative flex flex-col gap-3 rounded-card bg-card p-4 shadow-sm ring-1 ring-line">
                 {/* The session's name is the control; its tap area stretches over the whole card, so the steps stay a real list. */}
                 <SessionHeading s={s} t={t} onOpen={() => navigate({ name: 'session', id: s.id })} />
                 <Steps progress={p} t={t} compact />
@@ -173,14 +162,14 @@ export function HomePage() {
               const unpaid = p.transfers.length - p.paid;
               const name = (id: string) => s.members.find((m) => m.personId === id)?.initials ?? '?';
               return (
-                <LongPressItem key={s.id} onLongPress={() => openMenu(s)} className="border-b border-line-soft last:border-b-0">
+                <LongPressItem key={s.id} onLongPress={() => void openMenu(s.id)} className="border-b border-line-soft last:border-b-0">
                   <button className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => navigate({ name: 'settle', id: s.id })}>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{s.name || s.date}</div>
                       <div className="truncate text-xs text-muted tabular-nums">
                         {p.transfers.length
                           ? p.transfers.map((tr) => `${name(tr.from)} → ${name(tr.to)} ${formatMoney(tr.amount)}`).join(' · ')
-                          : `${s.date ?? ''} · ${t('home.receipts', { n: s.receipts.length })}`}
+                          : `${s.date ?? ''} · ${t('home.receipts', { n: s.receipts })}`}
                       </div>
                     </div>
                     {unpaid > 0 ? <Badge tone="amber">{t('home.unpaid', { n: unpaid })}</Badge> : <Badge tone="green">{t('home.allPaid')}</Badge>}
@@ -193,7 +182,7 @@ export function HomePage() {
       )}
 
       {/* A long press on a session: its menu, as on its page. */}
-      {menuFor && <SessionMenu key={menuFor.id} session={menuFor} open={menuOpen} onClose={() => setMenuOpen(false)} onOpen={() => navigate(progressOf(menuFor).settled ? { name: 'settle', id: menuFor.id } : { name: 'session', id: menuFor.id })} />}
+      {menuFor && <SessionMenu key={menuFor.id} session={menuFor} open={menuOpen} onClose={() => setMenuOpen(false)} onOpen={() => navigate(sessions?.find((o) => o.id === menuFor.id)?.progress.settled ? { name: 'settle', id: menuFor.id } : { name: 'session', id: menuFor.id })} />}
 
       {needsBackup && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-control bg-warn-soft p-3 text-sm text-warn-deep ring-1 ring-warn-line">
@@ -205,8 +194,8 @@ export function HomePage() {
   );
 }
 
-function SessionHeading({ s, t, onOpen }: { s: Session; t: T; onOpen: () => void }) {
-  const total = sessionTotal(s);
+function SessionHeading({ s, t, onOpen }: { s: SessionOverview; t: T; onOpen: () => void }) {
+  const total = s.total;
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
@@ -218,10 +207,10 @@ function SessionHeading({ s, t, onOpen }: { s: Session; t: T; onOpen: () => void
           {s.name || s.date}
         </button>
         <div className="text-xs text-muted">
-          {s.date} · {t('home.receipts', { n: s.receipts.length })} · {s.members.map((m) => m.initials).join(' ')}
+          {s.date} · {t('home.receipts', { n: s.receipts })} · {s.members.map((m) => m.initials).join(' ')}
         </div>
       </div>
-      {s.receipts.length > 0 && <span className="font-semibold tabular-nums">{total === null ? '—' : formatMoney(total)}</span>}
+      {s.receipts > 0 && <span className="font-semibold tabular-nums">{total === null ? '—' : formatMoney(total)}</span>}
     </div>
   );
 }

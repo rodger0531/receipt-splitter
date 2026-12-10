@@ -1,5 +1,6 @@
 // Spending over time: what each person's share came to per month, and where it was spent.
 import { sessionDay } from './factory.ts';
+import type { SessionOverview } from './overview.ts';
 import { toNumber } from './rational.ts';
 import { settleSession } from './settle.ts';
 import type { Money, Receipt, Session } from './types.ts';
@@ -64,9 +65,9 @@ export function monthlySpending(sessions: readonly Session[], month: string): Mo
   };
 }
 
-/** Months with at least one session, newest first. */
-export function monthsWithData(sessions: readonly Session[]): string[] {
-  return [...new Set(sessions.filter((s) => s.receipts.length).map(monthOf))].sort().reverse();
+/** Months with at least one session that has receipts, newest first (from the sessions' overviews). */
+export function monthsWithData(overviews: readonly Pick<SessionOverview, 'month' | 'receipts'>[]): string[] {
+  return [...new Set(overviews.filter((o) => o.receipts > 0).map((o) => o.month))].sort().reverse();
 }
 
 /** The month `n` months after `month` (before, for negative `n`). */

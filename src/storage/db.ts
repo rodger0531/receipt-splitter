@@ -1,6 +1,7 @@
 // IndexedDB via Dexie. Everything stays in this browser on this device.
 import Dexie, { type EntityTable } from 'dexie';
 import { itemKey } from '../core/items.ts';
+import { sessionOverview, type SessionOverview } from '../core/overview.ts';
 import { priceRecords, type PriceRecord } from '../core/prices.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
 import type { SkuName } from './schemas.ts';
@@ -22,6 +23,7 @@ export class AppDB extends Dexie {
   draftPhotos!: EntityTable<DraftPhoto, 'id'>;
   settings!: EntityTable<Setting, 'key'>;
   prices!: EntityTable<PriceRecord, 'id'>;
+  overviews!: EntityTable<SessionOverview, 'id'>;
 
   constructor(name = 'receipt-splitter') {
     super(name);
@@ -55,6 +57,13 @@ export class AppDB extends Dexie {
           if (p.sku || !p.key.startsWith('n:')) return;
           p.key = itemKey({ sku: null, description: p.key.slice(2) }, shop.get(p.receiptId) ?? 'Costco') ?? p.key;
         });
+      });
+    // Each session at a glance (see core/overview.ts), kept beside it on every write; filled from the sessions saved.
+    this.version(5)
+      .stores({ overviews: 'id, updatedAt, month' })
+      .upgrade(async (tx) => {
+        const sessions = (await tx.table('sessions').toArray()) as Session[];
+        await tx.table('overviews').bulkPut(sessions.map(sessionOverview));
       });
     this.draftPhotos.hook('reading', (p: DraftPhoto | StoredPhoto): DraftPhoto => {
       if (!('bytes' in p)) return p;
