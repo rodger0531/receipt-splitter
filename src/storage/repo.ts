@@ -98,8 +98,14 @@ export const PRICES_CLEARED = 'pricesCleared';
  */
 export async function syncPrices(db: AppDB, s: Session): Promise<void> {
   const cleared = new Set(await getSetting<string[]>(db, PRICES_CLEARED, []));
-  await db.prices.where('sessionId').equals(s.id).delete();
-  await db.prices.bulkPut(priceRecords(s).filter((p) => !cleared.has(p.receiptId)));
+  const next = priceRecords(s).filter((p) => !cleared.has(p.receiptId));
+  // Only what changed is written: most saves (a tap assigning a line) change no price, and then nothing is.
+  const before = new Map((await db.prices.where('sessionId').equals(s.id).toArray()).map((p) => [p.id, JSON.stringify(p)]));
+  const keep = new Set(next.map((p) => p.id));
+  const gone = [...before.keys()].filter((id) => !keep.has(id));
+  const changed = next.filter((p) => before.get(p.id) !== JSON.stringify(p));
+  if (gone.length) await db.prices.bulkDelete(gone);
+  if (changed.length) await db.prices.bulkPut(changed);
 }
 
 /**

@@ -1,7 +1,7 @@
 // Price history: records from reviewed receipts, the previous trip's price, changes, and the table kept beside sessions.
 import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { itemKey, unitPriceOf } from '../../src/core/items.ts';
 import { previousPrice, priceChanges, priceHistory, priceRecords } from '../../src/core/prices.ts';
@@ -81,6 +81,25 @@ describe('price table', () => {
     expect((await other.prices.toArray()).map((r) => r.unitPrice)).toEqual([39900]);
   });
 
+  test('a save that changes no price writes none; a changed or dropped line is written', async () => {
+    const db = new AppDB(`test-${crypto.randomUUID()}`);
+    const s = await saveSession(db, trip('2026-12-01', 100));
+    const put = vi.spyOn(db.prices, 'bulkPut');
+    const del = vi.spyOn(db.prices, 'bulkDelete');
+    const line = s.receipts[0]!.lines[0]!;
+    line.assignment = { allocation: { kind: 'sole', memberId: 'x' }, origin: 'manual' };
+    await saveSession(db, s);
+    expect(put).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
+    line.description = '鮮奶 2L';
+    await saveSession(db, s);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect((await db.prices.toArray()).map((p) => p.description)).toEqual(['鮮奶 2L']);
+    s.receipts[0]!.reviewed = false;
+    await saveSession(db, s);
+    expect(del).toHaveBeenCalledTimes(1);
+    expect(await db.prices.count()).toBe(0);
+  });
   test('upgrading a version 1 database fills the table from its sessions', async () => {
     const name = `test-${crypto.randomUUID()}`;
     const v1 = new Dexie(name);
