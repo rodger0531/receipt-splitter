@@ -1,12 +1,12 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Button } from '../components/ui.tsx';
 import { useT } from './i18n.ts';
-import { navigate } from './router.ts';
+import { navigate, parseRoute } from './router.ts';
 
 /**
  * A page that throws while rendering, or whose code fails to load (a dropped connection on the first visit), would
  * otherwise blank the whole app. This keeps the bars and offers a reload, or Home. The parent keys it by route, so
- * moving to another page tries again.
+ * moving to another page tries again (a page whose code failed to load is loaded again: see lazyPage).
  */
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: unknown }> {
   override state: { error: unknown } = { error: null };
@@ -36,7 +36,8 @@ function PageError({ error }: { error: unknown }) {
         <Button variant="primary" onClick={() => location.reload()}>
           {t('error.reload')}
         </Button>
-        <Button onClick={() => navigate({ name: 'home' })}>{t('nav.home')}</Button>
+        {/* On Home itself, going Home would change nothing: only Reload is offered. */}
+        {parseRoute(location.hash).name !== 'home' && <Button onClick={() => navigate({ name: 'home' })}>{t('nav.home')}</Button>}
       </div>
     </div>
   );

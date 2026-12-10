@@ -1,6 +1,10 @@
 // Runtime validation for stored data and backups. Mirrors src/core/types.ts.
 // zod/mini: the same checks as zod, much smaller (it is in the main bundle: every save is checked).
 import { z } from 'zod/mini';
+import { en } from 'zod/locales';
+
+// zod/mini has no messages of its own: a save or a backup that does not validate says why in plain English.
+z.config(en());
 
 const money = z.int().check(z.refine((v) => Math.abs(v) <= 1e13, 'out of range'));
 const id = z.string().check(z.minLength(1));

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ComponentType } from 'react';
 import { ConfirmHost, ToastHost } from '../components/ui.tsx';
 import { db, requestPersistence } from '../storage/db.ts';
 import { getSetting, purgeDraftPhotos } from '../storage/repo.ts';
@@ -22,15 +22,34 @@ const pages = {
   settle: () => import('../features/settle/SettlePage.tsx').then((m) => ({ default: m.SettlePage })),
   insights: () => import('../features/insights/InsightsPage.tsx').then((m) => ({ default: m.InsightsPage })),
 };
-const PeoplePage = lazy(pages.people);
-const SettingsPage = lazy(pages.settings);
-const NewSessionPage = lazy(pages.newSession);
-const SessionPage = lazy(pages.session);
-const CapturePage = lazy(pages.capture);
-const ReceiptPage = lazy(pages.receipt);
-const AssignPage = lazy(pages.assign);
-const SettlePage = lazy(pages.settle);
-const InsightsPage = lazy(pages.insights);
+/**
+ * A lazy page that is loaded again after a failed load (a dropped connection) once the user goes to another page:
+ * React.lazy keeps a failed import for good, so coming back would show the same failure until a reload. Not swapped at
+ * once, or React would retry the new load straight away, again and again while offline, and never show the error.
+ */
+function lazyPage<P extends object>(load: () => Promise<{ default: ComponentType<P> }>): ComponentType<P> {
+  const make = () =>
+    lazy(() =>
+      load().catch((e: unknown) => {
+        window.addEventListener('hashchange', () => (current = make()), { once: true });
+        throw e;
+      }),
+    );
+  let current = make();
+  return (props: P) => {
+    const Page = current;
+    return <Page {...props} />;
+  };
+}
+const PeoplePage = lazyPage(pages.people);
+const SettingsPage = lazyPage(pages.settings);
+const NewSessionPage = lazyPage(pages.newSession);
+const SessionPage = lazyPage(pages.session);
+const CapturePage = lazyPage(pages.capture);
+const ReceiptPage = lazyPage(pages.receipt);
+const AssignPage = lazyPage(pages.assign);
+const SettlePage = lazyPage(pages.settle);
+const InsightsPage = lazyPage(pages.insights);
 
 export function App() {
   const route = useRoute();
