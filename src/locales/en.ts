@@ -320,6 +320,7 @@ export const en = {
   'settings.persistedNo': 'The browser may clear this data when space runs low: back up regularly.',
   'settings.ocrReady': 'Text recognition model downloaded: scans work offline.',
   'settings.ocrMissing': 'Text recognition model not downloaded yet (about {size}). Until then, scans use a less accurate fallback.',
+  'settings.ocrLowMemory': 'This phone has little memory, so it is not downloaded automatically; with it, a scan may close the page.',
   'settings.ocrDownload': 'Download',
   'settings.ocrDownloading': 'Downloading…',
   'settings.ocrFailed': 'Download failed. Try again later.',

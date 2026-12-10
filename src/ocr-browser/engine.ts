@@ -6,7 +6,7 @@ import { createWorker, OEM, PSM, type Worker } from 'tesseract.js';
 import { simd } from 'wasm-feature-detect';
 import type { Gray } from '../ocr/image.ts';
 import { paddleLines } from '../ocr/paddle.ts';
-import { ocrAsset, saveData } from './warmup.ts';
+import { autoDownloadPaddle, ocrAsset } from './warmup.ts';
 import { startPaddle, type PaddleClient } from './paddle.ts';
 import type { EngineLine, OcrEngine } from '../ocr/pipeline.ts';
 
@@ -50,8 +50,9 @@ export async function createBrowserEngine(): Promise<BrowserEngine> {
   let digits: Promise<Worker> | null = null;
   const textWorker = () => (text ??= guard(createWorker('chi_tra+eng', OEM.LSTM_ONLY, opts)));
   const digitWorker = () => (digits ??= guard(createWorker('eng', OEM.LSTM_ONLY, opts)));
-  // Load PaddleOCR alongside the Tesseract layout pass; if it cannot load, read with Tesseract.
-  const paddle: PaddleClient = startPaddle({ download: !saveData() });
+  // Load PaddleOCR alongside the Tesseract layout pass; if it cannot load, read with Tesseract. With Data Saver or
+  // little memory it is used only if already cached (the user downloaded it from Settings).
+  const paddle: PaddleClient = startPaddle({ download: autoDownloadPaddle() });
   let paddleOk = true;
   let paddleReady = false;
   const paddleLoaded = paddle.ready.then(

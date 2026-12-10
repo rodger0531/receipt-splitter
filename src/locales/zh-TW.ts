@@ -321,6 +321,7 @@ export const zhTW: Record<MessageKey, string> = {
   'settings.persistedNo': '空間不足時瀏覽器可能清除這些資料，請定期備份。',
   'settings.ocrReady': '辨識模型已下載，可離線辨識。',
   'settings.ocrMissing': '辨識模型尚未下載（約 {size}）。下載前會使用較不準確的備用辨識。',
+  'settings.ocrLowMemory': '這支手機記憶體較少，所以不會自動下載；下載後掃描時頁面可能會被關閉。',
   'settings.ocrDownload': '下載',
   'settings.ocrDownloading': '下載中…',
   'settings.ocrFailed': '下載失敗，請稍後再試。',

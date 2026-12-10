@@ -23,6 +23,18 @@ export async function cacheFallbackCoreIfNeeded(): Promise<void> {
 export const saveData = () => Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
 
 /**
+ * A phone with 1 GB of memory or less (Chrome's rounded `deviceMemory`; Safari does not tell): PaddleOCR next to
+ * Tesseract may not fit, so it is not downloaded unasked, and scans use Tesseract alone unless it was.
+ */
+export const lowMemory = () => {
+  const gb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  return gb !== undefined && gb < 2;
+};
+
+/** Whether PaddleOCR may be downloaded without the user asking: not with Data Saver on, nor on a low-memory phone. */
+export const autoDownloadPaddle = () => !saveData() && !lowMemory();
+
+/**
  * The page (warming the cache) and the PaddleOCR worker (loading the models) take turns
  * through this lock, so a scan started during the download waits for it instead of
  * downloading the same 44 MB a second time.
@@ -31,9 +43,9 @@ export function withPaddleLock<T>(f: () => Promise<T>): Promise<T> {
   return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request('ocr-paddle-download', f) : f();
 }
 
-/** Fetch the PaddleOCR files not cached yet and drop those of older versions. Skipped with Data Saver on unless `force` (the user asked). */
+/** Fetch the PaddleOCR files not cached yet and drop those of older versions. Skipped with Data Saver on or little memory unless `force` (the user asked). */
 export async function cachePaddleAssets(opts: { force?: boolean } = {}): Promise<void> {
-  if (!('caches' in window) || !navigator.onLine || (saveData() && !opts.force)) return;
+  if (!('caches' in window) || !navigator.onLine || (!autoDownloadPaddle() && !opts.force)) return;
   await withPaddleLock(async () => {
     const res = await fetch(ocrAsset('paddle.json'), { cache: 'no-cache' });
     if (!res.ok) return;
@@ -57,7 +69,7 @@ export async function cachedAsset(p: string, opts: { download?: boolean } = {}):
   if (!fresh) {
     const hit = await cache?.match(url);
     if (hit) return hit;
-    if (opts.download === false && cache) throw new Error(`${p}: not cached, and Data Saver is on`);
+    if (opts.download === false && cache) throw new Error(`${p}: not cached, and not to be downloaded unasked (Data Saver, or little memory)`);
   }
   try {
     const res = await fetch(url);

@@ -9,7 +9,7 @@ import { useTheme, type ThemePref } from '../../app/theme.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, CommitInput, confirmDialog, Field, IconButton, Select, toast } from '../../components/ui.tsx';
 import { download, homeTrail } from '../common.tsx';
-import { cachePaddleAssets, paddleStatus } from '../../ocr-browser/warmup.ts';
+import { cachePaddleAssets, lowMemory, paddleStatus } from '../../ocr-browser/warmup.ts';
 
 const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
 
@@ -169,7 +169,10 @@ export function SettingsPage() {
         )}
         {ocr && (
           <div className="flex items-center justify-between gap-2 text-sm text-secondary">
-            <span>{ocr.cached ? t('settings.ocrReady') : t('settings.ocrMissing', { size: ocr.bytes ? mb(ocr.bytes) : '?' })}</span>
+            <span>
+              {ocr.cached ? t('settings.ocrReady') : t('settings.ocrMissing', { size: ocr.bytes ? mb(ocr.bytes) : '?' })}
+              {!ocr.cached && lowMemory() && <span className="mt-1 block">{t('settings.ocrLowMemory')}</span>}
+            </span>
             {!ocr.cached && (
               <Button className="shrink-0" disabled={ocrBusy || !navigator.onLine} onClick={() => void downloadOcr()}>
                 {ocrBusy ? t('settings.ocrDownloading') : t('settings.ocrDownload')}
