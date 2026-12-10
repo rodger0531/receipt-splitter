@@ -44,8 +44,9 @@ export function withPaddleLock<T>(f: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Drop the PaddleOCR files of older versions and fetch those not cached yet. With Data Saver on or little memory the
- * files are fetched only if `force` (the user asked), but older versions are still dropped: they would never be used.
+ * Drop the PaddleOCR files of older versions and fetch those not cached yet. With Data Saver on the files are fetched
+ * only if `force` (the user asked); with little memory, also to update a model the user already has (asked for it
+ * before). Older versions are dropped either way, as they would never be used.
  */
 export async function cachePaddleAssets(opts: { force?: boolean } = {}): Promise<void> {
   if (!('caches' in window) || !navigator.onLine) return;
@@ -54,10 +55,13 @@ export async function cachePaddleAssets(opts: { force?: boolean } = {}): Promise
     if (!res.ok) return;
     const manifest = (await res.clone().json()) as PaddleManifest;
     const cache = await caches.open(PADDLE_CACHE);
+    const cached = await cache.keys();
+    const hadModel = cached.some((req) => req.url !== ocrAsset('paddle.json'));
     const keep = new Set(['paddle.json', ...manifest.files].map(ocrAsset));
-    for (const req of await cache.keys()) if (!keep.has(req.url)) await cache.delete(req);
+    for (const req of cached) if (!keep.has(req.url)) await cache.delete(req);
     await cache.put(ocrAsset('paddle.json'), res);
-    if (!autoDownloadPaddle() && !opts.force) return;
+    // Data Saver: nothing large unasked, an update included. Little memory: an update of a model the user asked for.
+    if (!opts.force && (saveData() || (lowMemory() && !hadModel))) return;
     for (const f of manifest.files) if (!(await cache.match(ocrAsset(f)))) await cache.add(ocrAsset(f));
   });
 }

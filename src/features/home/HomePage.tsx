@@ -40,9 +40,14 @@ export function HomePage() {
   // its own sheet from there.
   const [menuFor, setMenuFor] = useState<Session | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  // The session is read when pressed: only the latest press opens its menu (two quick presses, reads finishing out of
+  // order), and not once Home is gone.
+  const pressed = useRef<string | null>(null);
+  useEffect(() => () => void (pressed.current = null), []);
   const openMenu = async (id: string) => {
+    pressed.current = id;
     const s = await db.sessions.get(id);
-    if (!s) return;
+    if (!s || pressed.current !== id) return;
     setMenuFor(s);
     setMenuOpen(true);
   };

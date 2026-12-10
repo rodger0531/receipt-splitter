@@ -8,11 +8,14 @@ import { navigate, parseRoute } from './router.ts';
  * otherwise blank the whole app. This keeps the bars and offers a reload, or Home. The parent keys it by route, so
  * moving to another page tries again (a page whose code failed to load is loaded again: see lazyPage).
  */
-export class ErrorBoundary extends Component<{ children: ReactNode }, { error: unknown }> {
-  override state: { error: unknown } = { error: null };
+// `failed` apart from `error`: whatever was thrown (`undefined` too) shows the error, never the page throwing it again.
+type State = { failed: boolean; error: unknown };
 
-  static getDerivedStateFromError(error: unknown) {
-    return { error };
+export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
+  override state: State = { failed: false, error: null };
+
+  static getDerivedStateFromError(error: unknown): State {
+    return { failed: true, error };
   }
 
   override componentDidCatch(error: unknown, info: ErrorInfo) {
@@ -20,7 +23,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: u
   }
 
   override render() {
-    return this.state.error ? <PageError error={this.state.error} /> : this.props.children;
+    return this.state.failed ? <PageError error={this.state.error} /> : this.props.children;
   }
 }
 

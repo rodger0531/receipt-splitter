@@ -686,3 +686,18 @@ test('splash extras: a different stamp each visit, a crumpled one at 3 am, and h
   await expect(p.getByTestId('splash-doused')).toContainText('還沒結清，不准燒');
   await expect(splash).toHaveCount(0, { timeout: 4000 });
 });
+
+test('a page whose code failed to load shows the error, and loads once left and opened again', async ({ page }) => {
+  let blocked = true;
+  // The Settings page's own chunk fails (a dropped connection) until `blocked` is lifted.
+  await page.route(/\/assets\/SettingsPage-[^/]+\.js$/, (route) => (blocked ? route.abort('internetdisconnected') : route.continue()));
+  await page.goto('./#/settings');
+  await expect(page.getByRole('alert').getByRole('heading', { name: '這個頁面出了問題' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '重新載入' })).toBeVisible();
+
+  blocked = false;
+  await page.getByRole('alert').getByRole('button', { name: '首頁' }).click();
+  await expect(page.getByRole('button', { name: '新增分帳（自選成員）' })).toBeVisible();
+  await page.getByRole('button', { name: '設定' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
+});
