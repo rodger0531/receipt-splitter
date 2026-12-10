@@ -4,6 +4,11 @@ import type { Person, Session } from '../core/types.ts';
 import type { AppDB } from './db.ts';
 import { priceRecords } from '../core/prices.ts';
 import { forgetPrices, PRICES_CLEARED, syncPrices } from './repo.ts';
+import { z } from 'zod/mini';
+import { en } from 'zod/locales';
+
+// zod/mini has no messages of its own: a backup that does not validate says why in plain English (loaded with Settings).
+z.config(en());
 
 /**
  * People merged in from another device whose initials are taken here by someone else (a different id) get a free
