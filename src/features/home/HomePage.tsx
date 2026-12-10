@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { formatMoney } from '../../core/money.ts';
-import { sessionProgress } from '../../core/progress.ts';
+import { sessionProgress, type SessionProgress } from '../../core/progress.ts';
 import type { Person, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { getSetting, listSessions, startQuickSession } from '../../storage/repo.ts';
@@ -15,6 +15,20 @@ import { Page, Wordmark } from '../../app/Shell.tsx';
 import { Badge, Button, Icon, IconButton, MemberChip, toast } from '../../components/ui.tsx';
 import { allSlogansSeen, pickSlogan, rememberSlogan, seenSlogans, SLOGANS } from '../../app/slogans.ts';
 import { nextLabel, sessionTotal, Steps } from '../common.tsx';
+
+/**
+ * Each session's progress (a full settlement) is worked out again only when the session was saved since: Home lists
+ * every trip and renders often (a tap, the menu), and years of trips would make each render slow on a phone. Keyed by
+ * `updatedAt`, which every save of a changed session stamps (saveSession).
+ */
+const progressCache = new Map<string, { at: string; p: SessionProgress }>();
+function progressOf(s: Session): SessionProgress {
+  const hit = progressCache.get(s.id);
+  if (hit?.at === s.updatedAt) return hit.p;
+  const p = sessionProgress(s);
+  progressCache.set(s.id, { at: s.updatedAt, p });
+  return p;
+}
 
 export function HomePage() {
   const t = useT();
@@ -63,7 +77,7 @@ export function HomePage() {
   }, []);
 
   // Sessions with something left to do come first; settled ones are history.
-  const all = sessions?.map((s) => ({ s, p: sessionProgress(s) })) ?? [];
+  const all = sessions?.map((s) => ({ s, p: progressOf(s) })) ?? [];
   const open = all.filter(({ p }) => !p.settled);
   const done = all.filter(({ p }) => p.settled);
   // The people a quick scan will use, as startQuickSession picks them: last session's, with current names and colours,
@@ -179,7 +193,7 @@ export function HomePage() {
       )}
 
       {/* A long press on a session: its menu, as on its page. */}
-      {menuFor && <SessionMenu key={menuFor.id} session={menuFor} open={menuOpen} onClose={() => setMenuOpen(false)} onOpen={() => navigate(sessionProgress(menuFor).settled ? { name: 'settle', id: menuFor.id } : { name: 'session', id: menuFor.id })} />}
+      {menuFor && <SessionMenu key={menuFor.id} session={menuFor} open={menuOpen} onClose={() => setMenuOpen(false)} onOpen={() => navigate(progressOf(menuFor).settled ? { name: 'settle', id: menuFor.id } : { name: 'session', id: menuFor.id })} />}
 
       {needsBackup && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-control bg-warn-soft p-3 text-sm text-warn-deep ring-1 ring-warn-line">
