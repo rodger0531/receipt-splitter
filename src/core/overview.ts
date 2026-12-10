@@ -24,6 +24,12 @@ export type SessionOverview = {
   progress: ProgressView;
 };
 
+/**
+ * Raise when what an overview holds, or how it is worked out (progress, totals, the month), changes: stored overviews are
+ * then rebuilt at the next start (syncOverviews), not left as the old code made them until each trip is saved again.
+ */
+export const OVERVIEW_VERSION = 1;
+
 export function sessionOverview(s: Session): SessionOverview {
   const { toCheck, ...progress } = sessionProgress(s);
   return {

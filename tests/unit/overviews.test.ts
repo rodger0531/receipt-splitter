@@ -3,13 +3,14 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
-import { sessionOverview } from '../../src/core/overview.ts';
+import { OVERVIEW_VERSION, sessionOverview } from '../../src/core/overview.ts';
+import { monthlySpending } from '../../src/core/insights.ts';
 import { sessionProgress } from '../../src/core/progress.ts';
 import type { Member, Session } from '../../src/core/types.ts';
 import { mutateSession } from '../../src/app/data.ts';
 import { exportBackup, previewBackup, restoreBackup } from '../../src/storage/backup.ts';
 import { AppDB, db as appDb } from '../../src/storage/db.ts';
-import { deleteSession, duplicateSession, saveSession, startQuickSession, savePerson, syncOverviews } from '../../src/storage/repo.ts';
+import { deleteSession, duplicateSession, getSetting, saveSession, setSetting, startQuickSession, savePerson, syncOverviews } from '../../src/storage/repo.ts';
 
 const fresh = () => new AppDB(`test-${crypto.randomUUID()}`);
 const member = (id: string): Member => ({ personId: id, name: id, initials: id, color: '' });
@@ -119,6 +120,7 @@ describe('overview table', () => {
     const db = fresh();
     const a = await saveSession(db, trip('2026-12-01'));
     const b = await saveSession(db, trip('2026-12-02'));
+    expect(await syncOverviews(db)).toBe(2); // the first check builds them all again (no version stored yet)
     expect(await syncOverviews(db)).toBe(0);
     await db.overviews.delete(a.id); // missing
     await db.sessions.put({ ...b, name: 'renamed', updatedAt: '2999-01-01T00:00:00.000Z' }); // written around saveSession
@@ -126,5 +128,46 @@ describe('overview table', () => {
     expect(await syncOverviews(db)).toBe(3);
     await inStep(db);
     expect((await db.overviews.get(b.id))?.name).toBe('renamed');
+  });
+
+  test('a new way of working overviews out rebuilds them all at the next check', async () => {
+    const db = fresh();
+    const a = await saveSession(db, trip('2026-12-01'));
+    await syncOverviews(db);
+    expect(await getSetting(db, 'overviewVersion', null)).toBe(OVERVIEW_VERSION);
+    await db.overviews.put({ ...sessionOverview(a), total: 1 }); // as an older version worked it out, same updatedAt
+    expect(await syncOverviews(db)).toBe(0); // same version: trusted
+    await setSetting(db, 'overviewVersion', OVERVIEW_VERSION - 1);
+    expect(await syncOverviews(db)).toBe(1);
+    expect((await db.overviews.get(a.id))?.total).toBe(30000);
+  });
+
+  test('a session that cannot be summed up does not stop the upgrade, nor the check, nor the others', async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    const v4 = new Dexie(name);
+    v4.version(1).stores({ people: 'id, name', presets: 'id, name', sessions: 'id, updatedAt', skuNames: 'sku', draftPhotos: 'id, sessionId, createdAt', settings: 'key' });
+    v4.version(2).stores({ prices: 'id, key, date, sessionId' });
+    v4.version(3).stores({ sessions: 'id, updatedAt, returnOf.sessionId' });
+    v4.version(4).stores({});
+    const good = trip('2026-12-01');
+    const bad = trip('2026-12-02') as unknown as { receipts: { lines?: unknown }[] };
+    delete bad.receipts[0]!.lines; // stored by some older build: no lines at all
+    await v4.table('sessions').bulkPut([good, bad]);
+    v4.close();
+    const db = new AppDB(name);
+    expect((await db.overviews.toArray()).map((o) => o.id)).toEqual([good.id]);
+    expect(await db.sessions.count()).toBe(2); // the database opened, with everything in it
+    await syncOverviews(db);
+    expect(await db.overviews.count()).toBe(1);
+  });
+});
+
+describe('months in Insights', () => {
+  test('a trip counts in the month its overview gives, whatever the time zone says now', () => {
+    const s = newSession({ date: null, createdAt: '2026-11-30T17:00:00.000Z', members: [member('R'), member('J')] });
+    s.receipts = trip('2026-12-01', { assigned: true }).receipts;
+    const stored = (x: Session) => (x.id === s.id ? '2026-12' : '');
+    expect(monthlySpending([s], '2026-12', stored).sessions).toBe(1);
+    expect(monthlySpending([s], '2026-11', stored).sessions).toBe(0);
   });
 });

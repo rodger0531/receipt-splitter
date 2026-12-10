@@ -28,15 +28,19 @@ export type MonthSpending = {
   unsettled: number;
 };
 
-/** One month: only sessions that settle are counted (their shares are final). */
-export function monthlySpending(sessions: readonly Session[], month: string): MonthSpending {
+/**
+ * One month: only sessions that settle are counted (their shares are final). `monthOfSession`: the month a session
+ * counts in; Insights passes the one stored in its overview, so a change of time zone never moves an undated trip
+ * between the month it was loaded for and the month it is counted in.
+ */
+export function monthlySpending(sessions: readonly Session[], month: string, monthOfSession: (s: Session) => string = monthOf): MonthSpending {
   const people = new Map<string, Money>();
   const places = new Map<string, { place: Place; amount: number }>();
   let total = 0;
   let counted = 0;
   let unsettled = 0;
   for (const s of sessions) {
-    if (monthOf(s) !== month || !s.receipts.length) continue;
+    if (monthOfSession(s) !== month || !s.receipts.length) continue;
     const st = settleSession(s);
     if (!st.ok) {
       unsettled++;

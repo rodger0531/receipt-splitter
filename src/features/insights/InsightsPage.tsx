@@ -29,15 +29,21 @@ export function InsightsPage() {
   const latest = months[0] && months[0] > month ? months[0] : month;
   const chart = monthsEnding(month < shiftMonth(latest, -5) ? month : latest, 6);
   const shown = [...new Set([...chart, month, shiftMonth(month, -1)])].sort();
-  const sessions = useLiveQuery(
-    async () => (await db.sessions.bulkGet(await db.overviews.where('month').anyOf(shown).primaryKeys())).filter((s): s is Session => !!s),
-    [shown.join()],
-  );
-  if (!overviews || !sessions || !prices) return null;
+  // The months' trips, with the month each counts in as stored in its overview (see monthlySpending). The page shows the
+  // month these were read for: after a step it shows the new month once its trips are in, never the new month
+  // computed from the old month's trips (an empty month for a moment).
+  const view = useLiveQuery(async () => {
+    const rows = await db.overviews.where('month').anyOf(shown).toArray();
+    const sessions = (await db.sessions.bulkGet(rows.map((o) => o.id))).filter((s): s is Session => !!s);
+    return { month, chart, sessions, monthOf: new Map(rows.map((o) => [o.id, o.month])) };
+  }, [month, shown.join()]);
+  if (!overviews || !view || !prices) return null;
 
-  const trend = chart.map((m) => monthlySpending(sessions, m));
-  const current = monthlySpending(sessions, month);
-  const previous = monthlySpending(sessions, shiftMonth(month, -1));
+  const monthIn = (s: Session) => view.monthOf.get(s.id) ?? '';
+  const trend = view.chart.map((m) => monthlySpending(view.sessions, m, monthIn));
+  const current = monthlySpending(view.sessions, view.month, monthIn);
+  const previous = monthlySpending(view.sessions, shiftMonth(view.month, -1), monthIn);
+  // Steps count from the month asked for, so quick taps add up even before the last one's trips are read.
   const step = (n: number) => setMonth(shiftMonth(month, n));
   const isLatest = month >= (months[0] ?? month);
   // Names and colours as they are now; a person no longer in the directory keeps the latest snapshot.
@@ -53,7 +59,7 @@ export function InsightsPage() {
     <Page title={t('insights.title')} trail={homeTrail(t)}>
       <div className="flex items-center justify-between gap-2">
         <IconButton icon="back" label={t('insights.prevMonth')} onClick={() => step(-1)} />
-        <h2 className="text-lg font-semibold tabular-nums" aria-live="polite">{monthLabel(month, t)}</h2>
+        <h2 className="text-lg font-semibold tabular-nums" aria-live="polite">{monthLabel(view.month, t)}</h2>
         <IconButton icon="back" className="rotate-180" label={t('insights.nextMonth')} disabled={isLatest} onClick={() => step(1)} />
       </div>
 
@@ -66,7 +72,7 @@ export function InsightsPage() {
             {previous.sessions > 0 && current.sessions > 0 && ` · ${delta(current.total - previous.total, t)}`}
           </div>
         </div>
-        <TrendChart trend={trend} month={month} onPick={setMonth} t={t} />
+        <TrendChart trend={trend} month={view.month} onPick={setMonth} t={t} />
       </Card>
 
       {current.sessions === 0 ? (

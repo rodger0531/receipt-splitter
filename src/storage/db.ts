@@ -59,11 +59,13 @@ export class AppDB extends Dexie {
         });
       });
     // Each session at a glance (see core/overview.ts), kept beside it on every write; filled from the sessions saved.
+    // A session that cannot be summed up is skipped, not fatal: a failed upgrade would leave the database closed (no
+    // page, no backup). The check at start (syncOverviews) tries it again.
     this.version(5)
       .stores({ overviews: 'id, updatedAt, month' })
       .upgrade(async (tx) => {
         const sessions = (await tx.table('sessions').toArray()) as Session[];
-        await tx.table('overviews').bulkPut(sessions.map(sessionOverview));
+        await tx.table('overviews').bulkPut(sessions.flatMap((s) => safeOverview(s) ?? []));
       });
     this.draftPhotos.hook('reading', (p: DraftPhoto | StoredPhoto): DraftPhoto => {
       if (!('bytes' in p)) return p;
@@ -74,6 +76,16 @@ export class AppDB extends Dexie {
 }
 
 export const db = new AppDB();
+
+/** The session's overview, or null (and a warning) when it cannot be worked out: one bad session must not stop the rest. */
+export function safeOverview(s: Session): SessionOverview | null {
+  try {
+    return sessionOverview(s);
+  } catch (e) {
+    console.warn(`no overview for session ${s.id}`, e);
+    return null;
+  }
+}
 
 /** Ask the browser not to evict our data (best effort; Safari may still evict). */
 export async function requestPersistence(): Promise<boolean> {

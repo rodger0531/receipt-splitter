@@ -1,11 +1,11 @@
 // Data access. Functions take the db so tests can use an isolated instance.
 import { localDate, memberFromPerson, newId, newSession, nowIso } from '../core/factory.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
-import { sessionOverview } from '../core/overview.ts';
+import { OVERVIEW_VERSION, sessionOverview } from '../core/overview.ts';
 import { priceRecords } from '../core/prices.ts';
 import { invalidPicks, type ReturnPick } from '../core/returns.ts';
 import { receiptStatus } from '../core/session.ts';
-import type { AppDB, DraftPhoto, StoredPhoto } from './db.ts';
+import { safeOverview, type AppDB, type DraftPhoto, type StoredPhoto } from './db.ts';
 import { personSchema, presetSchema, sessionSchema } from './schemas.ts';
 
 export class RepoError extends Error {}
@@ -131,23 +131,28 @@ export async function forgetPrices(db: AppDB, receiptIds: string[]): Promise<voi
 /** Every session at a glance, newest first (see core/overview.ts). */
 export const listOverviews = (db: AppDB) => db.overviews.orderBy('updatedAt').reverse().toArray();
 
+const OVERVIEW_VERSION_KEY = 'overviewVersion';
+
 /**
- * Make the overviews match the sessions: one per session, as of its last save. Every write keeps them in step, so this
- * normally finds nothing to do; it compares keys only, and reads just the sessions that need a new overview. Returns
- * how many it fixed.
+ * Make the overviews match the sessions: one per session, as of its last save, made by this version of the code
+ * (OVERVIEW_VERSION; all are rebuilt when it changes). Every write keeps them in step, so this normally finds nothing
+ * to do: it compares keys only, and reads just the sessions that need a new overview. A session that cannot be summed
+ * up is left without one (and tried again next time). Returns how many overviews it wrote or removed.
  */
 export async function syncOverviews(db: AppDB): Promise<number> {
-  return db.transaction('rw', db.sessions, db.overviews, async () => {
+  return db.transaction('rw', db.sessions, db.overviews, db.settings, async () => {
+    const rebuild = (await getSetting<number | null>(db, OVERVIEW_VERSION_KEY, null)) !== OVERVIEW_VERSION;
     const saved = new Map<string, string>();
     await db.sessions.orderBy('updatedAt').eachKey((at, cursor) => void saved.set(String(cursor.primaryKey), String(at)));
     const shown = new Map<string, string>();
     await db.overviews.orderBy('updatedAt').eachKey((at, cursor) => void shown.set(String(cursor.primaryKey), String(at)));
-    const stale = [...saved].filter(([id, at]) => shown.get(id) !== at).map(([id]) => id);
+    const stale = [...saved].filter(([id, at]) => rebuild || shown.get(id) !== at).map(([id]) => id);
     const gone = [...shown.keys()].filter((id) => !saved.has(id));
-    const sessions = (await db.sessions.bulkGet(stale)).filter((s): s is Session => !!s);
-    await db.overviews.bulkPut(sessions.map(sessionOverview));
+    const fresh = (await db.sessions.bulkGet(stale)).flatMap((s) => (s && safeOverview(s)) || []);
+    await db.overviews.bulkPut(fresh);
     await db.overviews.bulkDelete(gone);
-    return stale.length + gone.length;
+    if (rebuild) await setSetting(db, OVERVIEW_VERSION_KEY, OVERVIEW_VERSION);
+    return fresh.length + gone.length;
   });
 }
 

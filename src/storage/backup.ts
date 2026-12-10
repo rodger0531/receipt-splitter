@@ -1,8 +1,7 @@
 // Versioned JSON backup. No photos, no identifiers beyond what the user typed.
 import { nowIso } from '../core/factory.ts';
 import type { Person, Session } from '../core/types.ts';
-import type { AppDB } from './db.ts';
-import { sessionOverview } from '../core/overview.ts';
+import { safeOverview, type AppDB } from './db.ts';
 import { priceRecords } from '../core/prices.ts';
 import { forgetPrices, PRICES_CLEARED, syncPrices } from './repo.ts';
 
@@ -71,7 +70,7 @@ export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | '
     await db.people.bulkPut(mode === 'merge' ? await withUniqueInitials(db, backup.people as Person[]) : backup.people);
     await db.presets.bulkPut(backup.presets);
     await db.sessions.bulkPut(backup.sessions as never);
-    await db.overviews.bulkPut((backup.sessions as Session[]).map(sessionOverview));
+    await db.overviews.bulkPut((backup.sessions as Session[]).flatMap((s) => safeOverview(s) ?? []));
     await db.skuNames.bulkPut(backup.skuNames);
     // A session from the backup replaces the one here, and so do its prices.
     for (const s of backup.sessions) await db.prices.where('sessionId').equals(s.id).delete();
