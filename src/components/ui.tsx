@@ -1,15 +1,10 @@
 // Small accessible building blocks (≥44 px touch targets).
 import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
-import { config } from '@fortawesome/fontawesome-svg-core';
-import '@fortawesome/fontawesome-svg-core/styles.css';
 import { faArrowDown, faArrowRight, faArrowUp, faCamera, faChartColumn, faCheck, faChevronDown, faChevronLeft, faChevronRight, faClockRotateLeft, faEllipsis, faGear, faImage, faLock, faPen, faPlus, faRotateLeft, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { create } from 'zustand';
 import { parseMoney, toDecimalString } from '../core/money.ts';
 import type { Member } from '../core/types.ts';
 import { useT } from '../app/i18n.ts';
-
-config.autoAddCss = false; // the stylesheet is imported above
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -38,7 +33,7 @@ export function Button({ variant = 'secondary', size = 'md', pill, className, ..
   return <button type="button" className={cx(buttonBase, 'gap-2 font-medium', buttonSizes[size], pill ? 'rounded-full' : 'rounded-control', variantStyles[variant], className)} {...p} />;
 }
 
-// Font Awesome (free, solid) icons. Only the ones listed here are bundled; the CSS is imported once, not injected at runtime.
+// Font Awesome (free, solid) icons: only their path data, for the ones listed here.
 const ICONS = {
   back: faChevronLeft,
   expand: faChevronDown,
@@ -64,7 +59,14 @@ export type IconName = keyof typeof ICONS;
 
 /** Decorative icon (hidden from screen readers; name the control with text or `aria-label`). Scales with `size` px and follows the text colour. */
 export function Icon({ name, size = 24, className }: { name: IconName; size?: number; className?: string }) {
-  return <FontAwesomeIcon icon={ICONS[name]} className={className} style={{ fontSize: size }} fixedWidth aria-hidden="true" focusable="false" />;
+  // Drawn from the icon's own path, as Font Awesome's fixed-width icons are (1em high, 1.25em wide, centred), without
+  // its runtime and stylesheet.
+  const [width, height, , , path] = ICONS[name].icon;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className={cx('inline-block h-[1em] w-[1.25em] shrink-0 overflow-visible align-[-0.125em]', className)} style={{ fontSize: size }} fill="currentColor" aria-hidden="true" focusable="false">
+      <path d={typeof path === 'string' ? path : path.join(' ')} />
+    </svg>
+  );
 }
 
 /** A square icon-only button: 48 px (44 px when `small`), named for screen readers by `label`. */
