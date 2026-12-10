@@ -124,7 +124,7 @@ On a desktop Chromium, a photo takes about 10 s with 4 threads and about 27 s on
 - **Tested:**
   - Unit and property tests for the engine, parser, storage and UI logic.
   - E2E in Chromium (Pixel 7) and WebKit (iPhone 15, Safari's engine): manual flow, on-device OCR scan (PaddleOCR), cross-origin isolation from the service worker, offline after the first load (PaddleOCR included), and backup round trip, with a guard against any external request.
-- **Not yet tested on a real iPhone** (Safari or the installed app), including OCR speed and memory. PaddleOCR and Tesseract together use more memory than Tesseract alone. If PaddleOCR fails to load or read, the scan falls back to Tesseract, but iOS may instead close a tab that runs out of memory. Do this before relying on it.
+- **Not yet tested on a real iPhone** (Safari or the installed app), including OCR speed and memory. PaddleOCR and Tesseract together use more memory than Tesseract alone. If PaddleOCR fails to load or read, the scan falls back to Tesseract, but iOS may instead close a tab that runs out of memory. Phones that report 1 GB of memory or less (Chrome's `deviceMemory`) skip PaddleOCR unless it is downloaded from Settings; Safari does not report memory, so this does not cover iPhones. The E2E tests run in WebKit, which is not the same as a real device. Do this before relying on it.
 - **Layout support.** OCR handles the Costco Taiwan layout only. Other receipts can be entered manually.
 - **Dates and names.** OCR sometimes misses the date, which is printed white on black, so the date stays editable. Corrected product names are remembered by item number.
 - **Storage.** Data lives only in this browser on this device. Safari may evict it, so back up regularly from Settings.
