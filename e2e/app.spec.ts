@@ -389,6 +389,7 @@ test('assign: reset all; home: a long press on a session opens its menu without 
   await expect(page.getByText('已分配 0 / 2 項')).toBeVisible();
   await expect(row('衛生紙').getByRole('button', { name: 'J', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
+  await page.evaluate(() => scrollTo(0, 0)); // on a short screen (iPhone) the bar shows the title until the top
   await page.getByRole('navigation', { name: '目前位置' }).getByRole('link', { name: '首頁' }).click();
   const item = page.getByRole('main').getByRole('listitem').filter({ hasText: 'E2E trip' });
   await expect(item).toBeVisible();

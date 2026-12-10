@@ -8,11 +8,15 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
-    ...devices['Pixel 7'],
     baseURL: 'http://localhost:4173/receipt-splitter/',
     serviceWorkers: 'allow',
     trace: 'retain-on-failure',
   },
+  projects: [
+    { name: 'android', use: { ...devices['Pixel 7'] } },
+    // Safari's engine, as on an iPhone: its IndexedDB, Blob and service worker quirks.
+    { name: 'iphone', use: { ...devices['iPhone 15'] } },
+  ],
   webServer: {
     command: 'bun run build && bunx vite preview --port 4173 --strictPort',
     url: 'http://localhost:4173/receipt-splitter/',

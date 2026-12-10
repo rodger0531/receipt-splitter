@@ -26,7 +26,7 @@ jobs:
       - run: bun run test
       - run: bun run build
       - run: bun run check-bundle
-      - run: bunx playwright install --with-deps chromium
+      - run: bunx playwright install --with-deps chromium webkit
       - run: bun run e2e
         env:
           CI: true
