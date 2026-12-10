@@ -1,15 +1,16 @@
-// Third review: price history in backups and upgrades, decimal shares, member removal, links.
+// Storage: cleanup, concurrent edits, duplicates, kept photos, price history in backups and upgrades, people, links.
 import 'fake-indexeddb/auto';
-import Dexie from 'dexie';
 import { describe, expect, test } from 'vitest';
-import { sharesFromInput } from '../../src/core/allocationEdit.ts';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
-import type { Person, Session } from '../../src/core/types.ts';
+import { db, AppDB } from '../../src/storage/db.ts';
+import { deleteSession, addDraftPhoto, saveSession, setSetting, duplicateSession, purgeDraftPhotos, clearPriceHistory, savePerson } from '../../src/storage/repo.ts';
+import { exportBackup, restoreBackup, previewBackup } from '../../src/storage/backup.ts';
+import { mutateSession } from '../../src/app/data.ts';
+import type { Session, Person } from '../../src/core/types.ts';
+import Dexie from 'dexie';
+import { sharesFromInput } from '../../src/core/allocationEdit.ts';
 import { parseRoute } from '../../src/app/router.ts';
 import { memberInUse } from '../../src/features/common.tsx';
-import { exportBackup, previewBackup, restoreBackup } from '../../src/storage/backup.ts';
-import { AppDB } from '../../src/storage/db.ts';
-import { clearPriceHistory, savePerson, saveSession } from '../../src/storage/repo.ts';
 
 const fresh = () => new AppDB(`test-${crypto.randomUUID()}`);
 const trip = (date: string, price: number, opts: { reviewed?: boolean; merchant?: string; name?: string } = {}): Session =>
@@ -19,6 +20,65 @@ const roundTrip = async (from: AppDB, to: AppDB, mode: 'merge' | 'replace') => {
   if (!preview.ok) throw new Error(preview.errors.join('; '));
   await restoreBackup(to, preview.backup, mode);
 };
+
+describe('storage cleanup', () => {
+  test('replace-restore drops draft photos and session-scoped settings; delete removes its setting', async () => {
+    const local = new AppDB(`t-${crypto.randomUUID()}`);
+    const s = await saveSession(local, newSession({ name: 'old' }));
+    await addDraftPhoto(local, s.id, new Blob(['x']), 1, 1);
+    await setSetting(local, `payerForSession:${s.id}`, 'p');
+    await setSetting(local, 'photoRetentionDays', 3);
+    const empty = await exportBackup(new AppDB(`t-${crypto.randomUUID()}`));
+    await restoreBackup(local, empty, 'replace');
+    expect(await local.draftPhotos.count()).toBe(0);
+    expect(await local.settings.get(`payerForSession:${s.id}`)).toBeUndefined();
+    expect((await local.settings.get('photoRetentionDays'))?.value).toBe(3);
+
+    const s2 = await saveSession(local, newSession());
+    await setSetting(local, `payerForSession:${s2.id}`, 'p');
+    await deleteSession(local, s2.id);
+    expect(await local.settings.get(`payerForSession:${s2.id}`)).toBeUndefined();
+  });
+});
+
+describe('concurrent edits', () => {
+  test('overlapping mutateSession calls both apply', async () => {
+    const s = await saveSession(db, newSession({ name: 'race', receipts: [newReceipt({ lines: [newLine({ amount: 100 })] })] }));
+    const results = await Promise.all([
+      mutateSession(s.id, (x) => void (x.receipts[0]!.lines[0]!.amount = 79900)),
+      mutateSession(s.id, (x) => void (x.receipts[0]!.lines[0]!.review.confirmed = true)),
+      mutateSession(s.id, (x) => void (x.name = 'renamed')),
+    ]);
+    expect(results).toEqual([true, true, true]);
+    const saved = (await db.sessions.get(s.id))!;
+    expect(saved.receipts[0]!.lines[0]).toMatchObject({ amount: 79900, review: { confirmed: true } });
+    expect(saved.name).toBe('renamed');
+  });
+  test('a failed save reports false', async () => {
+    const s = await saveSession(db, newSession());
+    expect(await mutateSession(s.id, (x) => void ((x as { currency: string }).currency = 'USD'))).toBe(false);
+  });
+});
+
+describe('storage', () => {
+  test('duplicating a session with an 80-character name stays valid', async () => {
+    const db = new AppDB(`t-${crypto.randomUUID()}`);
+    const s = await saveSession(db, newSession({ name: 'x'.repeat(80) }));
+    const copy = await duplicateSession(db, s.id);
+    expect(copy.name).toHaveLength(80);
+    expect(copy.name.endsWith(' (copy)')).toBe(true);
+  });
+  test('photos of a "reviewed" receipt that no longer reconciles are kept', async () => {
+    const db = new AppDB(`t-${crypto.randomUUID()}`);
+    const s0 = await saveSession(db, newSession());
+    const photo = await addDraftPhoto(db, s0.id, new Blob(['x']), 1, 1);
+    const r = newReceipt({ reviewed: true, printedTotal: 10000, lines: [newLine({ amount: 9000 })], photos: [{ photoId: photo.id, region: null }] });
+    const s = await saveSession(db, { ...s0, receipts: [r] });
+    expect(await purgeDraftPhotos(db, 7)).toBe(0);
+    await saveSession(db, { ...s, receipts: [{ ...r, printedTotal: 9000 }] });
+    expect(await purgeDraftPhotos(db, 7)).toBe(1);
+  });
+});
 
 describe('price history', () => {
   test('a long shop and item name still makes a backup that restores', async () => {
