@@ -128,8 +128,6 @@ export async function forgetPrices(db: AppDB, receiptIds: string[]): Promise<voi
   await setSetting(db, PRICES_CLEARED, [...new Set([...cleared, ...receiptIds])]);
 }
 
-export const listSessions = (db: AppDB) => db.sessions.orderBy('updatedAt').reverse().toArray();
-
 /** Every session at a glance, newest first (see core/overview.ts). */
 export const listOverviews = (db: AppDB) => db.overviews.orderBy('updatedAt').reverse().toArray();
 
