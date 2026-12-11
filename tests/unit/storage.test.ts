@@ -122,7 +122,21 @@ describe('sessions', () => {
       at('2026-12-05T00:00:00Z', '_馬商行', null), // as read, never named
       at('2026-12-06T00:00:00Z', '富澤', null, '69390600'),
     ]);
-    expect(Object.fromEntries(await sellerNameMap(db))).toEqual({ '00690819': '盛禾商行' });
+    expect(Object.fromEntries(sellerNameMap(await db.sessions.toArray()))).toEqual({ '00690819': '盛禾商行' });
+  });
+  test('cleanup reads only sessions with live photos and skips image bytes', async () => {
+    const owner = await saveSession(db, newSession());
+    await saveSession(db, newSession());
+    const reads: string[] = [];
+    db.sessions.hook('reading', (s) => { reads.push(s.id); return s; });
+    db.draftPhotos.hook('reading', () => { throw new Error('loaded photo bytes'); });
+    expect(await purgeDraftPhotos(db)).toBe(0);
+    expect(reads).toEqual([]);
+    await addDraftPhoto(db, owner.id, new Blob(['photo']), 1, 1);
+    expect(await purgeDraftPhotos(db)).toBe(0);
+    expect(reads).toEqual([owner.id]);
+    expect(await purgeDraftPhotos(db, 7, Date.now() + 8 * 86_400_000)).toBe(1);
+    expect(reads).toEqual([owner.id]);
   });
   test('draft photos are stored as bytes (Safari fails on Blobs) and read back as Blobs; older Blob rows still read', async () => {
     const s = await saveSession(db, newSession());

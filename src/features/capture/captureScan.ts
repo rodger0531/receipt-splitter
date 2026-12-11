@@ -29,24 +29,31 @@ export function captureScanner(id: string) {
     report: (event) => toast(translate(useLang.getState().lang, `capture.${event}`)),
     save: (receipts, photos, current) => acceptReceipts(id, receipts, photos, current),
     async read(engine, photos, signal, update) {
-      const found = await Promise.all(photos.map(invoicesIn));
+      // Decode one photo at a time to bound peak bitmap memory.
+      const found: EInvoice[][] = [];
+      for (const photo of photos) {
+        if (signal.aborted) throw signal.reason;
+        found.push(await invoicesIn(photo));
+      }
       if (signal.aborted) throw signal.reason;
       const extraction = await scanPhotos(memoEngine(engine, memo, signal), photos.map((p) => () => blobToRgba(p.blob)), {
         signal,
         onProgress: (progress) => update(progress, engine.reader),
         skipRead: (photo, regions, size) => skipTextRead(photos.length, found[photo] ?? [], regions, size),
       });
-      const [names, sellers, sessions] = await Promise.all([skuNameMap(db), sellerNameMap(db), db.sessions.toArray()]);
+      if (signal.aborted) throw signal.reason;
+      const [names, sessions] = await Promise.all([skuNameMap(db), db.sessions.toArray()]);
       if (signal.aborted) throw signal.reason;
       const t = (key: 'einvoice.merchant' | 'einvoice.unlisted' | 'einvoice.discount', vars?: { id: string }) => translate(useLang.getState().lang, key, vars);
       const ids = photos.map((p) => p.id);
       const read = extraction.receipts.map((receipt) => extractionToReceipt(receipt, ids, names));
       const invoices = found.flatMap((inPhoto, photo) => inPhoto.map((invoice) => ({ photo, invoice })));
+      const sellers = invoices.length ? sellerNameMap(sessions) : undefined;
       const receipts = applyInvoices(extraction, read, invoices, ids, {
         merchant: (sellerId) => t('einvoice.merchant', { id: sellerId }),
         unlisted: t('einvoice.unlisted'),
         discount: t('einvoice.discount'),
-        knownName: (sellerId) => sellers.get(sellerId),
+        knownName: (sellerId) => sellers?.get(sellerId),
       });
       const duplicates = new Map(receipts.flatMap((receipt) => {
         const match = likelyReceiptDuplicate(receipt, sessions, id);

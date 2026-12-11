@@ -214,8 +214,8 @@ export async function skuNameMap(db: AppDB): Promise<Map<string, string>> {
  * Shop names someone gave another shop's invoice receipts, by the seller's tax ID (統編): the latest named wins. Kept in
  * the sessions themselves (so backups carry them), read when a scan finds an invoice.
  */
-export async function sellerNameMap(db: AppDB): Promise<Map<string, string>> {
-  const named = (await db.sessions.toArray())
+export function sellerNameMap(sessions: readonly Session[]): Map<string, string> {
+  const named = sessions
     .flatMap((s) => s.receipts)
     .filter((r) => r.sellerId && r.merchantNamedAt && r.merchant.trim())
     .sort((a, b) => a.merchantNamedAt!.localeCompare(b.merchantNamedAt!));
@@ -272,12 +272,25 @@ export async function purgeDraftPhotos(db: AppDB, days = 7, now = Date.now()): P
   const cutoff = new Date(now - days * 86_400_000).toISOString();
   // Trust "reviewed" only while the receipt still reconciles; its photo may be needed to fix it.
   const done = (r: Session['receipts'][number]) => r.reviewed && receiptStatus(r).canMarkReviewed;
-  const usedByReviewed = new Set(
-    (await db.sessions.toArray()).filter((s) => s.receipts.length > 0 && s.receipts.every(done)).flatMap((s) => s.receipts.flatMap((r) => r.photos.map((p) => p.photoId))),
-  );
-  const stale = (await db.draftPhotos.toArray()).filter((p) => p.createdAt < cutoff || usedByReviewed.has(p.id)).map((p) => p.id);
-  await db.draftPhotos.bulkDelete(stale);
-  return stale.length;
+  return db.transaction('rw', db.draftPhotos, db.sessions, async () => {
+    if (!(await db.draftPhotos.count())) return 0;
+    const stale = new Set(await db.draftPhotos.where('createdAt').below(cutoff).primaryKeys());
+    const owners = new Map<string, string>();
+    // Index cursors avoid loading the image bytes.
+    await db.draftPhotos.orderBy('sessionId').eachKey((sessionId, cursor) => {
+      const id = String(cursor.primaryKey);
+      if (!stale.has(id)) owners.set(id, String(sessionId));
+    });
+    const sessions = await db.sessions.bulkGet([...new Set(owners.values())]);
+    for (const s of sessions) {
+      if (!s?.receipts.every(done)) continue;
+      for (const r of s.receipts) {
+        for (const { photoId } of r.photos) if (owners.get(photoId) === s.id) stale.add(photoId);
+      }
+    }
+    if (stale.size) await db.draftPhotos.bulkDelete([...stale]);
+    return stale.size;
+  });
 }
 
 // ---- quick start ------------------------------------------------------------
