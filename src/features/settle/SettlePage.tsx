@@ -14,7 +14,7 @@ import { navigate, type Route } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, Icon, MemberChip, toast, useHeight } from '../../components/ui.tsx';
 import { download, memberById, paymentStatus, receiptTitle, MissingSession, useSessionTrail } from '../common.tsx';
-import { isTransferPaid, setTransferPaid } from '../../core/progress.ts';
+import { isTransferPaid, setTransferPaid, unpaidFirst } from '../../core/progress.ts';
 import { useEffect, useState } from 'react';
 import { PaidStamp } from '../../components/PaidStamp.tsx';
 import { firstCelebration, luckyTotal, sparks } from '../../app/lucky.ts';
@@ -209,7 +209,7 @@ export function SettlePage({ id }: { id: string }) {
             {st.transfers.length === 0 && <p className="px-1 text-sm text-secondary">{t('settle.nothing')}</p>}
             <div className="relative">
               <ul className={`flex flex-col gap-2 ${allPaid && justSettled ? 'animate-jolt motion-reduce:animate-none' : ''}`}>
-                {st.transfers.toSorted((a, b) => Number(isTransferPaid(session, a)) - Number(isTransferPaid(session, b))).map((tr) => {
+                {unpaidFirst(session, st.transfers).map((tr) => {
                   const paid = isTransferPaid(session, tr);
                   const from = memberById(session, tr.from);
                   const to = memberById(session, tr.to);

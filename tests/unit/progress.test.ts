@@ -1,7 +1,7 @@
 // Session progress (the four steps and the named next step) and transfers marked as paid.
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
-import { isTransferPaid, sessionProgress, setTransferPaid } from '../../src/core/progress.ts';
+import { isTransferPaid, sessionProgress, setTransferPaid, unpaidFirst } from '../../src/core/progress.ts';
 import { settleSession } from '../../src/core/settle.ts';
 import type { Member } from '../../src/core/types.ts';
 import { sessionSchema } from '../../src/storage/schemas.ts';
@@ -33,6 +33,19 @@ describe('next step', () => {
 
 describe('transfers marked as paid', () => {
   const r = newReceipt({ printedTotal: 5000, lines: [newLine({ amount: 5000, assignment: sole('J') })], payment: { kind: 'single', memberId: 'R' } });
+  test('both settlement displays show unpaid transfers first', () => {
+    const receipt = newReceipt({
+      printedTotal: 9000,
+      lines: [newLine({ amount: 5000, assignment: sole('J') }), newLine({ amount: 4000, assignment: sole('C') })],
+      payment: { kind: 'single', memberId: 'R' },
+    });
+    const session = newSession({ members: [...members, member('C')], receipts: [receipt] });
+    const transfers = settleSession(session).transfers;
+    expect(transfers.map((tr) => tr.from)).toEqual(['J', 'C']);
+    setTransferPaid(session, transfers, transfers[0]!, true);
+    expect(unpaidFirst(session, transfers).map((tr) => tr.from)).toEqual(['C', 'J']);
+    expect(sessionProgress(session).transfers).toEqual([transfers[1], transfers[0]]);
+  });
   test('a mark holds only while the same transfer is due', () => {
     const s = newSession({ members, receipts: [r] });
     const [tr] = settleSession(s).transfers;

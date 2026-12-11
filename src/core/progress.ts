@@ -35,6 +35,10 @@ const sameTransfer = (a: Transfer, b: Transfer) => a.from === b.from && a.to ===
 /** Marked as paid on Settle. A mark only counts while the transfer is still exactly the same (same people, same amount). */
 export const isTransferPaid = (s: Session, tr: Transfer): boolean => (s.paidTransfers ?? []).some((p) => sameTransfer(p, tr));
 
+export function unpaidFirst(s: Session, transfers: readonly Transfer[]): Transfer[] {
+  return [...transfers].sort((a, b) => Number(isTransferPaid(s, a)) - Number(isTransferPaid(s, b)));
+}
+
 /** Mark or unmark a transfer as paid; marks for transfers that no longer exist are dropped. */
 export function setTransferPaid(s: Session, current: readonly Transfer[], tr: Transfer, paid: boolean): void {
   const kept = (s.paidTransfers ?? []).filter((p) => current.some((c) => sameTransfer(c, p)) && !sameTransfer(p, tr));
@@ -49,7 +53,7 @@ export function sessionProgress(s: Session): SessionProgress {
   // no longer fits (fixed amounts over the line's amount, a member no longer in the session).
   const st = settleSession(s);
   const unassigned = st.owedDetail.problems.filter((p) => p.message !== 'unknown amount').length;
-  const transfers = st.ok ? st.transfers : [];
+  const transfers = st.ok ? unpaidFirst(s, st.transfers) : [];
   const next: Step = s.receipts.length === 0 ? 'scan' : toCheck.length ? 'review' : unassigned ? 'assign' : 'settle';
   return {
     receipts: s.receipts.length,
