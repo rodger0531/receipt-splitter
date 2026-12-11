@@ -21,7 +21,7 @@ export type BreakdownItem = {
   credits: Money; // linked coupons/voids (≤ 0)
   net: Money;
   share: Frac; // this member's exact share
-  split: { kind: 'equal'; n: number } | { kind: 'fraction'; num: number; den: number } | { kind: 'fixed' } | null; // null = whole line
+  split: { kind: 'equal'; n: number } | { kind: 'fraction'; num: number; den: number } | { kind: 'quantity'; units: number; total: number } | { kind: 'fixed' } | null; // null = whole line
 };
 
 /** What each member pays for, line by line (exact shares). */
@@ -36,10 +36,12 @@ export function memberBreakdown(s: Session, st: Settlement): Map<string, Breakdo
       for (const [memberId, share] of shares) {
         if (share.n === 0n) continue;
         const a = c.allocation;
+        const units = a.kind === 'shares' ? a.shares.find((s) => s.memberId === memberId)?.weight ?? 0 : 0;
         const split: BreakdownItem['split'] =
           a.kind === 'sole' ? null
           : a.kind === 'equal' ? { kind: 'equal', n: a.memberIds.length }
-          : a.kind === 'shares' ? fraction(a.shares.find((x) => x.memberId === memberId)?.weight ?? 0, a.shares.reduce((t, x) => t + x.weight, 0))
+          : a.kind === 'shares' && a.quantity !== undefined ? { kind: 'quantity', units, total: a.quantity }
+          : a.kind === 'shares' ? fraction(units, a.shares.reduce((t, x) => t + x.weight, 0))
           : { kind: 'fixed' };
         out.get(memberId)?.push({ receiptIndex, section: r.section, label: c.label, gross: c.lineIds.length ? gross : c.net, credits: c.lineIds.length ? c.net - gross : 0, net: c.net, share, split });
       }
@@ -54,7 +56,7 @@ function fraction(num: number, den: number): BreakdownItem['split'] {
   return { kind: 'fraction', num: num / d, den: den / d };
 }
 
-export type SummaryLabel = (key: 'total' | 'receipts' | 'transfers' | 'nothing' | 'owes' | 'paid' | 'subtotal' | 'fixed' | 'section' | 'refundTotal' | 'refundShare' | 'refundReceived', vars?: Record<string, string | number>) => string;
+export type SummaryLabel = (key: 'total' | 'receipts' | 'transfers' | 'nothing' | 'owes' | 'paid' | 'subtotal' | 'fixed' | 'quantity' | 'section' | 'refundTotal' | 'refundShare' | 'refundReceived', vars?: Record<string, string | number>) => string;
 
 /** Plain amount for item lines: "1,349" or "99.67". */
 const plain = (minor: number) => formatMoney(minor).replace('NT$', '');
@@ -84,7 +86,7 @@ export function settlementText(s: Session, st: Settlement, label: SummaryLabel, 
     for (const it of items) {
       const share = amt(Math.round(toNumber(it.share)));
       const base = it.credits ? `${plain(it.gross)}${plain(it.credits)}` : plain(amt(it.net)); // returns have no linked credits
-      const split = !it.split ? '' : it.split.kind === 'equal' ? ` ÷${it.split.n}` : it.split.kind === 'fraction' ? ` ×${it.split.num}/${it.split.den}` : ` ${label('fixed')}`;
+      const split = !it.split ? '' : it.split.kind === 'equal' ? ` ÷${it.split.n}` : it.split.kind === 'fraction' ? ` ×${it.split.num}/${it.split.den}` : it.split.kind === 'quantity' ? ` ${label('quantity', { n: it.split.units, total: it.split.total })}` : ` ${label('fixed')}`;
       const result = it.split || it.credits ? ` = ${plain(share)}` : '';
       const where = multi ? `[${label('section', { section: it.section, n: it.receiptIndex + 1 })}] ` : '';
       out.push(`・${where}${it.label || '—'} ${base}${split}${result}`);

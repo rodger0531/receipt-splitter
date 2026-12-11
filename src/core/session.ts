@@ -8,6 +8,7 @@ export type Chargeable = {
   receiptId: string;
   id: string; // item line id or adjustment id
   label: string;
+  quantity?: number;
   lineIds: string[]; // the item plus credits applied to it
   net: Money | null; // null when any part is unknown
   allocation: Allocation | null; // effective (manual, or the session default member)
@@ -40,7 +41,7 @@ export function chargeables(receipt: Receipt, defaultMemberId: string | null): C
     if (l.kind !== 'item' && linkedIds.has(l.id)) continue; // folded into its item
     const parts = [l, ...(linked.get(l.id) ?? [])];
     const net = parts.some((p) => p.amount === null) ? null : parts.reduce((s, p) => s + p.amount!, 0);
-    out.push({ receiptId: receipt.id, id: l.id, label: l.description, lineIds: parts.map((p) => p.id), net, ...effectiveAllocation(l.assignment, defaultMemberId) });
+    out.push({ receiptId: receipt.id, id: l.id, label: l.description, ...(l.kind === 'item' && l.quantity && l.quantity > 1 ? { quantity: l.quantity } : {}), lineIds: parts.map((p) => p.id), net, ...effectiveAllocation(l.assignment, defaultMemberId) });
   }
   for (const a of receipt.adjustments) {
     out.push({ receiptId: receipt.id, id: a.id, label: a.label, lineIds: [], net: a.amount, ...effectiveAllocation(a.assignment, defaultMemberId) });
@@ -136,7 +137,7 @@ export function computeOwed(session: Session): Owed {
         problems.push({ chargeableId: c.id, receiptId: r.id, message: 'unassigned' });
         continue;
       }
-      const errors = validateAllocation(c.allocation, c.net, memberIds);
+      const errors = validateAllocation(c.allocation, c.net, memberIds, c.quantity ?? null);
       if (errors.length) {
         problems.push({ chargeableId: c.id, receiptId: r.id, message: errors.join('; ') });
         continue;

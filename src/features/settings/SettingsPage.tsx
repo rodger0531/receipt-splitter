@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { localDate, nowIso } from '../../core/factory.ts';
+import { describeAllocation } from '../../core/allocationEdit.ts';
+import { usePeople } from '../../app/data.ts';
+import { localDate, memberFromPerson, nowIso } from '../../core/factory.ts';
 import { db } from '../../storage/db.ts';
 import { exportBackup, previewBackup, restoreBackup, type BackupPreview } from '../../storage/backup.ts';
 import { clearPriceHistory, getSetting, rememberSkuName, setSetting } from '../../storage/repo.ts';
@@ -19,6 +21,8 @@ export function SettingsPage() {
   const { pref: theme, setPref: setTheme } = useTheme();
   const [preview, setPreview] = useState<BackupPreview | null>(null);
   const [storage, setStorage] = useState<{ used: number; quota: number; persisted: boolean } | null>(null);
+  const people = usePeople();
+  const rules = useLiveQuery(() => db.itemRules.orderBy('sku').toArray(), []);
   const skuNames = useLiveQuery(() => db.skuNames.orderBy('sku').toArray(), []);
   const priceCounts = useLiveQuery(async () => ({ records: await db.prices.count(), items: (await db.prices.orderBy('key').uniqueKeys()).length }), []);
   const retention = useLiveQuery(() => getSetting(db, 'photoRetentionDays', 7), []);
@@ -146,6 +150,23 @@ export function SettingsPage() {
           </Button>
         )}
       </Card>
+
+      {!!rules?.length && (
+        <Card className="flex flex-col gap-2">
+          <h2 className="font-semibold">{t('settings.itemRules')}</h2>
+          <ul className="flex flex-col gap-1">
+            {rules.map((rule) => (
+              <li key={rule.sku} className="flex items-center justify-between gap-2">
+                <div className="min-w-0 text-sm">
+                  <div className="break-words font-medium">{rule.label || rule.sku}</div>
+                  <div className="text-secondary">#{rule.sku} · {describeAllocation(rule.allocation, (people ?? []).map(memberFromPerson))}</div>
+                </div>
+                <IconButton icon="close" label={t('settings.removeItemRule', { sku: rule.sku })} onClick={() => void db.itemRules.delete(rule.sku).catch(() => toast(t('save.unavailable')))} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card className="flex flex-col gap-2">
         <h2 className="font-semibold">{t('settings.prices')}</h2>

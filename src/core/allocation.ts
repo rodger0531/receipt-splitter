@@ -18,7 +18,7 @@ export function allocationMembers(a: Allocation): string[] {
 }
 
 /** Problems that make an allocation unusable for this amount and member list. */
-export function validateAllocation(a: Allocation, net: Money, memberIds: readonly string[]): string[] {
+export function validateAllocation(a: Allocation, net: Money, memberIds: readonly string[], quantity?: number | null): string[] {
   const errors: string[] = [];
   const known = new Set(memberIds);
   for (const m of allocationMembers(a)) if (!known.has(m)) errors.push(`unknown member ${m}`);
@@ -31,6 +31,8 @@ export function validateAllocation(a: Allocation, net: Money, memberIds: readonl
       if (a.shares.length === 0) errors.push('shares need at least one member');
       if (a.shares.some((s) => !Number.isSafeInteger(s.weight) || s.weight <= 0)) errors.push('weights must be positive integers');
       if (new Set(a.shares.map((s) => s.memberId)).size !== a.shares.length) errors.push('duplicate member');
+      if (a.quantity !== undefined && (a.shares.reduce((total, share) => total + share.weight, 0) !== a.quantity ||
+        (quantity !== undefined && quantity !== a.quantity))) errors.push('unit counts must match the item quantity');
       break;
     case 'fixed': {
       if (net < 0) errors.push('fixed amounts are not allowed on a credit');
@@ -38,7 +40,7 @@ export function validateAllocation(a: Allocation, net: Money, memberIds: readonl
       const total = a.fixed.reduce((s, f) => s + f.amount, 0);
       if (total > net) errors.push('fixed amounts exceed the line amount');
       if (allocationMembers(a.remainder).length === 0) errors.push('remainder needs a member');
-      errors.push(...validateAllocation(a.remainder, net - total, memberIds).filter((e) => !errors.includes(e)));
+      errors.push(...validateAllocation(a.remainder, net - total, memberIds, null).filter((e) => !errors.includes(e)));
       break;
     }
     case 'sole':

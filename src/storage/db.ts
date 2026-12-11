@@ -3,7 +3,7 @@ import Dexie, { type EntityTable } from 'dexie';
 import { itemKey } from '../core/items.ts';
 import { sessionOverview, type SessionOverview } from '../core/overview.ts';
 import { priceRecords, type PriceRecord } from '../core/prices.ts';
-import type { Person, Preset, Session } from '../core/types.ts';
+import type { ItemRule, Person, Preset, Session } from '../core/types.ts';
 import type { SkuName } from './schemas.ts';
 
 export type DraftPhoto = { id: string; sessionId: string; blob: Blob; width: number; height: number; createdAt: string; revision?: string };
@@ -20,6 +20,7 @@ export class AppDB extends Dexie {
   presets!: EntityTable<Preset, 'id'>;
   sessions!: EntityTable<Session, 'id'>;
   skuNames!: EntityTable<SkuName, 'sku'>;
+  itemRules!: EntityTable<ItemRule, 'sku'>;
   draftPhotos!: EntityTable<DraftPhoto, 'id'>;
   settings!: EntityTable<Setting, 'key'>;
   prices!: EntityTable<PriceRecord, 'id'>;
@@ -67,6 +68,7 @@ export class AppDB extends Dexie {
         const sessions = (await tx.table('sessions').toArray()) as Session[];
         await tx.table('overviews').bulkPut(sessions.flatMap((s) => safeOverview(s) ?? []));
       });
+    this.version(6).stores({ itemRules: 'sku' });
     this.draftPhotos.hook('reading', (p: DraftPhoto | StoredPhoto): DraftPhoto => {
       if (!('bytes' in p)) return p;
       const { bytes, type, ...photo } = p;

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { splitHistory, suggestFor, type Suggestion } from '../../core/learn.ts';
+import { splitHistory, suggestFor, suggestRule, type Suggestion } from '../../core/learn.ts';
+import { itemRuleSchema } from '../../storage/schemas.ts';
 import { db } from '../../storage/db.ts';
 import { returnedLines } from '../../core/returns.ts';
 import { useReturnsOf } from '../session/Returns.tsx';
 import { allocate, allocationMembers, allocationRatios, validateAllocation } from '../../core/allocation.ts';
-import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone, percentToShares, sharesFromInput, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
+import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone, percentToShares, quantityFromInput, sharesFromInput, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
 import { chargeables, computeOwed, type Chargeable } from '../../core/session.ts';
 import { toNumber } from '../../core/rational.ts';
@@ -13,6 +14,7 @@ import type { Allocation, Member, Money, Session } from '../../core/types.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { useLang, useT, type T } from '../../app/i18n.ts';
 import { evenSplit, pickQuip, rememberQuip } from '../../app/evenSplit.ts';
+import { bulkAssignments, setAssignment, undoAssignments, type AssignmentChange } from './bulkAssignments.ts';
 import { useFixFocus } from '../../app/fixFocus.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
@@ -30,15 +32,6 @@ type Filter = 'all' | 'unassigned' | string; // or a member id
  */
 const isUnpicked = (c: Chargeable) => c.origin !== 'manual' && c.net !== 0;
 
-/** Set an assignment from the latest saved state (`next` receives the current manual allocation). */
-function setAssignment(s: Session, c: Chargeable, next: Allocation | null | ((current: Allocation | null) => Allocation | null)) {
-  const r = s.receipts.find((x) => x.id === c.receiptId);
-  const target = r?.lines.find((l) => l.id === c.id) ?? r?.adjustments.find((a) => a.id === c.id);
-  if (!target) return;
-  const allocation = typeof next === 'function' ? next(target.assignment?.allocation ?? null) : next;
-  target.assignment = allocation ? { allocation, origin: 'manual' } : null;
-}
-
 export function AssignPage({ id, target }: { id: string; target?: string }) {
   const t = useT();
   const session = useSession(id);
@@ -47,6 +40,9 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkMembers, setBulkMembers] = useState<string[]>([]);
+  const [lastBulk, setLastBulk] = useState<AssignmentChange[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const savingBulk = useRef(false);
   const [custom, setCustom] = useState<Chargeable | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // receipt ids folded away
   const [barRef, barHeight] = useHeight<HTMLDivElement>(144);
@@ -64,6 +60,10 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
   const others = useLiveQuery(() => db.sessions.where('id').notEqual(id).toArray(), [id]);
   const history = useMemo(() => (others && session ? splitHistory(others, session) : new Map()), [others, session?.id, session?.date, session?.createdAt]); // eslint-disable-line react-hooks/exhaustive-deps -- only the day matters
   const returns = useReturnsOf(id);
+  const skus = [...new Set(session?.receipts.flatMap((r) => r.lines.filter((line) => line.kind === 'item').map((line) => line.sku?.trim()).filter((sku): sku is string => Boolean(sku))) ?? [])].sort();
+  const skuKey = JSON.stringify(skus);
+  const rules = useLiveQuery(() => db.itemRules.bulkGet(JSON.parse(skuKey) as string[]), [skuKey]);
+  const rulesBySku = new Map(rules?.flatMap((rule) => rule ? [[rule.sku, rule] as const] : []));
   useFixFocus(target, Boolean(session));
   if (session === null) return <MissingSession t={t} />;
   if (!session) return null;
@@ -71,7 +71,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
   const returned = returnedLines(session, returns ?? []);
   const brush = session.members.find((m) => m.personId === brushPick) ?? session.members[0];
   const order = session.members.map((m) => m.personId);
-  const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => void mutateSession(id, (s) => setAssignment(s, c, a));
+  const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => mutateSession(id, (s) => setAssignment(s, c, a));
 
   /** 全: everyone, or nobody when everyone is on already. Clearing a custom split loses its numbers, so that asks first. */
   const tapAll = async (c: Chargeable) => {
@@ -85,21 +85,53 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
     if (c.origin === 'manual' || c.net === 0) return null;
     const r = session.receipts.find((x) => x.id === c.receiptId);
     const line = r?.lines.find((l) => l.id === c.id);
-    return r && line?.kind === 'item' ? suggestFor(history, line, r.merchant, order) : null;
+    if (!r || line?.kind !== 'item') return null;
+    const sku = line.sku?.trim();
+    return (!session.returnOf && sku ? suggestRule(rulesBySku.get(sku), order) : null) ?? suggestFor(history, line, r.merchant, order);
   };
   const suggestions = new Map(all.flatMap(({ cs }) => cs.flatMap((c) => {
     const sg = suggestionOf(c);
     return sg ? [[c.id, { c, sg }] as const] : [];
   })));
-  const acceptSuggestions = (ids: string[]) => {
-    void mutateSession(id, (s) => {
-      for (const cid of ids) {
-        const hit = suggestions.get(cid);
-        if (hit) setAssignment(s, hit.c, hit.sg.allocation);
-      }
-    });
-    if (ids.length > 1) toast(t('assign.suggest.applied', { n: ids.length }));
+  const applyChanges = async (edits: Parameters<typeof bulkAssignments>[1], remember = true) => {
+    if (savingBulk.current) return null;
+    savingBulk.current = true;
+    setBulkBusy(true);
+    let changes: AssignmentChange[] = [];
+    try {
+      const saved = await mutateSession(id, (s) => { changes = bulkAssignments(s, edits); }, { retain: false });
+      if (!saved) return null;
+      if (remember && changes.length) setLastBulk(changes);
+      return changes.length;
+    } finally {
+      savingBulk.current = false;
+      setBulkBusy(false);
+    }
   };
+  const undoBulk = async () => {
+    if (!lastBulk.length || savingBulk.current) return;
+    savingBulk.current = true;
+    setBulkBusy(true);
+    let restored = 0;
+    try {
+      const saved = await mutateSession(id, (s) => { restored = undoAssignments(s, lastBulk); }, { retain: false });
+      if (!saved) return;
+      setLastBulk([]);
+      toast(t(restored === lastBulk.length ? 'assign.bulkUndone' : 'assign.bulkUndoPartial', { n: restored }));
+    } finally {
+      savingBulk.current = false;
+      setBulkBusy(false);
+    }
+  };
+  const acceptSuggestions = async (ids: string[], remember = false) => {
+    const edits = ids.flatMap((cid) => {
+      const hit = suggestions.get(cid);
+      return hit ? [{ target: hit.c, allocation: hit.sg.allocation, onlyUnassigned: true }] : [];
+    });
+    const n = await applyChanges(edits, remember);
+    if (n && remember) toast(t('assign.suggest.applied', { n }));
+  };
+  const ruleCount = [...suggestions.values()].filter(({ sg }) => sg.rule).length;
   const visible = (c: Chargeable) =>
     filter === 'all' ? true : filter === 'unassigned' ? isUnpicked(c) : !!c.allocation && allocationMembers(c.allocation).includes(filter);
 
@@ -124,32 +156,28 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
   };
 
   /** Give every line nobody picked yet (including default-member lines) to one person. */
-  const restTo = (memberId: string, name: string) => {
-    const ids = new Set(open.map((c) => c.id));
-    void mutateSession(id, (s) => {
-      for (const { cs } of all) for (const c of cs) if (ids.has(c.id)) setAssignment(s, c, { kind: 'sole', memberId });
-    });
-    toast(t('assign.restDone', { n: ids.size, name }));
+  const restTo = async (memberId: string, name: string) => {
+    const n = await applyChanges(open.map((target) => ({ target, allocation: { kind: 'sole', memberId }, onlyUnassigned: true })));
+    if (n) toast(t('assign.restDone', { n, name }));
   };
 
-  /** Start over: every line and adjustment back to unassigned (a default member's lines fall back to them again). */
-  const assignedCount = all.flatMap(({ cs }) => cs).filter((c) => c.origin === 'manual').length;
+  const assigned = session.receipts.flatMap((r) => [...r.lines, ...r.adjustments]
+    .filter((item) => item.assignment).map((item) => ({ id: item.id, receiptId: r.id })));
+  const assignedCount = assigned.length;
   const resetAll = async () => {
     if (!(await confirmDialog(t('assign.resetConfirm', { n: assignedCount }), true))) return;
-    const ok = await mutateSession(id, (s) => {
-      for (const r of s.receipts) for (const x of [...r.lines, ...r.adjustments]) x.assignment = null;
-    });
-    if (ok) toast(t('assign.resetDone', { n: assignedCount }));
+    const n = await applyChanges(assigned.map((target) => ({ target, allocation: null })));
+    if (n) toast(t('assign.resetDone', { n }));
   };
 
-  const applyBulk = () => {
-    const a = bulkMembers.length === 0 ? null : bulkMembers.length === 1 ? ({ kind: 'sole', memberId: bulkMembers[0]! } as const) : ({ kind: 'equal', memberIds: order.filter((m) => bulkMembers.includes(m)) } as const);
-    void mutateSession(id, (s) => {
-      for (const { cs } of all) for (const c of cs) if (selected.has(c.id)) setAssignment(s, c, a);
-    });
-    setSelected(new Set());
+  const applyBulk = async () => {
+    const people = order.filter((m) => bulkMembers.includes(m));
+    const allocation: Allocation | null = people.length === 0 ? null : people.length === 1 ? { kind: 'sole', memberId: people[0]! } : { kind: 'equal', memberIds: people };
+    const n = await applyChanges(all.flatMap(({ cs }) => cs.filter((c) => selected.has(c.id)).map((target) => ({ target, allocation }))));
+    if (n === null) return;
     setBulkMembers([]);
     setSelecting(false);
+    setSelected(new Set());
   };
 
   return (
@@ -207,8 +235,8 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
       {suggestions.size > 0 && !selecting && (
         <div className="flex items-center gap-2 rounded-control bg-accent-soft p-3 text-sm text-accent-deep ring-1 ring-accent-line">
           <Icon name="history" size={16} />
-          <span className="flex-1">{t('assign.suggest.banner', { n: suggestions.size })}</span>
-          <Button variant="primary" size="sm" pill onClick={() => acceptSuggestions([...suggestions.keys()])}>
+          <span className="flex-1">{t('assign.suggest.banner', { n: suggestions.size })}{ruleCount > 0 && <span className="block text-xs">{t('assign.ruleCount', { n: ruleCount })}</span>}</span>
+          <Button variant="primary" size="sm" pill disabled={bulkBusy} onClick={() => void acceptSuggestions([...suggestions.keys()], true)}>
             {t('assign.suggest.applyAll')}
           </Button>
         </div>
@@ -292,7 +320,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
                   t={t}
                   suggestion={suggestions.get(c.id)?.sg}
                   returned={returned.get(c.id)}
-                  onAccept={() => acceptSuggestions([c.id])}
+                  onAccept={() => void acceptSuggestions([c.id])}
                   selecting={selecting}
                   selected={selected.has(c.id)}
                   onSelect={() => {
@@ -301,7 +329,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
                     else next.add(c.id);
                     setSelected(next);
                   }}
-                  onToggle={(m) => assign(c, (current) => toggleMember(current, m, order))}
+                  onToggle={(m) => void assign(c, (current) => toggleMember(current, m, order))}
                   onAll={() => void tapAll(c)}
                   onCustom={() => setCustom(c)}
                 />
@@ -318,6 +346,12 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
           {/* A floating panel: the outer box only places it (and lets taps through around it). */}
           <div ref={barRef} className="pointer-events-none fixed inset-x-0 bottom-0 z-10 mx-auto max-w-lg px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="pointer-events-auto flex flex-col gap-2 rounded-card bg-card/95 p-3 shadow-lg ring-1 ring-line backdrop-blur">
+            {lastBulk.length > 0 && (
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span role="status">{t('assign.bulkChanged', { n: lastBulk.length })}</span>
+                <Button variant="ghost" disabled={bulkBusy} onClick={() => void undoBulk()}>{t('assign.bulkUndo')}</Button>
+              </div>
+            )}
             {/* One line each, scrolling sideways with many members, so the bar stays short. */}
             {mode === 'line' && <div className="-mx-3 flex items-center gap-x-3 overflow-x-auto whitespace-nowrap px-3 text-sm tabular-nums" aria-live="polite">
               {/* First, so it is never scrolled out of sight. */}
@@ -364,14 +398,22 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
             {session.members.map((m) => (
               <MemberChip key={m.personId} member={m} active={bulkMembers.includes(m.personId)} onClick={() => setBulkMembers(bulkMembers.includes(m.personId) ? bulkMembers.filter((x) => x !== m.personId) : [...bulkMembers, m.personId])} />
             ))}
-            <Button variant="primary" onClick={applyBulk}>
+            <Button variant="primary" disabled={bulkBusy} onClick={() => void applyBulk()}>
               {t('common.apply')}
             </Button>
           </div>
         </div>
       )}
 
-      {custom && <CustomSheet c={custom} session={session} t={t} onClose={() => setCustom(null)} onSave={(a) => (assign(custom, a), setCustom(null))} />}
+      {custom && <CustomSheet c={custom} session={session} t={t}
+        sku={session.returnOf ? undefined : session.receipts.find((r) => r.id === custom.receiptId)?.lines.find((line) => line.kind === 'item' && line.id === custom.id)?.sku?.trim()}
+        onClose={() => setCustom(null)}
+        onSave={async (a) => {
+          const saved = await mutateSession(id, (s) => setAssignment(s, custom, a), { retain: false });
+          if (saved) setCustom(null);
+          return saved;
+        }}
+      />}
     </Page>
   );
 }
@@ -418,7 +460,7 @@ function ChargeRow({ c, session, t, suggestion, returned, onAccept, selecting, s
   // Each chip reads out that member's exact part of the line: 1/n for equal splits, a percentage for custom ones.
   // Any part under the whole line is drawn as a pie on the rim; the line under the name gives the exact amounts.
   const ids = session.members.map((m) => m.personId);
-  const ratios = allocation && validateAllocation(allocation, c.net ?? 0, ids).length === 0 ? allocationRatios(allocation, c.net) : null;
+  const ratios = allocation && validateAllocation(allocation, c.net ?? 0, ids, c.quantity ?? null).length === 0 ? allocationRatios(allocation, c.net) : null;
   const equal = allocation?.kind === 'sole' || allocation?.kind === 'equal';
   const shareOf = (memberId: string): ChipShare | undefined => {
     const r = ratios?.get(memberId);
@@ -528,7 +570,7 @@ function SuggestionText({ suggestion, session, t, onAccept }: { suggestion: Sugg
   const a = suggestion.allocation;
   const ini = (id: string) => session.members.find((m) => m.personId === id)?.initials ?? '?';
   const who = a.kind === 'sole' ? (session.members.find((m) => m.personId === a.memberId)?.name ?? '?') : a.kind === 'equal' ? t('assign.suggest.equal', { names: a.memberIds.map(ini).join('·') }) : describeAllocation(a, session.members);
-  const text = t('assign.suggest.line', { who, when: suggestion.times > 1 ? t('assign.suggest.times', { n: suggestion.times }) : t('assign.suggest.last') });
+  const text = suggestion.rule ? t('assign.ruleSuggestion', { who }) : t('assign.suggest.line', { who, when: suggestion.times > 1 ? t('assign.suggest.times', { n: suggestion.times }) : t('assign.suggest.last') });
   if (!onAccept) return <span className="block truncate text-xs font-medium text-accent-deep">{text}</span>;
   return (
     <button type="button" onClick={onAccept} className="flex max-w-full items-center gap-1 text-left text-xs font-medium text-accent-deep focus-visible:outline-2 focus-visible:outline-focus">
@@ -554,15 +596,18 @@ function SplitText({ c, session, t }: { c: Chargeable; session: Session; t: T })
     text = hasEveryone(a, ids) ? t('assign.meta.everyone', { amount: each }) : t('assign.meta.equal', { names: a.memberIds.map((id) => member(id)?.initials ?? '?').join('·'), amount: each });
   } else {
     // A custom split: its rule, then each person's amount (exact to the cent; rounding happens once, on Settle).
-    const parts = c.net !== null && validateAllocation(a, c.net, ids).length === 0 ? [...allocate(c.net, a)].filter(([, v]) => v.n !== 0n).map(([id, v]) => `${member(id)?.initials ?? '?'} ${formatMoney(Math.round(toNumber(v)))}`) : [];
-    text = [describeAllocation(a, session.members), ...parts].join(' · ');
+    const parts = c.net !== null && validateAllocation(a, c.net, ids, c.quantity ?? null).length === 0 ? [...allocate(c.net, a)].filter(([, v]) => v.n !== 0n).map(([id, v]) => `${member(id)?.initials ?? '?'} ${formatMoney(Math.round(toNumber(v)))}`) : [];
+    const how = a.kind === 'shares' && a.quantity !== undefined
+      ? a.shares.map(({ memberId, weight }) => t('assign.unitsFor', { name: member(memberId)?.initials ?? '?', n: weight })).join(' · ')
+      : describeAllocation(a, session.members);
+    text = [how, ...parts].join(' · ');
   }
   return <span className={`block truncate text-xs ${!a && !voided ? 'font-medium text-warn-deep' : 'text-secondary'}`}>{text}</span>;
 }
 
-type Mode = 'shares' | 'percent' | 'fixed';
+type Mode = 'shares' | 'percent' | 'fixed' | 'quantity';
 
-function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; session: Session; t: T; onClose: () => void; onSave: (a: Allocation) => void }) {
+function CustomSheet({ c, session, t, sku, onClose, onSave }: { c: Chargeable; session: Session; t: T; sku?: string | null; onClose: () => void; onSave: (a: Allocation) => Promise<boolean> }) {
   const ids = session.members.map((m) => m.personId);
   // Reopening a custom split shows it as saved, ready to adjust.
   const [initial] = useState(() => customEditorValues(c.origin === 'manual' ? c.allocation : null));
@@ -570,9 +615,16 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
   const [weights, setWeights] = useState<Record<string, string>>(initial.weights);
   const [fixed, setFixed] = useState<Record<string, Money | null>>(initial.fixed);
   const [restIds, setRestIds] = useState<string[]>(initial.restIds);
+  const [units, setUnits] = useState(initial.mode === 'quantity' ? initial.weights : {});
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [ruleStatus, setRuleStatus] = useState<'saved' | 'failed' | null>(null);
+  const modes: Mode[] = c.quantity || initial.mode === 'quantity' ? ['shares', 'percent', 'fixed', 'quantity'] : ['shares', 'percent', 'fixed'];
 
   let allocation: Allocation | null = null;
-  if (mode === 'shares') {
+  if (mode === 'quantity') {
+    allocation = quantityFromInput(ids.map((m) => ({ memberId: m, text: units[m] ?? '' })), c.quantity ?? 0);
+  } else if (mode === 'shares') {
     allocation = sharesFromInput(ids.map((m) => ({ memberId: m, text: weights[m] ?? '' })));
   } else if (mode === 'percent') {
     allocation = percentToShares(ids.map((m) => ({ memberId: m, percent: Number(weights[m] || 0) })));
@@ -584,7 +636,22 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
     const rest = restIds.length ? ids.filter((m) => restIds.includes(m)) : covered ? f.map((x) => x.memberId) : [];
     if (rest.length) allocation = { kind: 'fixed', fixed: f, remainder: rest.length === 1 ? { kind: 'sole', memberId: rest[0]! } : { kind: 'equal', memberIds: rest } };
   }
-  const errors = allocation && c.net !== null ? validateAllocation(allocation, c.net, ids) : [];
+  const rule = sku && allocation && allocation.kind !== 'fixed' && mode !== 'quantity'
+    ? itemRuleSchema.safeParse({ sku, label: c.label, allocation })
+    : null;
+  const rememberRule = async () => {
+    if (!rule?.success || saving) return;
+    setSaving(true);
+    try {
+      await db.itemRules.put(rule.data);
+      setRuleStatus('saved');
+    } catch {
+      setRuleStatus('failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const errors = allocation && c.net !== null ? validateAllocation(allocation, c.net, ids, c.quantity ?? null) : [];
   // Live preview: each person's share in NT$ as typed, and what is still open.
   const preview = allocation && c.net !== null && errors.length === 0 ? allocate(c.net, allocation) : null;
   const shareOf = (m: string) => {
@@ -596,32 +663,38 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
     if (mode === 'shares' && next === 'percent') setWeights(sharesToPercent(weights));
     setMode(next);
   };
+  const validUnits = Object.values(units).every((count) => /^\d*$/.test(count) && Number.isSafeInteger(Number(count)));
+  const unitsLeft = (c.quantity ?? 0) - ids.reduce((total, m) => total + Number(units[m] || 0), 0);
   const percentLeft = mode === 'percent' ? 100 - ids.reduce((s, m) => s + Number(weights[m] || 0), 0) : 0;
   const fixedLeft = mode === 'fixed' && c.net !== null ? c.net - ids.reduce((s, m) => s + (fixed[m] ?? 0), 0) : 0;
 
   return (
     <Sheet open onClose={onClose} title={`${t('assign.custom')} · ${c.label}`}>
-      <div className="mb-3 flex gap-2" role="tablist">
-        {(['shares', 'percent', 'fixed'] as const).map((m) => (
+      <div className="mb-3 flex flex-wrap gap-2" role="tablist">
+        {modes.map((m) => (
           <Button key={m} role="tab" aria-selected={mode === m} variant={mode === m ? 'primary' : 'secondary'} onClick={() => switchMode(m)}>
             {t(`assign.${m}`)}
           </Button>
         ))}
       </div>
-      <p className="mb-2 text-xs text-muted">{mode === 'shares' ? t('assign.sharesHelp') : mode === 'percent' ? t('assign.percentHelp') : t('assign.fixedHelp')}</p>
+      <p className="mb-2 text-xs text-muted">{mode === 'shares' ? t('assign.sharesHelp') : mode === 'percent' ? t('assign.percentHelp') : mode === 'quantity' ? t('assign.quantityHelp', { n: c.quantity ?? 0 }) : t('assign.fixedHelp')}</p>
       <div className="flex flex-col gap-2">
         {session.members.map((m) => (
           <div key={m.personId} className="grid grid-cols-[auto_1fr_5.5rem] items-center gap-3">
-            <MemberChip member={m} active={mode === 'fixed' ? restIds.includes(m.personId) : Number(weights[m.personId] || 0) > 0} onClick={mode === 'fixed' ? () => setRestIds(restIds.includes(m.personId) ? restIds.filter((x) => x !== m.personId) : [...restIds, m.personId]) : undefined} />
+            <MemberChip member={m} active={mode === 'fixed' ? restIds.includes(m.personId) : Number((mode === 'quantity' ? units : weights)[m.personId] || 0) > 0} onClick={mode === 'fixed' ? () => setRestIds(restIds.includes(m.personId) ? restIds.filter((x) => x !== m.personId) : [...restIds, m.personId]) : undefined} />
             {mode === 'fixed' ? (
               <MoneyInput aria-label={m.name} value={fixed[m.personId] ?? null} onCommit={(v) => setFixed({ ...fixed, [m.personId]: v })} />
             ) : (
               <input
                 aria-label={m.name}
-                inputMode="decimal"
+                inputMode={mode === 'quantity' ? 'numeric' : 'decimal'}
                 className="min-h-11 rounded-control border border-line-strong px-3 text-right"
-                value={weights[m.personId] ?? ''}
-                onChange={(e) => setWeights({ ...weights, [m.personId]: e.target.value.normalize('NFKC').replace(/[^\d.]/g, '') })}
+                value={(mode === 'quantity' ? units : weights)[m.personId] ?? ''}
+                onChange={(e) => {
+                  const value = e.target.value.normalize('NFKC');
+                  if (mode === 'quantity') setUnits({ ...units, [m.personId]: value.trim().slice(0, 16) });
+                  else setWeights({ ...weights, [m.personId]: value.replace(/[^\d.]/g, '') });
+                }}
                 placeholder={mode === 'percent' ? '%' : '0'}
               />
             )}
@@ -631,6 +704,10 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
           </div>
         ))}
       </div>
+      {mode === 'quantity' && !validUnits && <p className="mt-2 text-sm text-warn-strong" role="status">{t('assign.unitsInvalid')}</p>}
+      {mode === 'quantity' && validUnits && unitsLeft !== 0 && <p className="mt-2 text-sm text-warn-strong" role="status">
+        {t(unitsLeft < 0 ? 'assign.unitsOver' : 'assign.unitsLeft', { n: Math.abs(unitsLeft) })}
+      </p>}
       {mode === 'percent' && percentLeft !== 0 && (
         <p className="mt-2 text-sm tabular-nums text-warn-strong" role="status">{t('assign.percentLeft', { n: Number(percentLeft.toFixed(1)) })}</p>
       )}
@@ -640,9 +717,20 @@ function CustomSheet({ c, session, t, onClose, onSave }: { c: Chargeable; sessio
         </p>
       )}
       {errors.length > 0 && !(mode === 'fixed' && fixedLeft < 0) && <p className="mt-2 text-sm text-danger">{t('assign.invalid', { message: errors.join('; ') })}</p>}
+      {rule?.success && (
+        <div className="mt-4 grid gap-2">
+          <Button disabled={saving || errors.length > 0} onClick={() => void rememberRule()}>{t('assign.saveRule', { sku: rule.data.sku })}</Button>
+          {ruleStatus && <p className="text-sm text-secondary" role="status">{t(ruleStatus === 'saved' ? 'assign.ruleSaved' : 'assign.ruleFailed')}</p>}
+        </div>
+      )}
+      {failed && <p role="alert" className="mt-2 text-sm text-danger">{t('assign.splitSaveFailed')}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" disabled={!allocation || errors.length > 0} onClick={() => allocation && onSave(allocation)}>
+        <Button variant="primary" disabled={saving || !allocation || errors.length > 0} onClick={async () => {
+          if (!allocation || saving) return;
+          setSaving(true);
+          try { setFailed(!(await onSave(allocation))); } finally { setSaving(false); }
+        }}>
           {t('common.save')}
         </Button>
       </div>

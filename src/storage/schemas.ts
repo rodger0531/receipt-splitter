@@ -29,12 +29,17 @@ export const presetSchema = z.object({
 const remainderSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('sole'), memberId: id }),
   z.object({ kind: z.literal('equal'), memberIds: z.array(id).check(z.minLength(1)) }),
-  z.object({ kind: z.literal('shares'), shares: z.array(z.object({ memberId: id, weight: z.int().check(z.positive()) })).check(z.minLength(1)) }),
+  z.object({ kind: z.literal('shares'), shares: z.array(z.object({ memberId: id, weight: z.int().check(z.positive()) })).check(z.minLength(1)), quantity: z.optional(z.int().check(z.refine((value) => value >= 2, 'at least two units'))) }),
 ]);
 export const allocationSchema = z.union([
   remainderSchema,
   z.object({ kind: z.literal('fixed'), fixed: z.array(z.object({ memberId: id, amount: money })), remainder: remainderSchema }),
 ]);
+export const itemRuleSchema = z.object({
+  sku: z.string().check(z.minLength(1), z.maxLength(20)),
+  label: z.string().check(z.maxLength(200)),
+  allocation: remainderSchema.check(z.refine((a) => a.kind !== 'shares' || a.quantity === undefined, 'rules use proportions')),
+});
 const assignmentSchema = z.object({ allocation: allocationSchema, origin: z.literal('manual') });
 
 export const lineSchema = z.object({
@@ -125,6 +130,7 @@ export const backupSchema = z.object({
   presets: z.array(presetSchema),
   sessions: z.array(sessionSchema),
   skuNames: z.array(skuNameSchema),
+  itemRules: z.optional(z.array(itemRuleSchema)),
   /** Added later: older backups have none (rebuilt from their sessions on restore). */
   prices: z.optional(z.array(priceRecordSchema)),
 });

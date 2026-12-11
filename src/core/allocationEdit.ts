@@ -67,12 +67,13 @@ export function percentToShares(pcts: { memberId: string; percent: number }[]): 
 }
 
 /** Editor values for a saved allocation, so a custom split reopens as it was saved (percent splits are stored as shares). */
-export function customEditorValues(a: Allocation | null): { mode: 'shares' | 'percent' | 'fixed'; weights: Record<string, string>; fixed: Record<string, number | null>; restIds: string[] } {
+export function customEditorValues(a: Allocation | null): { mode: 'shares' | 'percent' | 'fixed' | 'quantity'; weights: Record<string, string>; fixed: Record<string, number | null>; restIds: string[] } {
   const num = (w: number) => String(Number(w.toFixed(4)));
   const weightsOf = (r: RemainderAllocation): Record<string, string> =>
     r.kind === 'sole' ? { [r.memberId]: '1' } : r.kind === 'equal' ? Object.fromEntries(r.memberIds.map((m) => [m, '1'])) : Object.fromEntries(r.shares.map((s) => [s.memberId, num(s.weight)]));
   if (!a) return { mode: 'shares', weights: {}, fixed: {}, restIds: [] };
   if (a.kind === 'fixed') return { mode: 'fixed', weights: {}, fixed: Object.fromEntries(a.fixed.map((f) => [f.memberId, f.amount])), restIds: allocationMembers(a.remainder) };
+  if (a.kind === 'shares' && a.quantity !== undefined) return { mode: 'quantity', weights: weightsOf(a), fixed: {}, restIds: [] };
   // Percent splits are saved as shares in tenths of a percent (summing to 1000): reopen them as percent.
   if (a.kind === 'shares' && a.shares.reduce((s, x) => s + x.weight, 0) === 1000) {
     return { mode: 'percent', weights: Object.fromEntries(a.shares.map((s) => [s.memberId, num(s.weight / 10)])), fixed: {}, restIds: [] };
@@ -89,4 +90,11 @@ export function sharesToPercent(weights: Record<string, string>): Record<string,
   const largest = tenths.reduce((a, b) => (b[1] > a[1] ? b : a));
   largest[1] += 1000 - tenths.reduce((s, [, x]) => s + x, 0);
   return Object.fromEntries(tenths.map(([m, x]) => [m, String(x / 10)]));
+}
+
+export function quantityFromInput(entries: { memberId: string; text: string }[], quantity: number): Allocation | null {
+  if (!Number.isSafeInteger(quantity) || quantity < 2 || entries.some((entry) => !/^\d*$/.test(entry.text))) return null;
+  const shares = entries.map(({ memberId, text }) => ({ memberId, weight: Number(text) })).filter(({ weight }) => weight > 0);
+  if (shares.some(({ weight }) => !Number.isSafeInteger(weight)) || shares.reduce((sum, share) => sum + share.weight, 0) !== quantity) return null;
+  return { kind: 'shares', shares, quantity };
 }

@@ -31,6 +31,7 @@ export async function exportBackup(db: AppDB): Promise<Backup> {
     presets: await db.presets.toArray(),
     sessions: await db.sessions.toArray(),
     skuNames: await db.skuNames.toArray(),
+    itemRules: await db.itemRules.toArray(),
     prices: await db.prices.toArray(),
   };
 }
@@ -50,7 +51,7 @@ export function previewBackup(text: string): BackupPreview {
   const r = backupSchema.safeParse(json);
   if (!r.success) return { ok: false, errors: r.error.issues.slice(0, 10).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`) };
   const b = r.data;
-  for (const [name, rows, key] of [['people', b.people, 'id'], ['presets', b.presets, 'id'], ['sessions', b.sessions, 'id'], ['skuNames', b.skuNames, 'sku'], ['prices', b.prices ?? [], 'id']] as const) {
+  for (const [name, rows, key] of [['people', b.people, 'id'], ['presets', b.presets, 'id'], ['sessions', b.sessions, 'id'], ['skuNames', b.skuNames, 'sku'], ['itemRules', b.itemRules ?? [], 'sku'], ['prices', b.prices ?? [], 'id']] as const) {
     const keys = (rows as Record<string, string>[]).map((x) => x[key]);
     if (new Set(keys).size !== keys.length) return { ok: false, errors: [`${name}: duplicate ${key}`] };
   }
@@ -59,11 +60,11 @@ export function previewBackup(text: string): BackupPreview {
 
 /** Apply a validated backup in one transaction. 'merge' overwrites rows with the same id; 'replace' clears first (app settings such as retention are kept). */
 export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | 'replace'): Promise<void> {
-  await db.transaction('rw', [db.people, db.presets, db.sessions, db.overviews, db.skuNames, db.draftPhotos, db.settings, db.prices], async () => {
+  await db.transaction('rw', [db.people, db.presets, db.sessions, db.overviews, db.skuNames, db.draftPhotos, db.settings, db.prices, db.itemRules], async () => {
     if (mode === 'replace') {
       // Draft photos, session-scoped settings and the price history belong to the data being replaced (prices
       // cleared here say nothing about the backup's).
-      await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.overviews.clear(), db.skuNames.clear(), db.draftPhotos.clear(), db.prices.clear()]);
+      await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.overviews.clear(), db.skuNames.clear(), db.itemRules.clear(), db.draftPhotos.clear(), db.prices.clear()]);
       await db.settings.where('key').startsWith('payerForSession:').delete();
       await db.settings.delete(PRICES_CLEARED);
     }
@@ -72,6 +73,7 @@ export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | '
     await db.sessions.bulkPut(backup.sessions as never);
     await db.overviews.bulkPut((backup.sessions as Session[]).flatMap((s) => safeOverview(s) ?? []));
     await db.skuNames.bulkPut(backup.skuNames);
+    if (backup.itemRules?.length) await db.itemRules.bulkPut(backup.itemRules);
     // A session from the backup replaces the one here, and so do its prices.
     for (const s of backup.sessions) await db.prices.where('sessionId').equals(s.id).delete();
     if (backup.prices) {

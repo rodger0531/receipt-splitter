@@ -27,6 +27,7 @@ export function returnableLines(s: Session): { receiptId: string; line: ReceiptL
  * Null when nobody was on the line, or the proportions cannot be written as whole-number weights.
  */
 function refundAllocation(allocation: Allocation | null, net: Money): Allocation | null {
+  if (allocation?.kind === 'shares' && allocation.quantity !== undefined) return { kind: 'shares', shares: allocation.shares };
   if (!allocation || allocation.kind !== 'fixed') return allocation;
   const parts = [...allocate(net, allocation)].filter(([, v]) => v.n > 0n);
   const lcm = parts.reduce((l, [, v]) => (l * v.d) / gcd(l, v.d), 1n);

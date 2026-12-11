@@ -1,7 +1,8 @@
 // Suggested splits: how an item was split on earlier trips. Only ever a suggestion: nothing counts until accepted.
+import { validateAllocation } from './allocation.ts';
 import { sessionDay } from './factory.ts';
 import { itemKey } from './items.ts';
-import type { Allocation, ReceiptLine, Session } from './types.ts';
+import type { Allocation, ItemRule, ReceiptLine, Session } from './types.ts';
 
 /** Per item, its last few manual splits, newest first. */
 export type SplitHistory = Map<string, Allocation[]>;
@@ -46,7 +47,7 @@ export function splitHistory(sessions: readonly Session[], current: Pick<Session
   return history;
 }
 
-export type Suggestion = { allocation: Allocation; /** How many of the last few trips split it this way (1 = last time only). */ times: number };
+export type Suggestion = { allocation: Allocation; rule?: true; /** How many of the last few trips split it this way (1 = last time only). */ times: number };
 
 /**
  * The most recent split of this item, when it still applies: everyone in it is in this session, and it is not a
@@ -56,9 +57,15 @@ export function suggestFor(history: SplitHistory, line: Pick<ReceiptLine, 'sku' 
   const key = itemKey(line, merchant);
   const list = key ? history.get(key) : undefined;
   const newest = list?.[0];
-  if (!newest || newest.kind === 'fixed') return null;
+  if (!newest || newest.kind === 'fixed' || (newest.kind === 'shares' && newest.quantity !== undefined)) return null;
   const people = newest.kind === 'sole' ? [newest.memberId] : newest.kind === 'equal' ? newest.memberIds : newest.shares.map((s) => s.memberId);
   if (!people.every((id) => memberIds.includes(id))) return null;
   const c = canonical(newest);
   return { allocation: newest, times: list.filter((a) => canonical(a) === c).length };
+}
+
+export function suggestRule(rule: ItemRule | undefined, memberIds: readonly string[]): Suggestion | null {
+  return rule && validateAllocation(rule.allocation, 0, memberIds, null).length === 0
+    ? { allocation: rule.allocation, rule: true, times: 0 }
+    : null;
 }

@@ -24,9 +24,11 @@ export type Member = { personId: string; name: string; initials: string; color: 
 export type Allocation =
   | { kind: 'sole'; memberId: string }
   | { kind: 'equal'; memberIds: string[] }
-  | { kind: 'shares'; shares: { memberId: string; weight: number }[] }
+  | { kind: 'shares'; shares: { memberId: string; weight: number }[]; quantity?: number }
   | { kind: 'fixed'; fixed: { memberId: string; amount: Money }[]; remainder: RemainderAllocation };
 export type RemainderAllocation = Exclude<Allocation, { kind: 'fixed' }>;
+
+export type ItemRule = { sku: string; label: string; allocation: RemainderAllocation };
 
 export type Assignment = { allocation: Allocation; origin: 'manual' };
 
