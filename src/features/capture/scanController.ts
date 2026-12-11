@@ -74,8 +74,8 @@ export function createScanController<E extends Engine>({ createEngine, read, sav
     if (photos && active) void scan(photos);
   }
 
-  async function scan(photos: DraftPhoto[]) {
-    if (!active || !photos.length) return;
+  async function scan(photos: DraftPhoto[], atRevision = revision) {
+    if (!active || atRevision !== revision || !photos.length) return;
     const version = ++revision;
     if (run || state.saving) {
       queued = photos;
@@ -139,6 +139,7 @@ export function createScanController<E extends Engine>({ createEngine, read, sav
       revision++;
       queued = null;
       update({ result: null });
+      return revision;
     },
     cancel() {
       if (!run) return;

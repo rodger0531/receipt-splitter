@@ -7,7 +7,7 @@ export function SaveErrors({ id }: { id: string }) {
   const t = useT();
   if (!edits?.length) return null;
   return (
-    <aside className="mx-auto flex w-full max-w-lg flex-col gap-2 px-4 pt-2">
+    <aside className="fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-40 mx-auto flex max-h-[40dvh] w-full max-w-lg flex-col gap-2 overflow-y-auto px-4">
       {edits.map(({ key, issue, retry }) => (
         <div key={key} className="rounded-control bg-danger-soft p-3 text-sm text-danger-deep">
           <p role="alert">{t(issue === 'refund' ? 'return.tooMuch' : `save.${issue}`)}</p>

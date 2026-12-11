@@ -115,9 +115,8 @@ export function CommitInput({ value, onCommit, className, ...p }: { value: strin
   const [draft, setDraft] = useState(value);
   const [prev, setPrev] = useState(value);
   if (value !== prev) {
-    // External change (e.g. another edit saved): show it.
     setPrev(value);
-    setDraft(value);
+    if (draft === prev || draft === value) setDraft(value);
   }
   return (
     <input
@@ -139,8 +138,10 @@ export function MoneyInput({ value, onCommit, allowNull = true, ...p }: { value:
   const [prev, setPrev] = useState(shown);
   if (shown !== prev) {
     setPrev(shown);
-    setDraft(shown);
-    setBad(false);
+    if (draft === prev || (draft.trim() && parseMoney(draft) === value)) {
+      setDraft(shown);
+      setBad(false);
+    }
   }
   const commit = () => {
     if (draft.trim() === '') {

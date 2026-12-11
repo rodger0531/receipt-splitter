@@ -42,7 +42,7 @@ export function useLongPress(onLongPress: () => void, ms = 550) {
       if (!fired.current) fire();
     },
     onClickCapture: (e: React.MouseEvent) => {
-      if (!fired.current) return;
+      if (!fired.current || e.detail === 0) return;
       fired.current = false;
       e.preventDefault();
       e.stopPropagation();

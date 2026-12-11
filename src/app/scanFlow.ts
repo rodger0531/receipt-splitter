@@ -44,7 +44,6 @@ export async function acceptReceipts(sessionId: string, receipts: Receipt[], cur
   if (!current()) return null;
   let added: string[] = [];
   const saved = await mutateSession(sessionId, (s) => {
-    if (!current()) return false;
     const isMember = !!payer && s.members.some((m) => m.personId === payer);
     const present = new Set(s.receipts.map((r) => r.id));
     const invoices = new Set(s.receipts.map((r) => r.invoiceNumber).filter(Boolean));
@@ -66,6 +65,6 @@ export async function acceptReceipts(sessionId: string, receipts: Receipt[], cur
     s.receipts.push(...accepted);
     if (!s.name.trim()) s.name = suggestedSessionName(s) ?? '';
     added = accepted.map((r) => r.id);
-  }, { retain: false });
+  }, { retain: false, current });
   return saved ? added : null;
 }

@@ -5,7 +5,7 @@ import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { db, AppDB } from '../../src/storage/db.ts';
 import { deleteSession, addDraftPhoto, saveSession, setSetting, duplicateSession, purgeDraftPhotos, clearPriceHistory, savePerson } from '../../src/storage/repo.ts';
 import { exportBackup, restoreBackup, previewBackup } from '../../src/storage/backup.ts';
-import { mutateSession } from '../../src/app/data.ts';
+import { dismissFailedEdit, mutateSession, useFailedEdits } from '../../src/app/data.ts';
 import type { Session, Person } from '../../src/core/types.ts';
 import Dexie from 'dexie';
 import { sharesFromInput } from '../../src/core/allocationEdit.ts';
@@ -57,7 +57,49 @@ describe('concurrent edits', () => {
   test('a failed save reports false', async () => {
     const s = await saveSession(db, newSession());
     expect(await mutateSession(s.id, (x) => void ((x as { currency: string }).currency = 'USD'))).toBe(false);
+    const failed = useFailedEdits.getState()[s.id]?.[0];
+    expect(failed?.issue).toBe('invalid');
+    dismissFailedEdit(s.id, failed!.key);
   });
+  test('a quota error keeps the mutation available, and retry persists it once', async () => {
+    const session = await saveSession(db, newSession());
+    const fail = () => { throw new DOMException('out of space', 'QuotaExceededError'); };
+    db.sessions.hook('updating', fail);
+    try {
+      expect(await mutateSession(session.id, (s) => void (s.name = 'Draft'))).toBe(false);
+      expect((await db.sessions.get(session.id))?.name).toBe('');
+    } finally {
+      db.sessions.hook('updating').unsubscribe(fail);
+    }
+    const pending = useFailedEdits.getState()[session.id]?.[0];
+    expect(pending?.issue).toBe('quota');
+    expect(await pending?.retry()).toBe(true);
+    expect((await db.sessions.get(session.id))?.name).toBe('Draft');
+    expect(useFailedEdits.getState()[session.id]).toEqual([]);
+  });
+  test('an invalidated scan aborts before its session write commits', async () => {
+    const session = await saveSession(db, newSession());
+    let current = true;
+    const invalidate = () => { current = false; };
+    db.sessions.hook('updating', invalidate);
+    try {
+      expect(await mutateSession(session.id, (s) => void (s.name = 'Aborted scan'), { retain: false, current: () => current })).toBe(false);
+    } finally {
+      db.sessions.hook('updating').unsubscribe(invalidate);
+    }
+    expect((await db.sessions.get(session.id))?.name).toBe('');
+  });
+  test('a removed trip does not get recreated by a pending edit', async () => {
+    const session = await saveSession(db, newSession());
+    await deleteSession(db, session.id);
+    expect(await mutateSession(session.id, (s) => void (s.name = 'Draft'))).toBe(false);
+    const pending = useFailedEdits.getState()[session.id]?.[0];
+    expect(pending?.issue).toBe('missing');
+    expect(await pending?.retry()).toBe(false);
+    expect(await db.sessions.get(session.id)).toBeUndefined();
+    dismissFailedEdit(session.id, pending!.key);
+  });
+
 });
 
 describe('storage', () => {

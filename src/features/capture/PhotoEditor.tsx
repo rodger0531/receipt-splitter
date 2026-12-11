@@ -43,7 +43,7 @@ export function PhotoEditor({ photo, onClose, onReplace, onRetake }: {
             style={{ top: `${crop.top}%`, right: `${crop.right}%`, bottom: `${crop.bottom}%`, left: `${crop.left}%` }} />}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <Button disabled={busy} onClick={() => { setTurns((value) => (value + 1) % 4); setCrop(emptyCrop); }}>{t('capture.rotatePhoto')}</Button>
+          <Button disabled={busy} onClick={() => { setTurns((value) => (value + 1) % 4); setCrop(({ top, right, bottom, left }) => ({ top: left, right: top, bottom: right, left: bottom })); }}>{t('capture.rotatePhoto')}</Button>
           <Button disabled={busy} aria-expanded={cropping} onClick={() => setCropping(!cropping)}>{t('capture.cropPhoto')}</Button>
           <PhotoPicker camera disabled={busy} className="bg-card ring-1 ring-line-strong" onFiles={([file]) => { if (file) void change(() => onRetake(photo, file)); }}>
             {t('capture.retakePhoto')}

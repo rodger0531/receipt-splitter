@@ -1,7 +1,8 @@
 // React-facing data helpers on top of the repo.
 import { toast } from '../components/ui.tsx';
 import { translate, useLang } from './i18n.ts';
-import { ZodError } from 'zod';
+import { $ZodError } from 'zod/v4/core';
+import Dexie from 'dexie';
 import { create } from 'zustand';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Session } from '../core/types.ts';
@@ -20,7 +21,7 @@ let editKey = 0;
 
 export function saveIssue(error: unknown): SaveIssue {
   if (error instanceof RefundTooLargeError) return 'refund';
-  if (error instanceof ZodError) return 'invalid';
+  if (error instanceof $ZodError) return 'invalid';
   if (error instanceof Error && error.name === 'QuotaExceededError') return 'quota';
   return 'unavailable';
 }
@@ -30,26 +31,26 @@ export function dismissFailedEdit(id: string, key: number) {
 }
 
 /** Apply edits to the latest saved state. Keep failed edits in memory for an explicit retry. */
-export async function mutateSession(id: string, recipe: (s: Session) => void | false, { retain = true }: { retain?: boolean } = {}): Promise<boolean> {
+export async function mutateSession(id: string, recipe: (s: Session) => void, { retain = true, current = () => true }: { retain?: boolean; current?: () => boolean } = {}): Promise<boolean> {
   const key = ++editKey;
   let base: Session | undefined;
+  let retrying = false;
   async function attempt(retry: boolean): Promise<boolean> {
     let issue: SaveIssue = 'missing';
     try {
       const saved = await db.transaction('rw', [db.sessions, db.overviews, db.prices, db.settings], async () => {
-        const current = await db.sessions.get(id);
-        if (!current) return false;
-        if (retry && base && JSON.stringify(base) !== JSON.stringify(current)) {
+        const stored = await db.sessions.get(id);
+        if (!current()) return null;
+        if (!stored) return false;
+        if (retry && base && JSON.stringify(base) !== JSON.stringify(stored)) {
           issue = 'changed';
           return false;
         }
-        base = current;
-        const next = structuredClone(current);
-        if (recipe(next) === false) {
-          issue = 'changed';
-          return null;
-        }
+        base = stored;
+        const next = structuredClone(stored);
+        recipe(next);
         await saveSession(db, next);
+        if (!current()) Dexie.currentTransaction?.abort();
         return true;
       });
       if (saved === null) return false;
@@ -58,6 +59,7 @@ export async function mutateSession(id: string, recipe: (s: Session) => void | f
         return true;
       }
     } catch (error) {
+      if (!current()) return false;
       issue = saveIssue(error);
     }
     if (!retain) {
@@ -66,7 +68,11 @@ export async function mutateSession(id: string, recipe: (s: Session) => void | f
     }
     useFailedEdits.setState((state) => {
       const edits = (state[id] ?? []).filter((edit) => edit.key !== key);
-      return { [id]: [...edits, { key, issue, retry: () => attempt(true) }] };
+      return { [id]: [...edits, { key, issue, retry: async () => {
+        if (retrying) return false;
+        retrying = true;
+        try { return await attempt(true); } finally { retrying = false; }
+      } }] };
     });
     return false;
   }

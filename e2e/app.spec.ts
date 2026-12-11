@@ -165,7 +165,7 @@ test('assign: each receipt folds away on its own', async ({ page }) => {
 test('home: the backup reminder sits below the sessions', async ({ page }) => {
   await seedPeopleAndSession(page);
   await page.goto('./');
-  const session = page.getByRole('button', { name: /E2E trip/ });
+  const session = page.getByRole('button', { name: 'E2E trip', exact: true });
   const reminder = page.getByText('請定期備份');
   await expect(session).toBeVisible();
   await expect(reminder).toBeVisible();
@@ -359,12 +359,16 @@ test('e-invoice QR codes: another shop\'s invoice becomes the receipt', async ({
   await page.getByLabel('商店').fill('巷口超市');
   await page.getByLabel('商店').blur();
   await expect(page.getByRole('heading', { name: /巷口超市/ })).toBeVisible();
-  // A new session, unnamed: the same seller's invoice comes in under that name, and names the session.
+  // In a new session the same invoice needs an explicit override before it can be added.
   await page.goto('./#/new');
   await page.getByRole('button', { name: 'R', exact: true }).click();
   await page.getByRole('button', { name: '建立' }).click();
   await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(invoiceImage);
-  await expect(page.getByText('已加入 1 張收據')).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByText(/可能與.*重複/)).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole('button', { name: '加入分帳' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: '仍要加入這張收據' }).check();
+  await page.getByRole('button', { name: '加入分帳' }).click();
+  await expect(page.getByText('已加入 1 張收據')).toBeVisible();
   await expect(page.getByText(/1\. 巷口超市/)).toBeVisible();
   await expect(page.getByLabel('名稱')).toHaveValue('巷口超市 12/05');
   noExternal();
@@ -700,4 +704,123 @@ test('a page whose code failed to load shows the error, and loads once left and 
   await expect(page.getByRole('button', { name: '新增分帳（自選成員）' })).toBeVisible();
   await page.getByRole('button', { name: '設定' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
+});
+
+test('home: resume goes straight to capture, trip menus open by keyboard, and quick expenses settle', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.goto('./#/');
+  const item = page.getByRole('listitem').filter({ hasText: 'E2E trip' });
+  await item.getByRole('button', { name: /的行程選單/ }).press('Enter');
+  const menu = page.getByRole('dialog', { name: 'E2E trip' });
+  await expect(menu.getByRole('button', { name: '複製一份' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await item.getByRole('button', { name: /繼續/ }).click();
+  await expect(page).toHaveURL(/\/capture$/);
+
+  await page.goto('./#/');
+  await page.getByRole('button', { name: '快速記帳' }).click();
+  const form = page.getByRole('dialog', { name: '快速記帳' });
+  await form.getByLabel('支出名稱').fill('停車');
+  await form.getByLabel('金額').fill('100');
+  await form.getByLabel('誰先付？').selectOption({ label: 'R (R)' });
+  for (const person of ['R', 'J']) await form.getByRole('button', { name: person, exact: true }).click();
+  await form.getByRole('button', { name: '儲存並結算' }).click();
+  await expect(page.getByRole('heading', { name: '1 筆待付款' })).toBeVisible();
+  await expect(page.getByText('NT$50', { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: '標記 J → R 已轉帳' }).click();
+  await expect(page.getByRole('heading', { name: '已全數付清' })).toBeVisible();
+  await page.goto('./#/');
+  await expect(page.getByRole('listitem').filter({ hasText: '停車' }).getByText('已全數付清')).toBeVisible();
+});
+
+test('settlement blockers focus the missing amount, then its assignment', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  const tripUrl = page.url();
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await page.getByRole('button', { name: '新增品項' }).click();
+  const description = page.getByLabel('品名');
+  await description.fill('測試品項');
+  await description.blur();
+  await expect(page.getByRole('button', { name: /測試品項.*金額未知/ })).toBeVisible();
+  await page.goto(`${tripUrl}/settle`);
+  await page.getByRole('button', { name: '前往', exact: true }).click();
+  const amount = page.getByLabel('金額', { exact: true });
+  await expect(amount).toBeFocused();
+  await amount.fill('60');
+  await amount.blur();
+  await expect(page.getByText('NT$60', { exact: true }).first()).toBeVisible();
+  await page.goto(`${tripUrl}/settle`);
+  await page.getByRole('listitem').filter({ hasText: /未分配/ }).getByRole('button', { name: '前往' }).click();
+  await expect(page.locator('[id^="fix-assignment:"]').getByRole('button', { name: 'R', exact: true })).toBeFocused();
+});
+
+test('assign: quantity splits, saved rules, and undoing a bulk assignment', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await addLine(page, '瓶裝飲料', '60');
+  await page.getByLabel('數量', { exact: true }).fill('6');
+  await page.getByLabel('數量', { exact: true }).blur();
+  await page.getByLabel('商品編號', { exact: true }).fill('1234');
+  await page.getByLabel('商品編號', { exact: true }).blur();
+  await addLine(page, '水果', '40');
+  await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
+  await page.getByRole('button', { name: '分配品項' }).last().click();
+  const drinks = page.locator('section').filter({ has: page.getByText('瓶裝飲料', { exact: true }) }).last();
+  await drinks.getByRole('button', { name: '自訂比例' }).click();
+  let custom = page.getByRole('dialog', { name: /自訂比例/ });
+  await custom.getByRole('tab', { name: '按件數' }).click();
+  await custom.getByRole('textbox', { name: 'R' }).fill('2');
+  await custom.getByRole('textbox', { name: 'J' }).fill('4');
+  await custom.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(drinks).toContainText('J × 4 件');
+  await drinks.getByRole('button', { name: '自訂比例' }).click();
+  custom = page.getByRole('dialog', { name: /自訂比例/ });
+  await expect(custom.getByRole('textbox', { name: 'J' })).toHaveValue('4');
+  await custom.getByRole('tab', { name: '份數' }).click();
+  await custom.getByRole('textbox', { name: 'J' }).fill('1');
+  await custom.getByRole('button', { name: /儲存供下次使用/ }).click();
+  await expect(custom.getByRole('status')).toContainText('規則已儲存');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: '多選' }).click();
+  await page.getByRole('checkbox', { name: '瓶裝飲料' }).check();
+  await page.getByRole('checkbox', { name: '水果' }).check();
+  await page.getByRole('button', { name: 'R', exact: true }).last().click();
+  await page.getByRole('button', { name: '套用', exact: true }).click();
+  await expect(page.getByText('已變更 2 筆分配')).toBeVisible();
+  await page.getByRole('button', { name: '復原', exact: true }).click();
+  await expect(drinks).toContainText('J × 4 件');
+  await page.goto('./#/settings');
+  await expect(page.getByRole('heading', { name: '已儲存的品項規則' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '移除品項 1234 的規則' })).toBeVisible();
+});
+
+test('capture: rotate, crop, and replace a pending photo in place', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.goto(`${page.url()}/capture`);
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 96;
+    canvas.getContext('2d')!.fillRect(4, 4, 60, 20);
+    return canvas.toDataURL('image/jpeg').split(',')[1]!;
+  });
+  await page.getByLabel('選擇照片', { exact: true }).setInputFiles({ name: 'pending.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg, 'base64') });
+  await page.getByRole('button', { name: '取消辨識' }).click();
+  const thumbnail = page.getByRole('img', { name: '1', exact: true });
+  await expect(thumbnail).toHaveJSProperty('naturalWidth', 160);
+  await page.getByRole('button', { name: '編輯照片 1' }).click();
+  const editor = page.getByRole('dialog', { name: '編輯照片' });
+  await editor.getByRole('button', { name: '旋轉 90°' }).click();
+  await editor.getByRole('button', { name: '裁切邊緣' }).click();
+  await editor.getByRole('slider', { name: /左側/ }).fill('25');
+  await editor.getByRole('button', { name: '儲存照片編輯' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(thumbnail).toHaveJSProperty('naturalWidth', 72);
+  await expect(thumbnail).toHaveJSProperty('naturalHeight', 160);
+  await page.getByRole('button', { name: '編輯照片 1' }).click();
+  await editor.locator('label', { hasText: '選擇替換照片' }).locator('input').setInputFiles(receiptImage);
+  await expect(editor).toHaveCount(0);
+  await expect(thumbnail).not.toHaveJSProperty('naturalWidth', 72);
+  await expect(page.getByRole('button', { name: /編輯照片/ })).toHaveCount(1);
 });

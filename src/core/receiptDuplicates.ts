@@ -19,7 +19,7 @@ function signature(receipt: Receipt): Map<string, number> {
 
 export function likelyReceiptDuplicate(receipt: Receipt, sessions: readonly Session[], currentId: string): DuplicateMatch | undefined {
   const date = receipt.date;
-  const total = receiptTotal(receipt);
+  const total = receipt.printedTotal ?? receiptTotal(receipt);
   const shop = normalized(receipt.merchant);
   const items = signature(receipt);
   let best: DuplicateMatch | undefined;
@@ -29,7 +29,7 @@ export function likelyReceiptDuplicate(receipt: Receipt, sessions: readonly Sess
     for (const previous of session.receipts) {
       const match = { tripId: session.id, receiptId: previous.id, name: session.name || previous.merchant, date: previous.date ?? session.date ?? '' };
       if (receipt.invoiceNumber && receipt.invoiceNumber === previous.invoiceNumber) return match;
-      if (!date || total === null || total <= 0 || !items.size || previous.date !== date || receiptTotal(previous) !== total ||
+      if (!date || total === null || total <= 0 || !items.size || previous.date !== date || (previous.printedTotal ?? receiptTotal(previous)) !== total ||
         (receipt.sellerId && previous.sellerId ? receipt.sellerId !== previous.sellerId : !shop || shop !== normalized(previous.merchant))) continue;
       const prior = signature(previous);
       let overlap = 0;

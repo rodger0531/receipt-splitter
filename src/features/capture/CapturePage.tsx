@@ -35,7 +35,7 @@ export function CapturePage({ id }: { id: string }) {
   const [order, setLocalOrder] = useState<string[] | null>(null);
   const setOrder = (ids: string[]) => {
     setLocalOrder(ids);
-    void saveCaptureOrder(db, id, ids);
+    void saveCaptureOrder(db, id, ids).catch(() => toast(t('save.unavailable')));
   };
   const pending = useLiveQuery(() => pendingPhotos(id), [id]);
   const photos = pending && (order ? [...order.map((pid) => pending.find((p) => p.id === pid)).filter((p) => !!p), ...pending.filter((p) => !order.includes(p.id))] : pending);
@@ -78,7 +78,7 @@ export function CapturePage({ id }: { id: string }) {
     if (uploadingRef.current) return;
     uploadingRef.current = true;
     setUploading(true);
-    scanner.invalidate();
+    const revision = scanner.invalidate();
     try {
       for (const f of await addPhotos(id, files)) toast(t(f.key, { name: f.name }));
       if (left.current) return;
@@ -86,7 +86,10 @@ export function CapturePage({ id }: { id: string }) {
       const order = new Map(photos?.map((p, i) => [p.id, i]));
       all.sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
       setOrder(all.map((p) => p.id));
-      if (!left.current) scan(all);
+      setAllowed(new Set());
+      if (!left.current) void scanner.scan(all, revision);
+    } catch {
+      toast(t('save.unavailable'));
     } finally {
       uploadingRef.current = false;
       if (!left.current) setUploading(false);
@@ -118,9 +121,13 @@ export function CapturePage({ id }: { id: string }) {
     scanner.invalidate();
   };
   const remove = async (pid: string) => {
-    await db.draftPhotos.delete(pid);
-    setOrder((photos ?? []).map((p) => p.id).filter((x) => x !== pid));
-    scanner.invalidate();
+    try {
+      await db.draftPhotos.delete(pid);
+      setOrder((photos ?? []).map((p) => p.id).filter((x) => x !== pid));
+      scanner.invalidate();
+    } catch {
+      toast(t('save.unavailable'));
+    }
   };
   const selected = new Set(results?.filter((receipt) => !result?.duplicates.has(receipt.id) || allowed.has(receipt.id)).map((receipt) => receipt.id));
   if (session === null) return <MissingSession t={t} />;
