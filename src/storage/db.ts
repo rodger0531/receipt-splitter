@@ -1,5 +1,6 @@
 // IndexedDB via Dexie. Everything stays in this browser on this device.
 import Dexie, { type EntityTable } from 'dexie';
+import { splitSummary, type SplitSummary } from '../core/learn.ts';
 import { itemKey } from '../core/items.ts';
 import { sessionOverview, type SessionOverview } from '../core/overview.ts';
 import { priceRecords, type PriceRecord } from '../core/prices.ts';
@@ -25,6 +26,7 @@ export class AppDB extends Dexie {
   draftPhotos!: EntityTable<DraftPhoto, 'id'>;
   settings!: EntityTable<Setting, 'key'>;
   prices!: EntityTable<PriceRecord, 'id'>;
+  splits!: EntityTable<SplitSummary, 'id'>;
   overviews!: EntityTable<SessionOverview, 'id'>;
 
   constructor(name = 'receipt-splitter') {
@@ -70,6 +72,17 @@ export class AppDB extends Dexie {
         await tx.table('overviews').bulkPut(sessions.flatMap((s) => safeOverview(s) ?? []));
       });
     this.version(6).stores({ itemRules: 'sku' });
+    this.version(7).stores({ splits: 'id, *items' }).upgrade(async (tx) => {
+      const rows: SplitSummary[] = [];
+      await tx.table<Session>('sessions').each((s) => {
+        try {
+          rows.push(splitSummary(s));
+        } catch {
+          console.warn('Skipping unreadable split history', s.id);
+        }
+      });
+      await tx.table('splits').bulkPut(rows);
+    });
     this.draftPhotos.hook('reading', (p: DraftPhoto | StoredPhoto | undefined): DraftPhoto | undefined => {
       if (!p || !('bytes' in p)) return p;
       const { bytes, type, ...photo } = p;

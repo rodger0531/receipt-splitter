@@ -2,6 +2,7 @@
 import { localDate, memberFromPerson, newId, newSession, nowIso } from '../core/factory.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
 import { OVERVIEW_VERSION, sessionOverview } from '../core/overview.ts';
+import { splitHistory, splitSummary } from '../core/learn.ts';
 import { priceRecords } from '../core/prices.ts';
 import { invalidPicks, type ReturnPick } from '../core/returns.ts';
 import { receiptStatus } from '../core/session.ts';
@@ -59,9 +60,20 @@ export async function savePreset(db: AppDB, p: Preset): Promise<Preset> {
 
 // ---- sessions -------------------------------------------------------------
 
+export async function loadSplitHistory(db: AppDB, id: string, day: string, keys: string[]) {
+  // Dexie observes range endpoints too. Keep [key, id, 0] strictly between the ranges.
+  const matches = await Promise.all(keys.flatMap((key) => [
+    db.splits.where('items').between([key], [key, id]).primaryKeys(),
+    db.splits.where('items').between([key, id, 1], [key, []]).primaryKeys(),
+  ]));
+  const ids = [...new Set(matches.flat())].sort();
+  const rows = await db.splits.bulkGet(ids);
+  return splitHistory(rows.filter((row) => row !== undefined), id, day, keys);
+}
+
 export type SessionEdit = 'full' | 'assignments';
 export const sessionTables = (db: AppDB, edit: SessionEdit) =>
-  edit === 'assignments' ? [db.sessions, db.overviews] : [db.sessions, db.overviews, db.prices, db.settings];
+  edit === 'assignments' ? [db.sessions, db.splits, db.overviews] : [db.sessions, db.splits, db.overviews, db.prices, db.settings];
 
 export async function saveSession(db: AppDB, s: Session, edit: SessionEdit = 'full'): Promise<Session> {
   const session = { ...s, updatedAt: nowIso() };
@@ -71,6 +83,7 @@ export async function saveSession(db: AppDB, s: Session, edit: SessionEdit = 'fu
     // one after the other, and so is an edit to a refund on its receipt.
     if (session.returnOf) await checkRefunds(db, session);
     await db.sessions.put(session);
+    await db.splits.put(splitSummary(session));
     await db.overviews.put(sessionOverview(session));
     if (edit === 'full') await syncPrices(db, session);
   });
@@ -183,16 +196,18 @@ export async function duplicateSession(db: AppDB, id: string): Promise<Session> 
     for (const a of r.adjustments) a.id = newId();
   }
   sessionSchema.parse(copy);
-  await db.transaction('rw', db.sessions, db.overviews, async () => {
+  await db.transaction('rw', db.sessions, db.splits, db.overviews, async () => {
     await db.sessions.add(copy);
+    await db.splits.put(splitSummary(copy));
     await db.overviews.put(sessionOverview(copy));
   });
   return copy;
 }
 
 export async function deleteSession(db: AppDB, id: string): Promise<void> {
-  await db.transaction('rw', [db.sessions, db.overviews, db.draftPhotos, db.settings], async () => {
+  await db.transaction('rw', [db.sessions, db.splits, db.overviews, db.draftPhotos, db.settings], async () => {
     await db.sessions.delete(id);
+    await db.splits.delete(id);
     await db.overviews.delete(id);
     await db.draftPhotos.where('sessionId').equals(id).delete();
     await db.settings.delete(`payerForSession:${id}`);

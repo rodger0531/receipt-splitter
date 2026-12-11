@@ -1,7 +1,7 @@
 // Suggested splits from earlier sessions.
 import { describe, expect, test } from 'vitest';
-import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
-import { splitHistory, suggestFor } from '../../src/core/learn.ts';
+import { newLine, newReceipt, newSession, sessionDay } from '../../src/core/factory.ts';
+import { splitHistory as collect, splitSummary, suggestFor } from '../../src/core/learn.ts';
 import type { Allocation, Session } from '../../src/core/types.ts';
 
 const milk = (allocation: Allocation | null, sku: string | null = '123', description = '鮮奶') =>
@@ -10,6 +10,11 @@ const trip = (date: string, ...lines: ReturnType<typeof milk>[]): Session => new
 const sole = (memberId: string): Allocation => ({ kind: 'sole', memberId });
 const now = { id: 'current', date: '2026-12-07', createdAt: '2026-12-07T02:00:00.000Z' };
 const numbered = { sku: '123', description: '' };
+
+function splitHistory(sessions: Session[], current: Pick<Session, 'id' | 'date' | 'createdAt'>) {
+  const summaries = sessions.map(splitSummary);
+  return collect(summaries, current.id, sessionDay(current), summaries.flatMap((s) => [...s.splits.keys()]));
+}
 
 describe('suggested splits', () => {
   test('the newest split, and how many of the last trips agree', () => {

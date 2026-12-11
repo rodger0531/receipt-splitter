@@ -23,26 +23,43 @@ function canonical(a: Allocation): string {
   }
 }
 
-/**
- * Splits from the trips up to this one (other sessions on or before its day; returns excluded), newest first. A trip
- * entered late never learns from purchases made after it.
- */
-export function splitHistory(sessions: readonly Session[], current: Pick<Session, 'id' | 'date' | 'createdAt'>): SplitHistory {
-  const history: SplitHistory = new Map();
-  const day = sessionDay(current);
-  const others = sessions
-    .filter((s) => s.id !== current.id && !s.returnOf && sessionDay(s) <= day)
-    .sort((a, b) => sessionDay(b).localeCompare(sessionDay(a)) || b.updatedAt.localeCompare(a.updatedAt));
-  for (const s of others) {
+export type SplitSummary = Pick<Session, 'id' | 'date' | 'createdAt' | 'updatedAt'> & {
+  items: [key: string, sessionId: string, marker: 0][];
+  splits: SplitHistory;
+};
+
+export function splitSummary(s: Session): SplitSummary {
+  const splits: SplitHistory = new Map();
+  if (!s.returnOf) {
     for (const r of s.receipts) {
-      for (const l of r.lines) {
-        if (l.kind !== 'item' || !l.assignment) continue;
-        const key = itemKey(l, r.merchant);
+      for (const line of r.lines) {
+        if (line.kind !== 'item' || !line.assignment) continue;
+        const key = itemKey(line, r.merchant);
         if (!key) continue;
-        const list = history.get(key) ?? [];
-        if (list.length < KEEP) history.set(key, [...list, l.assignment.allocation]);
+        const list = splits.get(key) ?? [];
+        if (list.length < KEEP) splits.set(key, [...list, line.assignment.allocation]);
       }
     }
+  }
+  const items: SplitSummary['items'] = Array.from(splits.keys(), (key) => [key, s.id, 0]);
+  return { id: s.id, date: s.date, createdAt: s.createdAt, updatedAt: s.updatedAt, items, splits };
+}
+
+/** A trip entered late never learns from purchases made after it. */
+export function splitHistory(summaries: readonly SplitSummary[], id: string, day: string, keys: readonly string[]): SplitHistory {
+  const history: SplitHistory = new Map();
+  const wanted = new Set(keys);
+  const others = summaries
+    .filter((s) => s.id !== id && sessionDay(s) <= day)
+    .sort((a, b) => sessionDay(b).localeCompare(sessionDay(a)) || b.updatedAt.localeCompare(a.updatedAt));
+  for (const s of others) {
+    for (const [key, allocations] of s.splits) {
+      if (!wanted.has(key)) continue;
+      const list = [...(history.get(key) ?? []), ...allocations].slice(0, KEEP);
+      history.set(key, list);
+      if (list.length === KEEP) wanted.delete(key);
+    }
+    if (!wanted.size) break;
   }
   return history;
 }

@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { splitHistory, suggestFor, suggestRule, type Suggestion } from '../../core/learn.ts';
+import { itemKey } from '../../core/items.ts';
+import { sessionDay } from '../../core/factory.ts';
+import { loadSplitHistory } from '../../storage/repo.ts';
+import { suggestFor, suggestRule, type Suggestion } from '../../core/learn.ts';
 import { itemRuleSchema } from '../../storage/schemas.ts';
 import { db } from '../../storage/db.ts';
 import { returnedLines } from '../../core/returns.ts';
@@ -55,13 +58,22 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
     setSelected(new Set());
   };
   const [brushPick, setBrush] = useState<string | null>(null);
-  // The other sessions, for splits from earlier trips (suggested, never applied on their own). Queried around this
-  // session's key, so taps here (saves to this session) do not read the whole history again.
-  const others = useLiveQuery(() => db.sessions.where('id').notEqual(id).toArray(), [id]);
-  const history = useMemo(() => (others && session ? splitHistory(others, session) : new Map()), [others, session?.id, session?.date, session?.createdAt]); // eslint-disable-line react-hooks/exhaustive-deps -- only the day matters
+  const day = session ? sessionDay(session) : '';
+  const keys = new Set<string>();
+  const skus = new Set<string>();
+  for (const r of session?.receipts ?? []) {
+    for (const line of r.lines) {
+      if (line.kind !== 'item') continue;
+      const sku = line.sku?.trim();
+      if (sku) skus.add(sku);
+      const key = itemKey(line, r.merchant);
+      if (key) keys.add(key);
+    }
+  }
+  const items = JSON.stringify([...keys].sort());
+  const history = useLiveQuery(() => loadSplitHistory(db, id, day, JSON.parse(items)), [id, day, items]);
   const returns = useReturnsOf(id);
-  const skus = [...new Set(session?.receipts.flatMap((r) => r.lines.filter((line) => line.kind === 'item').map((line) => line.sku?.trim()).filter((sku): sku is string => Boolean(sku))) ?? [])].sort();
-  const skuKey = JSON.stringify(skus);
+  const skuKey = JSON.stringify([...skus].sort());
   const rules = useLiveQuery(() => db.itemRules.bulkGet(JSON.parse(skuKey) as string[]), [skuKey]);
   const rulesBySku = new Map(rules?.flatMap((rule) => rule ? [[rule.sku, rule] as const] : []));
   useFixFocus(target, Boolean(session));
@@ -87,7 +99,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
     const line = r?.lines.find((l) => l.id === c.id);
     if (!r || line?.kind !== 'item') return null;
     const sku = line.sku?.trim();
-    return (!session.returnOf && sku ? suggestRule(rulesBySku.get(sku), order) : null) ?? suggestFor(history, line, r.merchant, order);
+    return (!session.returnOf && sku ? suggestRule(rulesBySku.get(sku), order) : null) ?? (history ? suggestFor(history, line, r.merchant, order) : null);
   };
   const suggestions = new Map(all.flatMap(({ cs }) => cs.flatMap((c) => {
     const sg = suggestionOf(c);

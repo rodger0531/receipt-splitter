@@ -2,6 +2,7 @@
 import { nowIso } from '../core/factory.ts';
 import type { Person, Session } from '../core/types.ts';
 import { safeOverview, type AppDB } from './db.ts';
+import { splitSummary } from '../core/learn.ts';
 import { priceRecords } from '../core/prices.ts';
 import { forgetPrices, PRICES_CLEARED, syncPrices } from './repo.ts';
 
@@ -60,17 +61,18 @@ export function previewBackup(text: string): BackupPreview {
 
 /** Apply a validated backup in one transaction. 'merge' overwrites rows with the same id; 'replace' clears first (app settings such as retention are kept). */
 export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | 'replace'): Promise<void> {
-  await db.transaction('rw', [db.people, db.presets, db.sessions, db.overviews, db.skuNames, db.draftPhotos, db.settings, db.prices, db.itemRules], async () => {
+  await db.transaction('rw', [db.people, db.presets, db.sessions, db.splits, db.overviews, db.skuNames, db.draftPhotos, db.settings, db.prices, db.itemRules], async () => {
     if (mode === 'replace') {
       // Draft photos, session-scoped settings and the price history belong to the data being replaced (prices
       // cleared here say nothing about the backup's).
-      await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.overviews.clear(), db.skuNames.clear(), db.itemRules.clear(), db.draftPhotos.clear(), db.prices.clear()]);
+      await Promise.all([db.people.clear(), db.presets.clear(), db.sessions.clear(), db.splits.clear(), db.overviews.clear(), db.skuNames.clear(), db.itemRules.clear(), db.draftPhotos.clear(), db.prices.clear()]);
       await db.settings.where('key').startsWith('payerForSession:').delete();
       await db.settings.delete(PRICES_CLEARED);
     }
     await db.people.bulkPut(mode === 'merge' ? await withUniqueInitials(db, backup.people as Person[]) : backup.people);
     await db.presets.bulkPut(backup.presets);
     await db.sessions.bulkPut(backup.sessions as never);
+    await db.splits.bulkPut((backup.sessions as Session[]).map(splitSummary));
     await db.overviews.bulkPut((backup.sessions as Session[]).flatMap((s) => safeOverview(s) ?? []));
     await db.skuNames.bulkPut(backup.skuNames);
     if (backup.itemRules?.length) await db.itemRules.bulkPut(backup.itemRules);
