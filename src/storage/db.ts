@@ -6,7 +6,7 @@ import { priceRecords, type PriceRecord } from '../core/prices.ts';
 import type { Person, Preset, Session } from '../core/types.ts';
 import type { SkuName } from './schemas.ts';
 
-export type DraftPhoto = { id: string; sessionId: string; blob: Blob; width: number; height: number; createdAt: string };
+export type DraftPhoto = { id: string; sessionId: string; blob: Blob; width: number; height: number; createdAt: string; revision?: string };
 /**
  * A draft photo as stored: its bytes, not a Blob. Safari (iOS included) can fail to store a Blob in IndexedDB ("Error
  * preparing Blob/File data to be stored in object store") or to read one back, while bytes always work. Reads turn

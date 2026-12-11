@@ -1,27 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { formatMoney } from '../../core/money.ts';
 import { receiptStatus, suggestedSessionName } from '../../core/session.ts';
-import type { Receipt } from '../../core/types.ts';
-import { memoEngine, scanPhotos, type OcrMemo, type ScanStage } from '../../ocr/pipeline.ts';
-import { extractionToReceipt } from '../../ocr/toReceipt.ts';
-import type { EInvoice } from '../../ocr/einvoice.ts';
-import { applyInvoices, skipTextRead } from '../../ocr/einvoiceReceipt.ts';
-import { findInvoices } from '../../ocr-browser/qr.ts';
-import { createBrowserEngine, type BrowserEngine, type Reader } from '../../ocr-browser/engine.ts';
-import { blobToRgba } from '../../ocr-browser/photos.ts';
 import { db, type DraftPhoto } from '../../storage/db.ts';
-import { getSetting, saveCaptureOrder, sellerNameMap, setSetting, skuNameMap, unscannedPhotos } from '../../storage/repo.ts';
+import { getSetting, replaceDraftPhoto, saveCaptureOrder, unscannedPhotos } from '../../storage/repo.ts';
+import { normalisePhoto } from '../../ocr-browser/photos.ts';
+import { captureScanner } from './captureScan.ts';
+import { PhotoEditor } from './PhotoEditor.tsx';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
-import { acceptReceipts, addPhotos, useAutoScan } from '../../app/scanFlow.ts';
+import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, CommitInput, Field, Icon, IconButton, toast } from '../../components/ui.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { receiptTitle, StatusBadge, MissingSession, useSessionTrail } from '../common.tsx';
 
-type Progress = { photo: number; photos: number; stage: ScanStage | 'loading' };
 const STAGES = ['prepare', 'layout', 'read', 'verify'] as const;
 
 function Thumb({ blob, label }: { blob: Blob; label: string }) {
@@ -45,156 +39,75 @@ export function CapturePage({ id }: { id: string }) {
   };
   const pending = useLiveQuery(() => pendingPhotos(id), [id]);
   const photos = pending && (order ? [...order.map((pid) => pending.find((p) => p.id === pid)).filter((p) => !!p), ...pending.filter((p) => !order.includes(p.id))] : pending);
-  const [progress, setProgress] = useState<Progress | null>(null);
-  // The engine reading the text, shown while scanning (Tesseract, the fallback, reads receipts less well).
-  const [reader, setReader] = useState<Reader | null>(null);
-  const [results, setResults] = useState<Receipt[] | null>(null);
-  const [uncovered, setUncovered] = useState(0);
-  const run = useRef<{ ctrl: AbortController } | null>(null);
-  // Photos added while a scan runs: that scan saves nothing and a new one starts with them when it ends. Reads already
-  // done are remembered (memo), so the new scan only reads the new photos.
-  const queued = useRef<DraftPhoto[] | null>(null);
-  // Receipts added to the session during this visit (scans that matched their totals are added at once). The page stays:
-  // more photos can follow, the session's name is shown to edit, and assigning starts on a tap.
-  const [added, setAdded] = useState<string[]>([]);
-  // One OCR engine, loaded once there are photos to scan (models and workers take seconds on a phone) and kept for the
-  // next scan (adding a photo rescans). Closed after two idle minutes, on leaving, and after a failure or cancel.
-  const engineRef = useRef<Promise<BrowserEngine> | null>(null);
-  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const getEngine = () => (engineRef.current ??= createBrowserEngine());
-  /** Close `which` (by default the current engine). A stale caller never closes a newer engine started since. */
-  const dropEngine = (which = engineRef.current) => {
-    if (!which) return;
-    if (engineRef.current === which) engineRef.current = null;
-    void which.then((x) => x.terminate()).catch(() => undefined);
-  };
-  const closeWhenIdle = () => {
-    if (idle.current) clearTimeout(idle.current);
-    idle.current = setTimeout(() => {
-      if (!run.current) dropEngine();
-    }, 120_000);
-  };
-  const warmUp = () => {
-    const p = getEngine();
-    p.then((e) => e.warm()).then(closeWhenIdle, () => dropEngine(p)); // a failed warm-up is retried by the scan
-  };
-  // OCR reads of this visit: adding a photo re-scans the pending ones but only reads the new one.
-  const memo = useRef<OcrMemo>(new Map());
-  // E-invoice QR codes per photo, looked for once per visit (most receipts have none: the invoice went to a carrier).
-  const qr = useRef(new Map<string, Promise<EInvoice[]>>());
-  const invoicesIn = (p: DraftPhoto) => {
-    let hit = qr.current.get(p.id);
-    if (!hit) qr.current.set(p.id, (hit = findInvoices(p.blob).catch(() => [])));
-    return hit;
-  };
-  const helpSeen = useLiveQuery(() => getSetting(db, 'captureHelpSeen', false), []);
-  const autoScan = useAutoScan();
-  // Leaving Capture stops a running scan, so it cannot save receipts or navigate afterwards.
+  const [scanner] = useState(() => captureScanner(id));
+  const { progress, reader, result, added, saving } = useSyncExternalStore(scanner.subscribe, scanner.snapshot);
+  const results = result?.receipts;
+  const [allowed, setAllowed] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState<DraftPhoto | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const uploadingRef = useRef(false);
   const left = useRef(false);
+  const helpSeen = useLiveQuery(() => getSetting(db, 'captureHelpSeen', false), []);
+  const { sessionId: autoId, set: setAutoId } = useAutoScan();
+
   useEffect(() => {
     left.current = false;
+    scanner.activate();
     return () => {
       left.current = true;
-      run.current?.ctrl.abort();
-      if (idle.current) clearTimeout(idle.current);
-      dropEngine();
+      scanner.dispose();
     };
-  }, []);
-  // Warm up while photos wait to be scanned (picked here, left from earlier, or handed over from Home); not for a visit
-  // that only reorders or removes photos.
-  const waiting = (pending?.length ?? 0) > 0 || autoScan.sessionId === id;
+  }, [scanner]);
+
+  const waiting = (pending?.length ?? 0) > 0 || autoId === id;
   useEffect(() => {
-    if (waiting && !engineRef.current) warmUp();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- warm-up is keyed on photos waiting only
-  }, [waiting]);
+    if (waiting) scanner.warm();
+  }, [scanner, waiting]);
 
-  const scan = async (list: DraftPhoto[]) => {
-    if (!list.length || run.current) return;
-    const ctrl = new AbortController();
-    run.current = { ctrl };
-    setResults(null);
-    if (idle.current) clearTimeout(idle.current);
-    const enginePromise = getEngine();
-    try {
-      setProgress({ photo: 0, photos: list.length, stage: 'loading' });
-      // E-invoice QR codes first (a fraction of a second per photo): a lone photo that is only a complete invoice needs
-      // no text read, since its receipt comes from the codes. Most receipts have none (the invoice went to a carrier).
-      const found = await Promise.all(list.map((p) => invoicesIn(p)));
-      if (ctrl.signal.aborted) return;
-      const engine = await enginePromise;
-      setReader(engine.reader);
-      // Decoded one at a time as the scan reaches them: a full-size photo is ~27 MB of pixels.
-      const res = await scanPhotos(memoEngine(engine, memo.current), list.map((p) => () => blobToRgba(p.blob)), {
-        signal: ctrl.signal,
-        onProgress: (p) => {
-          setProgress(p);
-          setReader(engine.reader);
-        },
-        skipRead: (photo, regions, size) => skipTextRead(list.length, found[photo] ?? [], regions, size),
-      });
-      if (ctrl.signal.aborted) return; // left the page or cancelled: never save or redirect
-      if (queued.current) return; // photos were added meanwhile: scanned again with them (finally)
-      const [names, sellers] = await Promise.all([skuNameMap(db), sellerNameMap(db)]);
-      const read = res.receipts.map((x) => extractionToReceipt(x, list.map((p) => p.id), names));
-      // A secondary source: invoice QR codes check a Costco receipt's total, or are another shop's receipt.
-      const invoices = found.flatMap((inPhoto, photo) => inPhoto.map((invoice) => ({ photo, invoice })));
-      const receipts = applyInvoices(res, read, invoices, list.map((p) => p.id), { merchant: (sellerId) => t('einvoice.merchant', { id: sellerId }), unlisted: t('einvoice.unlisted'), discount: t('einvoice.discount'), knownName: (sellerId) => sellers.get(sellerId) });
-      // Invoices already in the session are not added again (acceptReceipts skips them): say so.
-      const saved = new Set((await db.sessions.get(id))?.receipts.map((r) => r.invoiceNumber).filter(Boolean));
-      // Cancelled (or left) during those lookups: still never save or redirect.
-      if (ctrl.signal.aborted) {
-        if (!left.current) toast(t('capture.cancelled'));
-        return;
-      }
-      if (receipts.some((r) => r.invoiceNumber && saved.has(r.invoiceNumber))) toast(t('capture.duplicateInvoice'));
-      void setSetting(db, 'captureHelpSeen', true);
-      // Clean scans (every receipt matches its printed total, nothing read without a header) are added at once.
-      setUncovered(res.uncoveredColumns);
-      if (queued.current) return; // another photo was added meanwhile: the results wait for it
-      if (receipts.length && res.uncoveredColumns === 0 && receipts.every((r) => receiptStatus(r).state === 'matched') && (await acceptReceipts(id, receipts))) {
-        if (!left.current) setAdded((prev) => [...prev, ...receipts.map((r) => r.id)]);
-        return;
-      }
-      setResults(receipts);
-    } catch (e) {
-      dropEngine(enginePromise); // a failed or cancelled engine is not reused: the next scan starts a fresh one
-      if (left.current) return;
-      if (ctrl.signal.aborted) toast(t('capture.cancelled'));
-      else toast(t('capture.failed', { message: e instanceof Error ? e.message : String(e) }));
-    } finally {
-      run.current = null;
-      setProgress(null);
-      const next = queued.current;
-      queued.current = null;
-      // Scan again with the photos added meanwhile, unless cancelled or left (they wait, listed, for a tap on Scan).
-      if (next && !ctrl.signal.aborted && !left.current) void scan(next);
-      else if (!left.current) closeWhenIdle();
-    }
-  };
-
-  // Photos picked on the home screen: start right away.
-  const { sessionId: autoId, set: setAutoId } = autoScan;
   useEffect(() => {
     if (autoId !== id || !pending?.length) return;
     setAutoId(null);
-    const list = pending;
-    queueMicrotask(() => void scan(list)); // outside the effect body: scan updates state
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per hand-off from the home screen
-  }, [autoId, id, pending]);
+    queueMicrotask(() => void scanner.scan(pending));
+  }, [autoId, id, pending, scanner, setAutoId]);
 
-  /**
-   * Add photos and rescan everything pending (later photos continue a long receipt). During a scan the photos are
-   * queued: it ends without saving and a scan of them all follows.
-   */
+  const scan = (list: DraftPhoto[]) => {
+    setAllowed(new Set());
+    void scanner.scan(list);
+  };
   const add = async (files: File[]) => {
-    const failed = await addPhotos(id, files);
-    for (const f of failed) toast(t(f.key, { name: f.name }));
-    if (left.current) return; // stored: the session page offers to scan them
-    const all = await pendingPhotos(id);
-    const ordered = [...(photos ?? []).map((p) => all.find((x) => x.id === p.id)).filter((p) => !!p), ...all.filter((x) => !photos?.some((p) => p.id === x.id))];
-    setOrder(ordered.map((p) => p.id));
-    if (run.current) queued.current = ordered;
-    else void scan(ordered);
+    if (uploadingRef.current) return;
+    uploadingRef.current = true;
+    setUploading(true);
+    scanner.invalidate();
+    try {
+      for (const f of await addPhotos(id, files)) toast(t(f.key, { name: f.name }));
+      if (left.current) return;
+      const all = await pendingPhotos(id);
+      const order = new Map(photos?.map((p, i) => [p.id, i]));
+      all.sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
+      setOrder(all.map((p) => p.id));
+      if (!left.current) scan(all);
+    } finally {
+      uploadingRef.current = false;
+      if (!left.current) setUploading(false);
+    }
+  };
+  const replacePhoto = async (photo: DraftPhoto, image: { blob: Blob; width: number; height: number }) => {
+    const saved = await replaceDraftPhoto(db, photo, image);
+    if (saved && !left.current) scanner.invalidate();
+    return saved;
+  };
+  const retake = async (photo: DraftPhoto, file: File) => {
+    try {
+      if (!(await replacePhoto(photo, await normalisePhoto(file)))) {
+        toast(t('capture.photoEditFailed'));
+        return false;
+      }
+      return true;
+    } catch {
+      toast(t('capture.photoEditFailed'));
+      return false;
+    }
   };
   const move = (i: number, dir: -1 | 1) => {
     const ids = photos!.map((p) => p.id);
@@ -202,36 +115,14 @@ export function CapturePage({ id }: { id: string }) {
     if (j < 0 || j >= ids.length) return;
     [ids[i], ids[j]] = [ids[j]!, ids[i]!];
     setOrder(ids);
-    setResults(null);
+    scanner.invalidate();
   };
   const remove = async (pid: string) => {
     await db.draftPhotos.delete(pid);
     setOrder((photos ?? []).map((p) => p.id).filter((x) => x !== pid));
-    setResults(null);
+    scanner.invalidate();
   };
-  const cancel = () => {
-    run.current?.ctrl.abort();
-    dropEngine(); // stops the reading under way at once (workers terminated)
-  };
-  // A second tap while saving does nothing (acceptReceipts is also idempotent).
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-  const accept = async () => {
-    if (!results || savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      // Added: listed with the others added here (if saving failed, the results stay so nothing is lost).
-      if (await acceptReceipts(id, results)) {
-        setAdded((prev) => [...prev, ...results.map((r) => r.id)]);
-        setResults(null);
-      }
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  };
-
+  const selected = new Set(results?.filter((receipt) => !result?.duplicates.has(receipt.id) || allowed.has(receipt.id)).map((receipt) => receipt.id));
   if (session === null) return <MissingSession t={t} />;
   if (!session) return null;
   const busy = !!progress;
@@ -247,11 +138,11 @@ export function CapturePage({ id }: { id: string }) {
       </details>
       <div className="grid grid-cols-2 gap-2">
         {/* Not disabled while scanning: a photo taken meanwhile joins the scan (a long receipt in parts). */}
-        <PhotoPicker camera className="bg-accent text-on-fill" onFiles={(f) => void add(f)}>
+        <PhotoPicker camera className="bg-accent text-on-fill" onFiles={(f) => void add(f)} disabled={uploading || saving || !!editing}>
           <Icon name="camera" size={18} />
           {photos?.length ? t('capture.addMore') : t('capture.camera')}
         </PhotoPicker>
-        <PhotoPicker className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)}>
+        <PhotoPicker className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)} disabled={uploading || saving || !!editing}>
           <Icon name="gallery" size={18} />
           {t('capture.gallery')}
         </PhotoPicker>
@@ -276,17 +167,18 @@ export function CapturePage({ id }: { id: string }) {
                     {state === 'done' ? t('capture.donePhoto') : state === 'current' ? t(`capture.stage.${progress!.stage}`) : t('capture.waiting')}
                   </span>
                 )}
-                {!busy && <div className="ml-auto flex gap-1">
-                  <IconButton icon="up" variant="secondary" label={t('capture.moveUp')} disabled={busy} onClick={() => move(i, -1)} />
-                  <IconButton icon="down" variant="secondary" label={t('capture.moveDown')} disabled={busy} onClick={() => move(i, 1)} />
-                  <IconButton icon="close" variant="danger" label={t('capture.remove')} disabled={busy} onClick={() => void remove(p.id)} />
+                {!busy && <div className="ml-auto flex flex-wrap justify-end gap-1">
+                  <IconButton icon="edit" variant="secondary" label={t('capture.editPhoto', { n: i + 1 })} disabled={uploading || saving} onClick={() => setEditing(p)} />
+                  <IconButton icon="up" variant="secondary" label={t('capture.moveUp')} disabled={saving || uploading || i === 0} onClick={() => move(i, -1)} />
+                  <IconButton icon="down" variant="secondary" label={t('capture.moveDown')} disabled={saving || uploading || i === photos.length - 1} onClick={() => move(i, 1)} />
+                  <IconButton icon="close" variant="danger" label={t('capture.remove')} disabled={saving || uploading} onClick={() => void remove(p.id)} />
                 </div>}
               </li>
               );
             })}
           </ol>
-          {!busy && !results && (
-            <Button variant="primary" className="mt-3 w-full" onClick={() => void scan(photos)}>
+          {!busy && (!results || !results.length) && (
+            <Button variant="primary" className="mt-3 w-full" disabled={uploading} onClick={() => scan(photos)}>
               {t('capture.scan', { n: photos.length })}
             </Button>
           )}
@@ -312,7 +204,7 @@ export function CapturePage({ id }: { id: string }) {
               );
             })}
           </ol>
-          <Button variant="danger" onClick={cancel}>
+          <Button variant="danger" onClick={scanner.cancel}>
             {t('capture.cancel')}
           </Button>
         </Card>
@@ -321,33 +213,57 @@ export function CapturePage({ id }: { id: string }) {
       {results && (
         <Card className="flex flex-col gap-2">
           <h2 className="font-semibold">{results.length ? t('capture.found', { n: results.length }) : t('capture.none')}</h2>
-          {results.map((r, i) => (
-            <div key={r.id} className="flex items-center justify-between rounded-control bg-inset p-3">
-              <div>
-                <div className="font-medium">{receiptTitle(r, session.receipts.length + i, t)}</div>
-                <div className="text-xs text-muted">{t('receipt.lines', { n: r.lines.length })}</div>
+          {results.map((r, i) => {
+            const match = result?.duplicates.get(r.id);
+            return (
+              <div key={r.id} className="rounded-control bg-inset p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-medium">{receiptTitle(r, session.receipts.length + i, t)}</div>
+                    <div className="text-xs text-muted">{t('receipt.lines', { n: r.lines.length })}</div>
+                  </div>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="tabular-nums">{r.printedTotal === null ? '—' : formatMoney(r.printedTotal)}</span>
+                    <StatusBadge status={receiptStatus(r)} reviewed={false} t={t} />
+                  </div>
+                </div>
+                {match && (
+                  <div className="mt-2 grid gap-2 rounded-control bg-warn-soft p-2 text-sm text-warn-deep">
+                    <p>{t('capture.possibleDuplicate', { trip: match.name, date: match.date })}</p>
+                    <label className="flex min-h-11 items-center gap-2">
+                      <input type="checkbox" className="h-5 w-5" checked={allowed.has(r.id)} disabled={saving} onChange={(e) => {
+                        const keep = e.target.checked;
+                        setAllowed((previous) => {
+                          const next = new Set(previous);
+                          if (keep) next.add(r.id);
+                          else next.delete(r.id);
+                          return next;
+                        });
+                      }} />
+                      {t('capture.keepDuplicate')}
+                    </label>
+                  </div>
+                )}
               </div>
-              <div className="flex flex-col items-end gap-1">
-                <span className="tabular-nums">{r.printedTotal === null ? '—' : formatMoney(r.printedTotal)}</span>
-                <StatusBadge status={receiptStatus(r)} reviewed={false} t={t} />
-              </div>
-            </div>
-          ))}
+            );
+          })}
           {/* Not every total matched: often the photo missed part of a long receipt. (Clean results land here too when
               they waited for a photo that did not come.) */}
           {results.some((r) => receiptStatus(r).state !== 'matched') && <p className="text-sm text-warn-deep">{t('capture.incomplete')}</p>}
-          {uncovered > 0 && <p className="text-sm font-medium text-warn-deep">{t('capture.uncovered')}</p>}
+          {!!result?.uncovered && <p className="text-sm font-medium text-warn-deep">{t('capture.uncovered')}</p>}
           <div className="grid grid-cols-2 gap-2">
-            <PhotoPicker camera className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)}>
+            <PhotoPicker camera className="bg-card ring-1 ring-line-strong" onFiles={(f) => void add(f)} disabled={uploading || saving || !!editing}>
               <Icon name="camera" size={18} />
               {t('capture.addMore')}
             </PhotoPicker>
-            <Button variant="primary" disabled={!results.length || saving} onClick={() => void accept()}>
+            <Button variant="primary" disabled={!selected.size || saving || uploading} onClick={() => void scanner.acceptSelected(selected)}>
               {t('capture.addToSession')}
             </Button>
           </div>
+          {!!result?.duplicates.size && <Button variant="ghost" disabled={saving} onClick={scanner.invalidate}>{t('capture.dismissScan')}</Button>}
         </Card>
       )}
+      {editing && <PhotoEditor key={editing.id} photo={editing} onClose={() => setEditing(null)} onReplace={replacePhoto} onRetake={retake} />}
       {addedHere.length > 0 && (
         <Card className="flex flex-col gap-3" tone="done">
           <h2 className="flex items-center gap-2 font-semibold text-accent-deep">

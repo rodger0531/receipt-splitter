@@ -1,4 +1,6 @@
 // React-facing data helpers on top of the repo.
+import { toast } from '../components/ui.tsx';
+import { translate, useLang } from './i18n.ts';
 import { ZodError } from 'zod';
 import { create } from 'zustand';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -28,7 +30,7 @@ export function dismissFailedEdit(id: string, key: number) {
 }
 
 /** Apply edits to the latest saved state. Keep failed edits in memory for an explicit retry. */
-export async function mutateSession(id: string, recipe: (s: Session) => void): Promise<boolean> {
+export async function mutateSession(id: string, recipe: (s: Session) => void | false, { retain = true }: { retain?: boolean } = {}): Promise<boolean> {
   const key = ++editKey;
   let base: Session | undefined;
   async function attempt(retry: boolean): Promise<boolean> {
@@ -43,16 +45,24 @@ export async function mutateSession(id: string, recipe: (s: Session) => void): P
         }
         base = current;
         const next = structuredClone(current);
-        recipe(next);
+        if (recipe(next) === false) {
+          issue = 'changed';
+          return null;
+        }
         await saveSession(db, next);
         return true;
       });
+      if (saved === null) return false;
       if (saved) {
         if (retry) dismissFailedEdit(id, key);
         return true;
       }
     } catch (error) {
       issue = saveIssue(error);
+    }
+    if (!retain) {
+      toast(translate(useLang.getState().lang, issue === 'refund' ? 'return.tooMuch' : `save.${issue}`));
+      return false;
     }
     useFailedEdits.setState((state) => {
       const edits = (state[id] ?? []).filter((edit) => edit.key !== key);

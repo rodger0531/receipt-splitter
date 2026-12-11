@@ -236,6 +236,21 @@ export async function addDraftPhoto(db: AppDB, sessionId: string, blob: Blob, wi
   return { ...fields, blob };
 }
 
+export async function replaceDraftPhoto(db: AppDB, original: DraftPhoto, image: Pick<DraftPhoto, 'blob' | 'width' | 'height'>): Promise<boolean> {
+  const bytes = await image.blob.arrayBuffer();
+  return db.transaction('rw', [db.sessions, db.draftPhotos], async () => {
+    const [session, current] = await Promise.all([db.sessions.get(original.sessionId), db.draftPhotos.get(original.id)]);
+    if (!session || !current || current.revision !== original.revision ||
+      session.receipts.some((r) => r.photos.some((p) => p.photoId === original.id))) return false;
+    const stored: StoredPhoto = {
+      id: current.id, sessionId: current.sessionId, createdAt: current.createdAt, revision: newId(),
+      width: image.width, height: image.height, bytes, type: image.blob.type,
+    };
+    await db.draftPhotos.put(stored as unknown as DraftPhoto);
+    return true;
+  });
+}
+
 /** Photos of a session not turned into a receipt yet (waiting to be scanned), in the order last arranged on Capture, then oldest first. */
 export async function unscannedPhotos(db: AppDB, sessionId: string): Promise<DraftPhoto[]> {
   const s = await db.sessions.get(sessionId);

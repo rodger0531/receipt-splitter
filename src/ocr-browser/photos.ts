@@ -56,3 +56,25 @@ export async function blobToRgba(blob: Blob): Promise<Rgba> {
     bmp.close();
   }
 }
+
+export type CropEdges = { top: number; right: number; bottom: number; left: number };
+
+export async function editPhoto(blob: Blob, turns: number, crop: CropEdges): Promise<{ blob: Blob; width: number; height: number }> {
+  const bmp = await createImageBitmap(blob);
+  try {
+    const width = turns % 2 ? bmp.height : bmp.width;
+    const height = turns % 2 ? bmp.width : bmp.height;
+    const left = Math.floor(width * crop.left / 100);
+    const top = Math.floor(height * crop.top / 100);
+    const w = Math.max(1, width - left - Math.floor(width * crop.right / 100));
+    const h = Math.max(1, height - top - Math.floor(height * crop.bottom / 100));
+    const surface = canvas(w, h);
+    const ctx = surface.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+    ctx.translate(width / 2 - left, height / 2 - top);
+    ctx.rotate(turns * Math.PI / 2);
+    ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+    return { blob: await toBlob(surface, 0.92), width: w, height: h };
+  } finally {
+    bmp.close();
+  }
+}

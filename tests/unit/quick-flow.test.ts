@@ -44,7 +44,7 @@ describe('accepting scanned receipts', () => {
     await saveSession(db, newSession({ members: [r!, j!].map(memberFromPerson), receipts: [newReceipt({ payment: { kind: 'single', memberId: r!.id } })] }));
     const s = (await startQuickSession(db))!;
     const scanned = [newReceipt({ lines: [newLine({ amount: 100 })], date: '2026-07-08' }), newReceipt({ payment: { kind: 'single', memberId: j!.id } })];
-    expect(await acceptReceipts(s.id, scanned)).toBe(true);
+    expect(await acceptReceipts(s.id, scanned)).toEqual(scanned.map((r) => r.id));
     const saved = (await db.sessions.get(s.id))!;
     expect(saved.receipts[0]).toMatchObject({ payment: { kind: 'single', memberId: r!.id }, paymentAuto: true });
     expect(saved.receipts[1]!.payment).toEqual({ kind: 'single', memberId: j!.id });
@@ -54,7 +54,7 @@ describe('accepting scanned receipts', () => {
     const [r] = await Promise.all(['R'].map((i) => savePerson(db, person(i))));
     const s = newSession({ members: [memberFromPerson(r!)], date: '2026-12-04' });
     await saveSession(db, s);
-    expect(await acceptReceipts(s.id, [newReceipt({ date: '2026-07-08' }), newReceipt({ date: null })])).toBe(true);
+    expect(await acceptReceipts(s.id, [newReceipt({ date: '2026-07-08' }), newReceipt({ date: null })])).toHaveLength(2);
     const saved = (await db.sessions.get(s.id))!;
     expect(saved.date).toBe('2026-12-04');
     expect(saved.receipts.map((x) => x.date)).toEqual(['2026-07-08', '2026-12-04']);
@@ -62,7 +62,7 @@ describe('accepting scanned receipts', () => {
   test('an unnamed session is named after its receipts (shop and day); a typed name is kept', async () => {
     const [r] = await Promise.all(['R'].map((i) => savePerson(db, person(i))));
     const s = (await startQuickSession(db, '2026-12-08'))!;
-    expect(await acceptReceipts(s.id, [newReceipt({ merchant: '盛禾商行', date: '2026-11-30' })])).toBe(true);
+    expect(await acceptReceipts(s.id, [newReceipt({ merchant: '盛禾商行', date: '2026-11-30' })])).toHaveLength(1);
     expect((await db.sessions.get(s.id))!.name).toBe('盛禾商行 11/30');
     const named = newSession({ name: '週末採買', members: [memberFromPerson(r!)], date: '2026-12-08' });
     await saveSession(db, named);
@@ -75,7 +75,7 @@ describe('accepting scanned receipts', () => {
     await saveSession(db, s);
     const scanned = [newReceipt({ lines: [newLine({ amount: 10000 })] })];
     const [a, b] = await Promise.all([acceptReceipts(s.id, scanned), acceptReceipts(s.id, scanned)]);
-    expect([a, b]).toEqual([true, true]);
+    expect([a, b]).toEqual([[scanned[0]!.id], []]);
     expect((await db.sessions.get(s.id))!.receipts.map((x) => x.id)).toEqual([scanned[0]!.id]);
   });
 });
