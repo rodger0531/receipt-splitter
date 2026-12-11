@@ -8,6 +8,7 @@ import { nextReviewAction, receiptStatus, suggestedSessionName } from '../../cor
 import type { LineKind, Receipt, ReceiptLine } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { rememberSkuName } from '../../storage/repo.ts';
+import { useFixFocus } from '../../app/fixFocus.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
@@ -17,16 +18,17 @@ import { receiptTitle, StatusBadge, MissingSession, useSessionTrail } from '../c
 import { LineCrop } from './LineCrop.tsx';
 import { PaymentEditor } from './PaymentEditor.tsx';
 
-export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }) {
+export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: string; target?: string }) {
   const t = useT();
   const session = useSession(id);
   const trail = useSessionTrail(session, t);
   const [flaggedFirst, setFlaggedFirst] = useState(true);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() => target?.includes(':') ? target.slice(target.indexOf(':') + 1) : null);
   // Earlier prices of this receipt's items only (by key), not the whole history.
   const shown = session?.receipts.find((r) => r.id === receiptId);
   const keys = [...new Set(shown?.lines.flatMap((l) => (l.kind === 'item' ? [itemKey(l, shown.merchant)] : [])).filter((k): k is string => !!k) ?? [])].sort();
   const prices = useLiveQuery(() => db.prices.where('key').anyOf(keys).toArray(), [keys.join('\n')]);
+  useFixFocus(target, Boolean(shown));
   if (session === null) return <MissingSession t={t} />;
   if (!session) return null;
   const index = session.receipts.findIndex((r) => r.id === receiptId);
@@ -157,8 +159,8 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
                     : action.kind === 'difference'
                       ? action.suspect
                         ? goToLine(action.suspect.lineId)
-                        : scrollTo('printed-total', true)
-                      : scrollTo('payer')
+                        : scrollTo('fix-total', true)
+                      : scrollTo('fix-payer')
                 }
               >
                 {t('settle.goFix')}
@@ -219,7 +221,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
         {receipt.section === 'manual' && (
           <Field label={t('receipt.merchant')}>{(fid) => <CommitInput id={fid} value={receipt.merchant} maxLength={60} onCommit={(v) => void renameShop(v)} />}</Field>
         )}
-        <div id="printed-total">
+        <div id="fix-total">
         <Field label={t('receipt.printedTotal')}>
           {(fid) => (
             <MoneyInput
@@ -293,7 +295,7 @@ export function ReceiptPage({ id, receiptId }: { id: string; receiptId: string }
         </Button>
       </Card>
 
-      <div id="payer" className="scroll-mt-20">
+      <div id="fix-payer" className="scroll-mt-20">
       <PaymentEditor
         session={session}
         receipt={receipt}
@@ -453,6 +455,7 @@ function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMov
           )}
           {/* The amount (most often what needs fixing) right under the printed line. */}
           <div className="grid grid-cols-3 gap-2">
+            <div id={`fix-amount:${line.id}`}>
             <Field label={t('line.amount')}>
               {(fid) => (
                 <MoneyInput
@@ -467,6 +470,7 @@ function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMov
                 />
               )}
             </Field>
+            </div>
             <Field label={t('line.qty')}>
               {(fid) => <CommitInput id={fid} value={line.quantity?.toString() ?? ''} inputMode="numeric" onCommit={(v) => editLine((l) => void (l.quantity = /^\d+$/.test(v) ? Number(v) : null))} />}
             </Field>
@@ -522,7 +526,7 @@ function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMov
           )}
           <div className="flex flex-wrap gap-2">
             {needsCheck && (
-              <Button variant="primary" onClick={() => editLine((l) => void (l.review.confirmed = true))} disabled={line.amount === null}>
+              <Button id={`fix-flag:${line.id}`} variant="primary" onClick={() => editLine((l) => void (l.review.confirmed = true))} disabled={line.amount === null}>
                 <Icon name="check" size={16} />
                 {t('line.confirm')}
               </Button>

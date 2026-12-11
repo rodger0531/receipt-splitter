@@ -103,10 +103,10 @@ export function App() {
       page = <CapturePage id={route.id} />;
       break;
     case 'receipt':
-      page = <ReceiptPage id={route.id} receiptId={route.receiptId} />;
+      page = <ReceiptPage id={route.id} receiptId={route.receiptId} target={route.focus} />;
       break;
     case 'assign':
-      page = <AssignPage id={route.id} />;
+      page = <AssignPage id={route.id} target={route.focus} />;
       break;
     case 'settle':
       page = <SettlePage id={route.id} />;

@@ -13,6 +13,7 @@ import type { Allocation, Member, Money, Session } from '../../core/types.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { useLang, useT, type T } from '../../app/i18n.ts';
 import { evenSplit, pickQuip, rememberQuip } from '../../app/evenSplit.ts';
+import { useFixFocus } from '../../app/fixFocus.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Badge, Button, Card, confirmDialog, Icon, MemberChip, MoneyInput, type ChipShare, Sheet, toast, useHeight } from '../../components/ui.tsx';
@@ -38,7 +39,7 @@ function setAssignment(s: Session, c: Chargeable, next: Allocation | null | ((cu
   target.assignment = allocation ? { allocation, origin: 'manual' } : null;
 }
 
-export function AssignPage({ id }: { id: string }) {
+export function AssignPage({ id, target }: { id: string; target?: string }) {
   const t = useT();
   const session = useSession(id);
   const trail = useSessionTrail(session, t);
@@ -50,7 +51,7 @@ export function AssignPage({ id }: { id: string }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // receipt ids folded away
   const [barRef, barHeight] = useHeight<HTMLDivElement>(144);
   // By line (tap members on each line) or by person (pick someone, then tap their lines). Remembered on this device.
-  const [mode, setModeState] = useState<AssignMode>(() => (readPref('assignMode') === 'person' ? 'person' : 'line'));
+  const [mode, setModeState] = useState<AssignMode>(() => (!target && readPref('assignMode') === 'person' ? 'person' : 'line'));
   const setMode = (m: AssignMode) => {
     writePref('assignMode', m);
     setModeState(m);
@@ -63,6 +64,7 @@ export function AssignPage({ id }: { id: string }) {
   const others = useLiveQuery(() => db.sessions.where('id').notEqual(id).toArray(), [id]);
   const history = useMemo(() => (others && session ? splitHistory(others, session) : new Map()), [others, session?.id, session?.date, session?.createdAt]); // eslint-disable-line react-hooks/exhaustive-deps -- only the day matters
   const returns = useReturnsOf(id);
+  useFixFocus(target, Boolean(session));
   if (session === null) return <MissingSession t={t} />;
   if (!session) return null;
   // Lines refunded later (a return of this session): marked, never changed here.
@@ -463,7 +465,7 @@ function ChargeRow({ c, session, t, suggestion, returned, onAccept, selecting, s
         <span className="text-[15px] font-medium tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
       </div>
       {!selecting && !voided && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div id={`fix-assignment:${c.id}`} className="flex flex-wrap items-center gap-2">
           {session.members.map((m) => (
             <MemberChip key={m.personId} member={m} active={involved.has(m.personId)} share={shareOf(m.personId)} dashed={suggestion ? suggestedIds.has(m.personId) : c.origin === 'default' && session.defaultMemberId === m.personId} onClick={() => onToggle(m.personId)} />
           ))}
@@ -471,7 +473,7 @@ function ChargeRow({ c, session, t, suggestion, returned, onAccept, selecting, s
           <button type="button" onClick={onAll} aria-pressed={allIn} aria-label={t('assign.everyone')} title={t('assign.everyone')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${allIn ? 'border-pressed bg-pressed text-on-fill' : 'border-line-strong bg-card text-secondary'}`}>
             {t('assign.everyoneShort')}
           </button>
-          <button type="button" onClick={onCustom} disabled={c.net === null} aria-label={t('assign.custom')} title={t('assign.custom')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${custom ? 'border-accent bg-accent text-on-fill' : 'border-line-strong bg-card text-secondary'} disabled:opacity-40`}>
+          <button id={`fix-allocation:${c.id}`} type="button" onClick={onCustom} disabled={c.net === null} aria-label={t('assign.custom')} title={t('assign.custom')} className={`h-11 min-w-11 rounded-full border-2 px-2 text-sm font-semibold ${custom ? 'border-accent bg-accent text-on-fill' : 'border-line-strong bg-card text-secondary'} disabled:opacity-40`}>
             <Icon name="more" size={22} />
           </button>
         </div>

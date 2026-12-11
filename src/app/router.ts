@@ -1,4 +1,5 @@
 // Minimal hash router (GitHub Pages has no server-side routing).
+import type { ProgressView } from '../core/overview.ts';
 import { useSyncExternalStore } from 'react';
 
 export type Route =
@@ -9,9 +10,15 @@ export type Route =
   | { name: 'newSession' }
   | { name: 'session'; id: string }
   | { name: 'capture'; id: string }
-  | { name: 'receipt'; id: string; receiptId: string }
-  | { name: 'assign'; id: string }
+  | { name: 'receipt'; id: string; receiptId: string; focus?: string }
+  | { name: 'assign'; id: string; focus?: string }
   | { name: 'settle'; id: string };
+
+export function tripStepRoute(id: string, progress: Pick<ProgressView, 'next' | 'toCheck'>): Route {
+  if (progress.next === 'scan') return { name: 'capture', id };
+  if (progress.next === 'review' && progress.toCheck) return { name: 'receipt', id, receiptId: progress.toCheck.id };
+  return { name: progress.next === 'assign' ? 'assign' : 'settle', id };
+}
 
 export function parseRoute(hash: string): Route {
   const decode = (s: string) => {
@@ -21,7 +28,10 @@ export function parseRoute(hash: string): Route {
       return s; // a malformed escape (a cut-off link): kept as text, so the page says it is missing
     }
   };
-  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decode);
+  const query = hash.indexOf('?');
+  const path = query === -1 ? hash : hash.slice(0, query);
+  const focus = query === -1 ? null : new URLSearchParams(hash.slice(query + 1)).get('focus');
+  const parts = path.replace(/^#\/?/, '').split('/').filter(Boolean).map(decode);
   const [a, b, c, d] = parts;
   if (a === 'people') return { name: 'people' };
   if (a === 'settings') return { name: 'settings' };
@@ -29,9 +39,9 @@ export function parseRoute(hash: string): Route {
   if (a === 'new') return { name: 'newSession' };
   if (a === 's' && b) {
     if (c === 'capture') return { name: 'capture', id: b };
-    if (c === 'assign') return { name: 'assign', id: b };
+    if (c === 'assign') return { name: 'assign', id: b, ...(focus ? { focus } : {}) };
     if (c === 'settle') return { name: 'settle', id: b };
-    if (c === 'r' && d) return { name: 'receipt', id: b, receiptId: d };
+    if (c === 'r' && d) return { name: 'receipt', id: b, receiptId: d, ...(focus ? { focus } : {}) };
     return { name: 'session', id: b };
   }
   return { name: 'home' };
@@ -54,9 +64,9 @@ export function routePath(r: Route): string {
     case 'capture':
       return `#/s/${r.id}/capture`;
     case 'receipt':
-      return `#/s/${r.id}/r/${r.receiptId}`;
+      return `#/s/${r.id}/r/${r.receiptId}${r.focus ? `?focus=${encodeURIComponent(r.focus)}` : ''}`;
     case 'assign':
-      return `#/s/${r.id}/assign`;
+      return `#/s/${r.id}/assign${r.focus ? `?focus=${encodeURIComponent(r.focus)}` : ''}`;
     case 'settle':
       return `#/s/${r.id}/settle`;
   }

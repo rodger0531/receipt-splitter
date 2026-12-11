@@ -139,3 +139,9 @@ export function useSessionTrail(session: Session | null | undefined, t: T, withS
   if (session && withSession) trail.push({ label: session.name || t('session.new'), to: { name: 'session', id: session.id } });
   return trail;
 }
+
+export function paymentStatus(t: T, count: number, paid: number): string {
+  if (!count) return t('settle.ready');
+  const due = count - paid;
+  return due === 0 ? t('settle.allPaid') : due === 1 ? t('settle.oneDue') : t('settle.toPay', { n: due });
+}

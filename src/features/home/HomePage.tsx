@@ -7,14 +7,15 @@ import { getSetting, listOverviews, startQuickSession } from '../../storage/repo
 import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { useLongPress } from '../../components/longPress.ts';
+import { QuickExpense } from '../session/QuickExpense.tsx';
 import { SessionMenu } from '../session/SessionMenu.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT, type T } from '../../app/i18n.ts';
-import { navigate } from '../../app/router.ts';
+import { navigate, tripStepRoute } from '../../app/router.ts';
 import { Page, Wordmark } from '../../app/Shell.tsx';
 import { Badge, Button, Icon, IconButton, MemberChip, toast } from '../../components/ui.tsx';
 import { allSlogansSeen, pickSlogan, rememberSlogan, seenSlogans, SLOGANS } from '../../app/slogans.ts';
-import { nextLabel, Steps } from '../common.tsx';
+import { nextLabel, paymentStatus, Steps } from '../common.tsx';
 
 export function HomePage() {
   const t = useT();
@@ -40,6 +41,7 @@ export function HomePage() {
   // its own sheet from there.
   const [menuFor, setMenuFor] = useState<Session | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [expense, setExpense] = useState(false);
   // The session is read when pressed: only the latest press opens its menu (two quick presses, reads finishing out of
   // order), and not once Home is gone.
   const pressed = useRef<string | null>(null);
@@ -133,10 +135,17 @@ export function HomePage() {
           </div>
         </section>
       )}
-      <Button variant="ghost" className="w-full" onClick={() => navigate({ name: 'newSession' })}>
-        <Icon name="plus" size={16} />
-        {t('home.manualSession')}
-      </Button>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="ghost" onClick={() => navigate({ name: 'newSession' })}>
+          <Icon name="plus" size={16} />
+          {t('home.manualSession')}
+        </Button>
+        <Button onClick={() => setExpense(true)} disabled={hasPeople === undefined}>
+          <Icon name="plus" size={16} />
+          {t('expense.title')}
+        </Button>
+      </div>
+      {expense && <QuickExpense people={(people ?? []).filter((person) => !person.archived)} onClose={() => setExpense(false)} />}
 
       {sessions?.length === 0 && <p className="px-1 text-sm text-muted">{t('home.empty')}</p>}
 
@@ -146,13 +155,12 @@ export function HomePage() {
           <ul className="flex flex-col gap-2">
             {open.map(({ s, p }) => (
               <LongPressItem key={s.id} onLongPress={() => void openMenu(s.id)} className="relative flex flex-col gap-3 rounded-card bg-card p-4 shadow-sm ring-1 ring-line">
-                {/* The session's name is the control; its tap area stretches over the whole card, so the steps stay a real list. */}
-                <SessionHeading s={s} t={t} onOpen={() => navigate({ name: 'session', id: s.id })} />
+                <SessionHeading s={s} t={t} onOpen={() => navigate({ name: 'session', id: s.id })} onMenu={() => void openMenu(s.id)} />
                 <Steps progress={p} t={t} compact />
-                <span className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-accent-tint px-3 text-sm font-semibold text-accent-deep">
+                <button type="button" onClick={() => navigate(tripStepRoute(s.id, p))} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-accent-tint px-3 text-sm font-semibold text-accent-deep">
                   {t('home.continue', { action: nextLabel(p, t) })}
                   <Icon name="next" size={14} />
-                </span>
+                </button>
               </LongPressItem>
             ))}
           </ul>
@@ -167,8 +175,8 @@ export function HomePage() {
               const unpaid = p.transfers.length - p.paid;
               const name = (id: string) => s.members.find((m) => m.personId === id)?.initials ?? '?';
               return (
-                <LongPressItem key={s.id} onLongPress={() => void openMenu(s.id)} className="border-b border-line-soft last:border-b-0">
-                  <button className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => navigate({ name: 'settle', id: s.id })}>
+                <LongPressItem key={s.id} onLongPress={() => void openMenu(s.id)} className="flex items-center gap-1 border-b border-line-soft pr-2 last:border-b-0">
+                  <button className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-3 pl-4 text-left" onClick={() => navigate({ name: 'settle', id: s.id })}>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{s.name || s.date}</div>
                       <div className="truncate text-xs text-muted tabular-nums">
@@ -177,8 +185,9 @@ export function HomePage() {
                           : `${s.date ?? ''} · ${t('home.receipts', { n: s.receipts })}`}
                       </div>
                     </div>
-                    {unpaid > 0 ? <Badge tone="amber">{t('home.unpaid', { n: unpaid })}</Badge> : <Badge tone="green">{t('home.allPaid')}</Badge>}
+                    <Badge tone={unpaid > 0 ? 'amber' : 'green'}>{paymentStatus(t, p.transfers.length, p.paid)}</Badge>
                   </button>
+                  <IconButton icon="more" label={t('home.tripMenu', { name: s.name || s.date || '' })} onClick={() => void openMenu(s.id)} />
                 </LongPressItem>
               );
             })}
@@ -199,7 +208,7 @@ export function HomePage() {
   );
 }
 
-function SessionHeading({ s, t, onOpen }: { s: SessionOverview; t: T; onOpen: () => void }) {
+function SessionHeading({ s, t, onOpen, onMenu }: { s: SessionOverview; t: T; onOpen: () => void; onMenu: () => void }) {
   const total = s.total;
   return (
     <div className="flex items-start justify-between gap-3">
@@ -207,7 +216,7 @@ function SessionHeading({ s, t, onOpen }: { s: SessionOverview; t: T; onOpen: ()
         <button
           type="button"
           onClick={onOpen}
-          className="block max-w-full truncate text-left font-semibold focus-visible:outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:outline-2 focus-visible:after:outline-focus"
+          className="block min-h-11 max-w-full truncate rounded-control text-left font-semibold focus-visible:outline-2 focus-visible:outline-focus"
         >
           {s.name || s.date}
         </button>
@@ -215,7 +224,10 @@ function SessionHeading({ s, t, onOpen }: { s: SessionOverview; t: T; onOpen: ()
           {s.date} · {t('home.receipts', { n: s.receipts })} · {s.members.map((m) => m.initials).join(' ')}
         </div>
       </div>
-      {s.receipts > 0 && <span className="font-semibold tabular-nums">{total === null ? '—' : formatMoney(total)}</span>}
+      <div className="flex shrink-0 items-center gap-2">
+        {s.receipts > 0 && <span className="font-semibold tabular-nums">{total === null ? '—' : formatMoney(total)}</span>}
+        <IconButton icon="more" label={t('home.tripMenu', { name: s.name || s.date || '' })} onClick={onMenu} />
+      </div>
     </div>
   );
 }

@@ -5,14 +5,15 @@ import { db } from '../../storage/db.ts';
 import { getSetting, setSetting } from '../../storage/repo.ts';
 import type { Receipt } from '../../core/types.ts';
 import { toNumber } from '../../core/rational.ts';
+import { receiptStatus } from '../../core/session.ts';
 import { checkSettlement, settleSession } from '../../core/settle.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { PayerChips } from '../session/PayerChips.tsx';
 import { useT } from '../../app/i18n.ts';
-import { navigate } from '../../app/router.ts';
+import { navigate, type Route } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, Icon, MemberChip, toast, useHeight } from '../../components/ui.tsx';
-import { download, memberById, receiptTitle, MissingSession, useSessionTrail } from '../common.tsx';
+import { download, memberById, paymentStatus, receiptTitle, MissingSession, useSessionTrail } from '../common.tsx';
 import { isTransferPaid, setTransferPaid } from '../../core/progress.ts';
 import { useEffect, useState } from 'react';
 import { PaidStamp } from '../../components/PaidStamp.tsx';
@@ -23,13 +24,13 @@ type Problem = { chargeableId: string; message: string };
 type ReceiptOf = (chargeableId: string) => Receipt | undefined;
 /** Problems per receipt and kind, in receipt order, with the count and the first line's description. */
 function groupProblems(problems: Problem[], receiptOf: ReceiptOf) {
-  const groups = new Map<string, { r: Receipt | undefined; message: string; n: number; description: string }>();
+  const groups = new Map<string, { r: Receipt | undefined; message: string; n: number; description: string; lineId: string }>();
   for (const p of problems) {
     const r = receiptOf(p.chargeableId);
     const key = `${r?.id}|${p.message}`;
     const g = groups.get(key);
     if (g) g.n++;
-    else groups.set(key, { r, message: p.message, n: 1, description: r?.lines.find((l) => l.id === p.chargeableId)?.description ?? '' });
+    else groups.set(key, { r, message: p.message, n: 1, lineId: p.chargeableId, description: r?.lines.find((l) => l.id === p.chargeableId)?.description ?? '' });
   }
   return [...groups.values()];
 }
@@ -61,6 +62,14 @@ export function SettlePage({ id }: { id: string }) {
   const ok = st.ok && invariantErrors.length === 0;
   const name = (pid: string) => displayName(session, pid);
   const receiptOf = (chargeableId: string) => session.receipts.find((r) => r.lines.some((l) => l.id === chargeableId) || r.adjustments.some((a) => a.id === chargeableId));
+  const fixLine = (r: Receipt | undefined, lineId: string, message: string): Route => {
+    if (r && message === 'unknown amount') {
+      const source = r.lines.find((line) => line.id === lineId && line.amount === null)
+        ?? r.lines.find((line) => line.appliesTo === lineId && line.amount === null);
+      return { name: 'receipt', id, receiptId: r.id, focus: source ? `amount:${source.id}` : 'total' };
+    }
+    return { name: 'assign', id, focus: `${message === 'unassigned' ? 'assignment' : 'allocation'}:${lineId}` };
+  };
   const label: SummaryLabel = (key, vars) =>
     key === 'section' ? `${vars?.n} ${t(`section.${vars?.section as 'main'}`)}` : t(`summary.${key}`, vars);
   const summary = ok ? settlementText(session, st, label, detail) : '';
@@ -88,13 +97,13 @@ export function SettlePage({ id }: { id: string }) {
           <h2 className="mb-2 font-semibold">{t('settle.blocked')}</h2>
           <ul className="flex flex-col gap-2 text-sm">
             {/* One row per receipt and problem ("3 items unassigned"), not one per line. */}
-            {groupProblems(st.owedDetail.problems, receiptOf).map(({ r, message, n, description }) => (
+            {groupProblems(st.owedDetail.problems, receiptOf).map(({ r, message, n, description, lineId }) => (
               <li key={`${r?.id}-${message}`} className="flex items-center justify-between gap-2">
                 <span>
                   {r ? receiptTitle(r, session.receipts.indexOf(r), t) : ''}:{' '}
                   {message === 'unassigned' ? t('settle.unassignedCount', { n }) : message === 'unknown amount' ? (n === 1 ? `${description} — ${t('line.unknownAmount')}` : t('settle.unknownCount', { n })) : `${description} — ${message}`}
                 </span>
-                <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate(message === 'unknown amount' && r ? { name: 'receipt', id, receiptId: r.id } : { name: 'assign', id })}>
+                <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate(fixLine(r, lineId, message))}>
                   {t('settle.goFix')}
                 </Button>
               </li>
@@ -103,12 +112,15 @@ export function SettlePage({ id }: { id: string }) {
               .filter((x) => x.kind !== 'no_payer' && x.kind !== 'payer_unconfirmed' && x.kind !== 'unknown_amounts')
               .map((x) => {
                 const i = session.receipts.findIndex((r) => r.id === x.receiptId);
+                const r = session.receipts[i]!;
+                const flagged = x.kind === 'unconfirmed_lines' ? receiptStatus(r).unconfirmedLines[0] : undefined;
+                const focus = flagged ? `flag:${flagged}` : x.kind === 'split_mismatch' ? 'payer' : 'total';
                 return (
                   <li key={`${x.receiptId}-${x.kind}`} className="flex items-center justify-between gap-2">
                     <span>
                       {receiptTitle(session.receipts[i]!, i, t)}: {t(`settle.issue.${x.kind as 'total_mismatch'}`, { n: x.count ?? 0 })}
                     </span>
-                    <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate({ name: 'receipt', id, receiptId: x.receiptId })}>
+                    <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate({ name: 'receipt', id, receiptId: x.receiptId, focus })}>
                       {t('settle.goFix')}
                     </Button>
                   </li>
@@ -128,10 +140,11 @@ export function SettlePage({ id }: { id: string }) {
                     </span>
                     {/* Pick or confirm the payer right here; tapping the pre-filled chip confirms it. A split is confirmed on its receipt. */}
                     {r.payment?.kind === 'split' ? (
-                      <Button className="self-start" onClick={() => navigate({ name: 'receipt', id, receiptId: r.id })}>
+                      <Button className="self-start" onClick={() => navigate({ name: 'receipt', id, receiptId: r.id, focus: 'payer' })}>
                         {t('settle.goFix')}
                       </Button>
                     ) : (
+                      <div className="flex flex-wrap items-center gap-2">
                       <PayerChips
                         session={session}
                         receipt={r}
@@ -143,6 +156,8 @@ export function SettlePage({ id }: { id: string }) {
                           })
                         }
                       />
+                      <Button onClick={() => navigate({ name: 'receipt', id, receiptId: r.id, focus: 'payer' })}>{t('settle.goFix')}</Button>
+                      </div>
                     )}
                   </li>
                 );
@@ -187,13 +202,14 @@ export function SettlePage({ id }: { id: string }) {
           <section className="flex flex-col gap-2" aria-labelledby="transfers-heading">
             <div className="flex items-baseline justify-between gap-2 px-1">
               <h2 id="transfers-heading" className="text-xl font-bold">
-                {st.transfers.length === 0 ? t('settle.nothing') : paidCount === st.transfers.length ? t('settle.allPaid') : t('settle.toPay', { n: st.transfers.length - paidCount })}
+                {paymentStatus(t, st.transfers.length, paidCount)}
               </h2>
               {st.transfers.length > 0 && <span className="text-sm text-secondary tabular-nums">{t('settle.paidCount', { paid: paidCount, n: st.transfers.length })}</span>}
             </div>
+            {st.transfers.length === 0 && <p className="px-1 text-sm text-secondary">{t('settle.nothing')}</p>}
             <div className="relative">
               <ul className={`flex flex-col gap-2 ${allPaid && justSettled ? 'animate-jolt motion-reduce:animate-none' : ''}`}>
-                {st.transfers.map((tr) => {
+                {st.transfers.toSorted((a, b) => Number(isTransferPaid(session, a)) - Number(isTransferPaid(session, b))).map((tr) => {
                   const paid = isTransferPaid(session, tr);
                   const from = memberById(session, tr.from);
                   const to = memberById(session, tr.to);

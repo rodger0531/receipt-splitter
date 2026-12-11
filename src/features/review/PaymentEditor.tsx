@@ -54,6 +54,7 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
               <MemberChip member={m} active={(parts.find((x) => x.memberId === m.personId)?.amount ?? 0) > 0} />
               <MoneyInput
                 aria-label={m.name}
+                data-fix-control={remaining !== 0 ? true : undefined}
                 allowNull={false}
                 value={parts.find((x) => x.memberId === m.personId)?.amount ?? 0}
                 onCommit={(v) =>
@@ -75,7 +76,7 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
           </p>
           {/* A split pre-filled from the suggested payer is only a suggestion until confirmed or edited. */}
           {receipt.paymentAuto && (
-            <Button variant="primary" disabled={remaining !== 0} onClick={() => onChange(p, true)}>
+            <Button data-fix-control variant="primary" disabled={remaining !== 0} onClick={() => onChange(p, true)}>
               {t('payment.confirmSplit')}
             </Button>
           )}

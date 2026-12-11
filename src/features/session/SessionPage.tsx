@@ -9,7 +9,7 @@ import { db } from '../../storage/db.ts';
 import { unscannedPhotos } from '../../storage/repo.ts';
 import { mutateSession, usePeople, useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
-import { navigate } from '../../app/router.ts';
+import { navigate, tripStepRoute } from '../../app/router.ts';
 import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
@@ -66,7 +66,7 @@ export function SessionPage({ id }: { id: string }) {
   // One obvious next step, named on the main button: scan → check a receipt → assign → settle.
   const next = progress.next;
   const goNext = () =>
-    next === 'review' && progress.toCheck ? navigate({ name: 'receipt', id, receiptId: progress.toCheck.id }) : navigate({ name: next === 'assign' ? 'assign' : 'settle', id });
+    navigate(tripStepRoute(id, progress));
 
   return (
     <Page
