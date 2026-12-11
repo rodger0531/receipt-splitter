@@ -4,7 +4,7 @@ import Dexie from 'dexie';
 import { describe, expect, test, vi } from 'vitest';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { itemKey, unitPriceOf } from '../../src/core/items.ts';
-import { previousPrice, priceChanges, priceHistory, priceRecords } from '../../src/core/prices.ts';
+import { previousPrice, priceInsights, priceRecords } from '../../src/core/prices.ts';
 import type { Session } from '../../src/core/types.ts';
 import { exportBackup, previewBackup, restoreBackup } from '../../src/storage/backup.ts';
 import { AppDB } from '../../src/storage/db.ts';
@@ -47,10 +47,16 @@ describe('price records', () => {
     const records = [trip('2026-09-01', 34900), trip('2026-11-02', 36900), trip('2026-12-07', 39900)].flatMap(priceRecords);
     expect(previousPrice(records, '123', '2026-12-07')?.unitPrice).toBe(36900);
     expect(previousPrice(records, '123', '2026-09-01')).toBeNull();
-    expect(priceChanges(records)).toMatchObject([{ change: 3000, latest: { date: '2026-12-07' }, previous: { date: '2026-11-02' } }]);
-    expect(priceHistory(records, '123').map((r) => r.unitPrice)).toEqual([39900, 36900, 34900]);
+    const { histories, changes } = priceInsights(records);
+    expect(changes).toMatchObject([{ change: 3000, latest: { date: '2026-12-07' }, previous: { date: '2026-11-02' } }]);
+    expect(histories.get('123')?.map((r) => r.unitPrice)).toEqual([39900, 36900, 34900]);
+    const sameDay = records[2]!;
+    const duplicate = { ...sameDay, id: sameDay.id + 'z', unitPrice: 40000 };
+    const grouped = priceInsights([...records, duplicate]);
+    expect(grouped.histories.get('123')).toHaveLength(3);
+    expect(grouped.changes[0]).toMatchObject({ latest: duplicate, change: 3100 });
     // Same price as last time: no change listed.
-    expect(priceChanges([trip('2026-11-02', 36900), trip('2026-12-07', 36900)].flatMap(priceRecords))).toEqual([]);
+    expect(priceInsights([trip('2026-11-02', 36900), trip('2026-12-07', 36900)].flatMap(priceRecords)).changes).toEqual([]);
   });
 });
 

@@ -61,25 +61,23 @@ export function previousPrice(records: readonly PriceRecord[], key: string, befo
 
 export type PriceChange = { latest: PriceRecord; previous: PriceRecord; change: Money };
 
-/** Items whose latest price differs from the price on the trip before; most recent first. */
-export function priceChanges(records: readonly PriceRecord[]): PriceChange[] {
-  const byKey = new Map<string, PriceRecord[]>();
-  for (const r of records) byKey.set(r.key, [...(byKey.get(r.key) ?? []), r]);
-  const out: PriceChange[] = [];
-  for (const list of byKey.values()) {
-    const sorted = [...list].sort(newestFirst);
-    const latest = sorted[0]!;
-    const previous = sorted.find((r) => r.date < latest.date);
-    if (previous && previous.unitPrice !== latest.unitPrice) out.push({ latest, previous, change: latest.unitPrice - previous.unitPrice });
+/** One price per day and item, newest first. Keep the last line read on each day. */
+export function priceInsights(records: readonly PriceRecord[]) {
+  const histories = new Map<string, PriceRecord[]>();
+  for (const record of records) {
+    const list = histories.get(record.key);
+    if (list) list.push(record);
+    else histories.set(record.key, [record]);
   }
-  return out.sort((a, b) => newestFirst(a.latest, b.latest));
-}
-
-/** Every price of one item, newest first, one per day (the last line read that day). */
-export function priceHistory(records: readonly PriceRecord[], key: string): PriceRecord[] {
-  const seen = new Set<string>();
-  return records
-    .filter((r) => r.key === key)
-    .sort(newestFirst)
-    .filter((r) => !seen.has(r.date) && !!seen.add(r.date));
+  const changes: PriceChange[] = [];
+  for (const [key, list] of histories) {
+    const daily = list.sort(newestFirst).filter((r, i) => r.date !== list[i - 1]?.date);
+    histories.set(key, daily);
+    const [latest, previous] = daily;
+    if (latest && previous && previous.unitPrice !== latest.unitPrice) {
+      changes.push({ latest, previous, change: latest.unitPrice - previous.unitPrice });
+    }
+  }
+  changes.sort((a, b) => newestFirst(a.latest, b.latest));
+  return { histories, changes };
 }

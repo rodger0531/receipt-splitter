@@ -10,8 +10,7 @@ import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { Splash, splashDue } from './Splash.tsx';
 import { HomePage } from '../features/home/HomePage.tsx';
 
-// Home is in the main bundle; every other page is its own chunk (the capture page also pulls in the
-// OCR pipeline). All are fetched right after start, so navigating never waits; offline they are precached.
+// All routes are precached for offline use. Only warm the common entry points.
 const pages = {
   people: () => import('../features/people/PeoplePage.tsx').then((m) => ({ default: m.PeoplePage })),
   settings: () => import('../features/settings/SettingsPage.tsx').then((m) => ({ default: m.SettingsPage })),
@@ -68,8 +67,10 @@ export function App() {
     // Best effort, each on its own; retried on next start.
     void cacheFallbackCoreIfNeeded().catch(() => undefined);
     void cachePaddleAssets().catch(() => undefined);
-    // Load the other pages once the first screen is up.
-    const prefetch = () => Object.values(pages).forEach((load) => void load().catch(() => undefined));
+    const prefetch = () => {
+      void pages.session().catch(() => undefined);
+      void pages.capture().catch(() => undefined);
+    };
     if ('requestIdleCallback' in window) requestIdleCallback(prefetch, { timeout: 2000 });
     else setTimeout(prefetch, 500);
   }, []);

@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { localDate } from '../../core/factory.ts';
 import { monthlySpending, monthsEnding, monthsWithData, shiftMonth, type MonthSpending, type Place } from '../../core/insights.ts';
 import { formatMoney } from '../../core/money.ts';
-import { priceChanges, priceHistory, type PriceRecord } from '../../core/prices.ts';
+import { priceInsights, type PriceRecord } from '../../core/prices.ts';
 import type { Member, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { usePeople } from '../../app/data.ts';
@@ -19,7 +19,7 @@ export function InsightsPage() {
   const t = useT();
   // Overviews say which months have trips; only the trips of the months shown are read (and settled).
   const overviews = useLiveQuery(() => db.overviews.toArray(), []);
-  const prices = useLiveQuery(() => db.prices.toArray(), []);
+  const prices = useLiveQuery(async () => priceInsights(await db.prices.toArray()), []);
   const people = usePeople();
   const [picked, setMonth] = useState<string | null>(null);
   const [item, setItem] = useState<string | null>(null);
@@ -35,14 +35,15 @@ export function InsightsPage() {
   const view = useLiveQuery(async () => {
     const rows = await db.overviews.where('month').anyOf(shown).toArray();
     const sessions = (await db.sessions.bulkGet(rows.map((o) => o.id))).filter((s): s is Session => !!s);
-    return { month, chart, sessions, monthOf: new Map(rows.map((o) => [o.id, o.month])) };
-  }, [month, shown.join()]);
+    const monthOf = new Map(rows.map((o) => [o.id, o.month]));
+    const spending = new Map(shown.map((m) => [m, monthlySpending(sessions, m, (s) => monthOf.get(s.id) ?? '')]));
+    return { month, chart, spending };
+  }, [shown.join(), month]);
   if (!overviews || !view || !prices) return null;
 
-  const monthIn = (s: Session) => view.monthOf.get(s.id) ?? '';
-  const trend = view.chart.map((m) => monthlySpending(view.sessions, m, monthIn));
-  const current = monthlySpending(view.sessions, view.month, monthIn);
-  const previous = monthlySpending(view.sessions, shiftMonth(view.month, -1), monthIn);
+  const trend = view.chart.map((m) => view.spending.get(m)!);
+  const current = view.spending.get(view.month)!;
+  const previous = view.spending.get(shiftMonth(view.month, -1))!;
   // Steps count from the month asked for, so quick taps add up even before the last one's trips are read.
   const step = (n: number) => setMonth(shiftMonth(month, n));
   const isLatest = month >= (months[0] ?? month);
@@ -53,7 +54,7 @@ export function InsightsPage() {
     const snap = overviews.flatMap((o) => o.members).find((m) => m.personId === personId);
     return snap ?? { name: '?', initials: '?', color: 'var(--color-muted)' };
   };
-  const changes = priceChanges(prices);
+  const { changes, histories } = prices;
 
   return (
     <Page title={t('insights.title')} trail={homeTrail(t)}>
@@ -114,7 +115,7 @@ export function InsightsPage() {
         </ul>
       </Card>
 
-      {item && <PriceSheet records={priceHistory(prices, item)} onClose={() => setItem(null)} t={t} />}
+      {item && <PriceSheet records={histories.get(item) ?? []} onClose={() => setItem(null)} t={t} />}
     </Page>
   );
 }
