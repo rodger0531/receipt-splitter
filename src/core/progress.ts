@@ -1,5 +1,5 @@
 // Where a session stands: the four steps (scan → check → assign → settle), what to do next, and which transfers are paid.
-import { chargeables, computeOwed, receiptStatus } from './session.ts';
+import { chargeables, receiptStatus } from './session.ts';
 import { settleSession, type Transfer } from './settle.ts';
 import type { Receipt, Session } from './types.ts';
 
@@ -47,8 +47,8 @@ export function sessionProgress(s: Session): SessionProgress {
   const picked = cs.filter((c) => c.origin === 'manual').length;
   // Every owed problem but an unknown amount (fixed on the receipt) is fixed on Assign: no one on the line, or a split that
   // no longer fits (fixed amounts over the line's amount, a member no longer in the session).
-  const unassigned = computeOwed(s).problems.filter((p) => p.message !== 'unknown amount').length;
   const st = settleSession(s);
+  const unassigned = st.owedDetail.problems.filter((p) => p.message !== 'unknown amount').length;
   const transfers = st.ok ? st.transfers : [];
   const next: Step = s.receipts.length === 0 ? 'scan' : toCheck.length ? 'review' : unassigned ? 'assign' : 'settle';
   return {

@@ -1,5 +1,12 @@
 // Source of truth for message keys; zh-TW must provide every key.
 export const en = {
+  'save.quota': 'Device storage is full. Free some space, then retry.',
+  'save.missing': 'This trip is unavailable. If it was removed in another tab, restore it from a backup before retrying.',
+  'save.invalid': 'This edit contains an invalid value. Correct it in the form and save again.',
+  'save.changed': 'This trip changed after the failed save. Reapply the edit to the current trip.',
+  'save.unavailable': 'The edit could not be saved. Retry when storage is available.',
+  'save.retry': 'Retry save',
+  'save.dismiss': 'Dismiss failed edit',
   'common.save': 'Save',
   'common.cancel': 'Cancel',
   'common.delete': 'Delete',

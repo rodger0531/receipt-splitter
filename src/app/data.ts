@@ -1,34 +1,64 @@
 // React-facing data helpers on top of the repo.
+import { ZodError } from 'zod';
+import { create } from 'zustand';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Session } from '../core/types.ts';
 import { db } from '../storage/db.ts';
 import { RefundTooLargeError, saveSession } from '../storage/repo.ts';
-import { translate, useLang } from './i18n.ts';
-import { toast } from '../components/ui.tsx';
 
 /** The session; undefined while loading, null when there is none (deleted, or a broken link). */
 export const useSession = (id: string) => useLiveQuery(async () => (await db.sessions.get(id)) ?? null, [id]);
 export const usePeople = () => useLiveQuery(() => db.people.orderBy('name').toArray(), []);
 export const usePresets = () => useLiveQuery(() => db.presets.orderBy('name').toArray(), []);
 
-/**
- * Read-modify-write a session (autosave). Runs in a transaction so overlapping
- * edits (blur commit + tap, fast chip taps) apply in order instead of
- * overwriting each other. The recipe mutates a fresh copy of the latest data.
- * Returns false (after showing the error) when nothing was saved.
- */
+export type SaveIssue = 'quota' | 'missing' | 'invalid' | 'refund' | 'changed' | 'unavailable';
+type FailedEdit = { key: number; issue: SaveIssue; retry: () => Promise<boolean> };
+export const useFailedEdits = create<Record<string, FailedEdit[]>>(() => ({}));
+let editKey = 0;
+
+export function saveIssue(error: unknown): SaveIssue {
+  if (error instanceof RefundTooLargeError) return 'refund';
+  if (error instanceof ZodError) return 'invalid';
+  if (error instanceof Error && error.name === 'QuotaExceededError') return 'quota';
+  return 'unavailable';
+}
+
+export function dismissFailedEdit(id: string, key: number) {
+  useFailedEdits.setState((state) => ({ [id]: (state[id] ?? []).filter((edit) => edit.key !== key) }));
+}
+
+/** Apply edits to the latest saved state. Keep failed edits in memory for an explicit retry. */
 export async function mutateSession(id: string, recipe: (s: Session) => void): Promise<boolean> {
-  try {
-    return await db.transaction('rw', [db.sessions, db.overviews, db.prices, db.settings], async () => {
-      const current = await db.sessions.get(id);
-      if (!current) return false;
-      const next = structuredClone(current);
-      recipe(next);
-      await saveSession(db, next);
-      return true;
+  const key = ++editKey;
+  let base: Session | undefined;
+  async function attempt(retry: boolean): Promise<boolean> {
+    let issue: SaveIssue = 'missing';
+    try {
+      const saved = await db.transaction('rw', [db.sessions, db.overviews, db.prices, db.settings], async () => {
+        const current = await db.sessions.get(id);
+        if (!current) return false;
+        if (retry && base && JSON.stringify(base) !== JSON.stringify(current)) {
+          issue = 'changed';
+          return false;
+        }
+        base = current;
+        const next = structuredClone(current);
+        recipe(next);
+        await saveSession(db, next);
+        return true;
+      });
+      if (saved) {
+        if (retry) dismissFailedEdit(id, key);
+        return true;
+      }
+    } catch (error) {
+      issue = saveIssue(error);
+    }
+    useFailedEdits.setState((state) => {
+      const edits = (state[id] ?? []).filter((edit) => edit.key !== key);
+      return { [id]: [...edits, { key, issue, retry: () => attempt(true) }] };
     });
-  } catch (e) {
-    toast(e instanceof RefundTooLargeError ? translate(useLang.getState().lang, 'return.tooMuch') : e instanceof Error ? e.message : String(e));
     return false;
   }
+  return attempt(false);
 }

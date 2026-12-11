@@ -1,6 +1,13 @@
 import type { MessageKey } from './en.ts';
 
 export const zhTW: Record<MessageKey, string> = {
+  'save.quota': '裝置儲存空間已滿。請釋出空間後重試。',
+  'save.missing': '找不到這趟行程。如果已在其他分頁刪除，請先從備份還原再重試。',
+  'save.invalid': '這次編輯含有無效的值。請在表單修正後重新儲存。',
+  'save.changed': '儲存失敗後行程已有變更。請在目前的行程重新套用這項編輯。',
+  'save.unavailable': '無法儲存這次編輯。儲存空間可用時請重試。',
+  'save.retry': '重新儲存',
+  'save.dismiss': '關閉儲存失敗提示',
   'common.save': '儲存',
   'common.cancel': '取消',
   'common.delete': '刪除',

@@ -4,6 +4,7 @@ import { db, requestPersistence } from '../storage/db.ts';
 import { getSetting, purgeDraftPhotos, syncOverviews } from '../storage/repo.ts';
 import { routePath, useRoute } from './router.ts';
 import { cacheFallbackCoreIfNeeded, cachePaddleAssets } from '../ocr-browser/warmup.ts';
+import { SaveErrors } from './SaveErrors.tsx';
 import { StatusBar } from './Shell.tsx';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { Splash, splashDue } from './Splash.tsx';
@@ -115,6 +116,7 @@ export function App() {
     <div className="flex min-h-full flex-col">
       <div className="contents" inert={covered}>
         <StatusBar />
+        {'id' in route && <SaveErrors id={route.id} />}
         <ErrorBoundary key={path}>
           <Suspense fallback={<p className="p-6 text-center text-muted">…</p>}>{page}</Suspense>
         </ErrorBoundary>
