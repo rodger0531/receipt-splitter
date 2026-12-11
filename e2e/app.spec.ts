@@ -831,3 +831,54 @@ test('capture: rotate, crop, and replace a pending photo in place', async ({ pag
   await expect(thumbnail).not.toHaveJSProperty('naturalWidth', 72);
   await expect(page.getByRole('button', { name: /編輯照片/ })).toHaveCount(1);
 });
+
+async function failNextTripSave(page: Page) {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === 'sessions') {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException('Disk full', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    };
+  });
+}
+
+test('trip details: retry a failed save inside the modal and show the saved name', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.getByRole('button', { name: '分帳資訊' }).click();
+  const details = page.getByRole('dialog', { name: '分帳資訊' });
+  const name = details.getByLabel('名稱');
+  await failNextTripSave(page);
+  await name.fill('  Parking  ');
+  await name.blur();
+  await expect(details.getByRole('alert')).toContainText('裝置儲存空間已滿');
+  await expect(name).toHaveValue('  Parking  ');
+  await details.getByRole('button', { name: '重新儲存' }).click();
+  await expect(details.getByRole('alert')).toHaveCount(0);
+  await expect(name).toHaveValue('Parking');
+  await details.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Parking', exact: true })).toBeVisible();
+});
+
+test('receipt amount: keep a failed draft and show the saved sign after retry', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await page.getByRole('button', { name: '新增品項' }).click();
+  await page.getByLabel('類別').selectOption('coupon');
+  const amount = page.getByLabel('金額', { exact: true });
+  await failNextTripSave(page);
+  await amount.fill('20');
+  await amount.blur();
+  await expect(page.getByRole('alert')).toContainText('裝置儲存空間已滿');
+  await expect(amount).toHaveValue('20');
+
+  await page.getByRole('button', { name: '重新儲存' }).click();
+  await expect(amount).toHaveValue('-20');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  await amount.fill('30');
+  await amount.blur();
+  await expect(amount).toHaveValue('-30');
+});

@@ -1,4 +1,5 @@
-import type { DraftPhoto } from '../../src/storage/db.ts';
+import type { ScanAcceptance } from '../../src/app/scanFlow.ts';
+import type { DraftPhoto, PhotoRevision } from '../../src/storage/db.ts';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { likelyReceiptDuplicate } from '../../src/core/receiptDuplicates.ts';
@@ -13,7 +14,7 @@ function setup() {
   const terminate = vi.fn(async () => {});
   const createEngine = vi.fn(async () => ({ warm: async () => {}, terminate }));
   const read = vi.fn(async (_engine: Awaited<ReturnType<typeof createEngine>>, _photos: DraftPhoto[]) => clean).mockImplementationOnce(() => first.promise);
-  const save = vi.fn(async () => [receipt.id]);
+  const save = vi.fn(async (_receipts: unknown, _photos: readonly PhotoRevision[]): Promise<ScanAcceptance> => [receipt.id]);
   const report = vi.fn();
   const controller = createScanController({ createEngine, read, save, report });
   controller.activate();
@@ -62,6 +63,23 @@ describe('capture scan lifecycle', () => {
     expect(flow.read).toHaveBeenCalledTimes(2);
     expect(flow.read.mock.calls[1]?.[1]).toMatchObject([{ id: 'one' }, { id: 'two' }, { id: 'three' }]);
     expect(flow.createEngine).toHaveBeenCalledOnce();
+  });
+
+  test('a stale scan cannot be accepted again until the photo is rescanned', async () => {
+    flow = setup();
+    flow.save.mockResolvedValueOnce('stale');
+    const started = flow.controller.scan([{ ...photo('one'), revision: 'original' }]);
+    flow.first.resolve({ ...clean, uncovered: 1 });
+    await started;
+    await flow.controller.acceptSelected(new Set([receipt.id]));
+    expect(flow.save.mock.calls[0]?.[1]).toEqual([{ id: 'one', revision: 'original' }]);
+    expect(flow.report).toHaveBeenCalledWith('stale');
+    expect(flow.controller.snapshot().result).toBeNull();
+    expect(flow.controller.snapshot().added).toEqual([]);
+
+    await flow.controller.scan([{ ...photo('one'), revision: 'replacement' }]);
+    expect(flow.save.mock.calls[1]?.[1]).toEqual([{ id: 'one', revision: 'replacement' }]);
+    expect(flow.controller.snapshot().added).toEqual([receipt.id]);
   });
 
   test('possible duplicates are kept for review until explicitly selected', async () => {

@@ -327,6 +327,7 @@ export const zhTW: Record<MessageKey, string> = {
   'capture.keepDuplicate': '仍要加入這張收據',
   'capture.dismissScan': '關閉辨識結果',
   'capture.cancelled': '已取消辨識。',
+  'capture.stale': '辨識期間有照片遭變更或移除。請重新辨識目前的照片。',
   'capture.failed': '辨識失敗。照片已保留，可重試或手動輸入。',
   'capture.decodeFailed': '無法開啟 {name}，請重拍或轉存為 JPEG。',
   'capture.saveFailed': '無法在這台裝置上儲存 {name}，請再試一次。若使用無痕瀏覽，請改用一般分頁。',

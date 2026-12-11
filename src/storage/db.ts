@@ -6,6 +6,7 @@ import { priceRecords, type PriceRecord } from '../core/prices.ts';
 import type { ItemRule, Person, Preset, Session } from '../core/types.ts';
 import type { SkuName } from './schemas.ts';
 
+export type PhotoRevision = Pick<DraftPhoto, 'id' | 'revision'>;
 export type DraftPhoto = { id: string; sessionId: string; blob: Blob; width: number; height: number; createdAt: string; revision?: string };
 /**
  * A draft photo as stored: its bytes, not a Blob. Safari (iOS included) can fail to store a Blob in IndexedDB ("Error
@@ -69,8 +70,8 @@ export class AppDB extends Dexie {
         await tx.table('overviews').bulkPut(sessions.flatMap((s) => safeOverview(s) ?? []));
       });
     this.version(6).stores({ itemRules: 'sku' });
-    this.draftPhotos.hook('reading', (p: DraftPhoto | StoredPhoto): DraftPhoto => {
-      if (!('bytes' in p)) return p;
+    this.draftPhotos.hook('reading', (p: DraftPhoto | StoredPhoto | undefined): DraftPhoto | undefined => {
+      if (!p || !('bytes' in p)) return p;
       const { bytes, type, ...photo } = p;
       return { ...photo, blob: new Blob([bytes], { type }) };
     });

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { memberFromPerson, newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { db } from '../../src/storage/db.ts';
-import { getSuggestedPayer, saveSession, savePerson, startQuickSession } from '../../src/storage/repo.ts';
+import { addDraftPhoto, getSuggestedPayer, replaceDraftPhoto, saveSession, savePerson, startQuickSession } from '../../src/storage/repo.ts';
 import { acceptReceipts } from '../../src/app/scanFlow.ts';
 import { suggestedSessionName } from '../../src/core/session.ts';
 import type { Person } from '../../src/core/types.ts';
@@ -10,7 +10,7 @@ import type { Person } from '../../src/core/types.ts';
 const person = (initials: string, extra: Partial<Person> = {}): Person => ({ id: `p-${initials}`, name: initials, initials, color: '#000', archived: false, ...extra });
 
 beforeEach(async () => {
-  await Promise.all([db.people.clear(), db.sessions.clear(), db.settings.clear()]);
+  await Promise.all([db.people.clear(), db.sessions.clear(), db.settings.clear(), db.draftPhotos.clear()]);
 });
 
 describe('quick start', () => {
@@ -69,6 +69,31 @@ describe('accepting scanned receipts', () => {
     await acceptReceipts(named.id, [newReceipt({ merchant: '盛禾商行', date: '2026-11-30' })]);
     expect((await db.sessions.get(named.id))!.name).toBe('週末採買');
   });
+  test('rejects the whole batch when an input photo was replaced, then accepts a fresh scan', async () => {
+    const trip = await saveSession(db, newSession());
+    const first = await addDraftPhoto(db, trip.id, new Blob(['first']), 10, 10);
+    const second = await addDraftPhoto(db, trip.id, new Blob(['second']), 10, 10);
+    const scanned = [first, second].map((photo) => newReceipt({ photos: [{ photoId: photo.id, region: null }] }));
+    const replacement = { blob: new Blob(['replacement']), width: 10, height: 10 };
+
+    expect(await replaceDraftPhoto(db, second, replacement)).toBe(true);
+    expect(await acceptReceipts(trip.id, scanned, [first, second])).toBe('stale');
+    expect((await db.sessions.get(trip.id))?.receipts).toEqual([]);
+
+    const updated = (await db.draftPhotos.get(second.id))!;
+    expect(await acceptReceipts(trip.id, scanned, [first, updated])).toEqual(scanned.map((r) => r.id));
+    expect(await replaceDraftPhoto(db, updated, replacement)).toBe(false);
+  });
+
+  test('rejects scan results when a source photo has been deleted', async () => {
+    const trip = await saveSession(db, newSession());
+    const photo = await addDraftPhoto(db, trip.id, new Blob(['photo']), 10, 10);
+    await db.draftPhotos.delete(photo.id);
+    const scanned = newReceipt({ photos: [{ photoId: photo.id, region: null }] });
+    expect(await acceptReceipts(trip.id, [scanned], [photo])).toBe('stale');
+    expect((await db.sessions.get(trip.id))?.receipts).toEqual([]);
+  });
+
   test('accepting the same receipts twice (double tap) adds them once', async () => {
     const [r] = await Promise.all(['R'].map((i) => savePerson(db, person(i))));
     const s = newSession({ members: [memberFromPerson(r!)] });

@@ -35,19 +35,20 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
   const receipt = session.receipts[index];
   if (!receipt) return <Page title="—" trail={trail}>{null}</Page>;
   const st = receiptStatus(receipt);
-  const edit = (recipe: (r: Receipt) => void) =>
+  const edit = (recipe: (r: Receipt) => void, onRetrySaved?: () => void) =>
     mutateSession(id, (s) => {
       const r = s.receipts.find((x) => x.id === receiptId)!;
       recipe(r);
       // An edit that breaks reconciliation (or adds an unconfirmed flag) reopens the receipt.
       if (r.reviewed && !receiptStatus(r).canMarkReviewed) r.reviewed = false;
-    });
-  const editLine = (lineId: string, recipe: (l: ReceiptLine) => void) => edit((r) => recipe(r.lines.find((l) => l.id === lineId)!));
+    }, { onRetrySaved });
+  const editLine = (lineId: string, recipe: (l: ReceiptLine) => void, onRetrySaved?: () => void) =>
+    edit((r) => recipe(r.lines.find((l) => l.id === lineId)!), onRetrySaved);
   /**
    * The shop's name. On another shop's invoice it is remembered for its tax ID (used on later scans of that seller);
    * cleared, it goes back to the tax ID. A session still named after its receipts follows the new name.
    */
-  const renameShop = (value: string) =>
+  const renameShop = (value: string, onRetrySaved: () => void) =>
     mutateSession(id, (s) => {
       const r = s.receipts.find((x) => x.id === receiptId)!;
       const before = suggestedSessionName(s);
@@ -62,7 +63,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
         else delete r.merchantNamedAt;
       }
       if (s.name === before) s.name = suggestedSessionName(s) ?? s.name;
-    });
+    }, { onRetrySaved });
 
   const lines = flaggedFirst ? [...receipt.lines].sort((a, b) => Number(b.review.flagged && !b.review.confirmed) - Number(a.review.flagged && !a.review.confirmed)) : receipt.lines;
   const items = receipt.lines.filter((l) => l.kind === 'item');
@@ -219,7 +220,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
           </Field>
         </div>
         {receipt.section === 'manual' && (
-          <Field label={t('receipt.merchant')}>{(fid) => <CommitInput id={fid} value={receipt.merchant} maxLength={60} onCommit={(v) => void renameShop(v)} />}</Field>
+          <Field label={t('receipt.merchant')}>{(fid) => <CommitInput id={fid} value={receipt.merchant} maxLength={60} onCommit={renameShop} />}</Field>
         )}
         <div id="fix-total">
         <Field label={t('receipt.printedTotal')}>
@@ -227,11 +228,11 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
             <MoneyInput
               id={fid}
               value={receipt.printedTotal}
-              onCommit={(v) =>
-                void edit((r) => {
+              onCommit={(v, onRetrySaved) =>
+                edit((r) => {
                   r.printedTotal = v;
                   r.totalEvidence = v === null ? [] : [{ source: 'manual', value: v }];
-                })
+                }, onRetrySaved)
               }
             />
           )}
@@ -255,7 +256,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
               price={priceChange(l)}
               open={open === l.id}
               onToggle={() => setOpen(open === l.id ? null : l.id)}
-              editLine={(recipe) => void editLine(l.id, recipe)}
+              editLine={(recipe, onRetrySaved) => editLine(l.id, recipe, onRetrySaved)}
               canMove={!flaggedFirst}
               onMove={(dir) =>
                 void edit((r) => {
@@ -284,8 +285,8 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
         <h2 className="font-semibold">{t('receipt.adjustments')}</h2>
         {receipt.adjustments.map((a) => (
           <div key={a.id} className="grid grid-cols-[1fr_7rem_auto] items-end gap-2">
-            <CommitInput aria-label={t('receipt.adjustmentLabel')} value={a.label} maxLength={60} onCommit={(v) => void edit((r) => void (r.adjustments.find((x) => x.id === a.id)!.label = v.trim() || a.label))} />
-            <MoneyInput aria-label={t('line.amount')} value={a.amount} allowNull={false} onCommit={(v) => void edit((r) => void (r.adjustments.find((x) => x.id === a.id)!.amount = v ?? 0))} />
+            <CommitInput aria-label={t('receipt.adjustmentLabel')} value={a.label} maxLength={60} onCommit={(v, onRetrySaved) => edit((r) => void (r.adjustments.find((x) => x.id === a.id)!.label = v.trim() || a.label), onRetrySaved)} />
+            <MoneyInput aria-label={t('line.amount')} value={a.amount} allowNull={false} onCommit={(v, onRetrySaved) => edit((r) => void (r.adjustments.find((x) => x.id === a.id)!.amount = v ?? 0), onRetrySaved)} />
             <IconButton icon="close" label={t('common.delete')} onClick={() => void edit((r) => void (r.adjustments = r.adjustments.filter((x) => x.id !== a.id)))} />
           </div>
         ))}
@@ -299,14 +300,14 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
       <PaymentEditor
         session={session}
         receipt={receipt}
-        onChange={(p, confirmed) =>
-          void edit((r) => {
+        onChange={(p, confirmed, onRetrySaved) =>
+          edit((r) => {
             // A payment the user did not choose (a mode switch over a suggested or derived payer) stays to be confirmed.
             const wasConfirmed = !!r.payment && !r.paymentAuto;
             const next = typeof p === 'function' ? p(r.payment) : p;
             r.payment = next;
             r.paymentAuto = next !== null && !confirmed && !(wasConfirmed && next.kind === 'split');
-          })
+          }, onRetrySaved)
         }
       />
       </div>
@@ -385,7 +386,7 @@ function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMov
   price?: PriceChangeInfo;
   open: boolean;
   onToggle: () => void;
-  editLine: (recipe: (l: ReceiptLine) => void) => void;
+  editLine: (recipe: (l: ReceiptLine) => void, onRetrySaved?: () => void) => Promise<boolean>;
   canMove: boolean; // reordering only makes sense in receipt order, not the flagged-first view
   onMove: (dir: -1 | 1) => void;
   onDelete: () => void;
@@ -461,20 +462,20 @@ function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMov
                 <MoneyInput
                   id={fid}
                   value={line.amount}
-                  onCommit={(v) =>
+                  onCommit={(v, onRetrySaved) =>
                     editLine((l) => {
                       l.amount = v === null ? null : l.kind === 'item' ? v : -Math.abs(v);
                       if (l.review.flagged) l.review.confirmed = true;
-                    })
+                    }, onRetrySaved)
                   }
                 />
               )}
             </Field>
             </div>
             <Field label={t('line.qty')}>
-              {(fid) => <CommitInput id={fid} value={line.quantity?.toString() ?? ''} inputMode="numeric" onCommit={(v) => editLine((l) => void (l.quantity = /^\d+$/.test(v) ? Number(v) : null))} />}
+              {(fid) => <CommitInput id={fid} value={line.quantity?.toString() ?? ''} inputMode="numeric" onCommit={(v, onRetrySaved) => editLine((l) => void (l.quantity = /^\d+$/.test(v) ? Number(v) : null), onRetrySaved)} />}
             </Field>
-            <Field label={t('line.unit')}>{(fid) => <MoneyInput id={fid} value={line.unitPrice} onCommit={(v) => editLine((l) => void (l.unitPrice = v))} />}</Field>
+            <Field label={t('line.unit')}>{(fid) => <MoneyInput id={fid} value={line.unitPrice} onCommit={(v, onRetrySaved) => editLine((l) => void (l.unitPrice = v), onRetrySaved)} />}</Field>
           </div>
           <Field label={t('line.description')}>
             {(fid) => (
@@ -482,18 +483,18 @@ function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMov
                 id={fid}
                 value={line.description}
                 maxLength={200}
-                onCommit={(v) => {
-                  editLine((l) => {
+                onCommit={(v, onRetrySaved) => {
+                  if (line.sku && line.kind === 'item') void rememberSkuName(db, line.sku, v);
+                  return editLine((l) => {
                     l.description = v.trim();
                     l.review.issues = l.review.issues.filter((i) => i !== 'name_from_memory');
-                  });
-                  if (line.sku && line.kind === 'item') void rememberSkuName(db, line.sku, v);
+                  }, onRetrySaved);
                 }}
               />
             )}
           </Field>
           <div className="grid grid-cols-2 gap-2">
-            <Field label={t('line.sku')}>{(fid) => <CommitInput id={fid} value={line.sku ?? ''} inputMode="numeric" maxLength={20} onCommit={(v) => editLine((l) => void (l.sku = v.trim() || null))} />}</Field>
+            <Field label={t('line.sku')}>{(fid) => <CommitInput id={fid} value={line.sku ?? ''} inputMode="numeric" maxLength={20} onCommit={(v, onRetrySaved) => editLine((l) => void (l.sku = v.trim() || null), onRetrySaved)} />}</Field>
             <Field label={t('line.kind')}>
               {(fid) => (
                 <Select

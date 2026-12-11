@@ -2,7 +2,7 @@
 import { toast } from '../components/ui.tsx';
 import { translate, useLang } from './i18n.ts';
 import { $ZodError } from 'zod/v4/core';
-import Dexie from 'dexie';
+import Dexie, { type Table } from 'dexie';
 import { create } from 'zustand';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Session } from '../core/types.ts';
@@ -31,14 +31,20 @@ export function dismissFailedEdit(id: string, key: number) {
 }
 
 /** Apply edits to the latest saved state. Keep failed edits in memory for an explicit retry. */
-export async function mutateSession(id: string, recipe: (s: Session) => void, { retain = true, current = () => true }: { retain?: boolean; current?: () => boolean } = {}): Promise<boolean> {
+export async function mutateSession(
+  id: string,
+  recipe: (s: Session) => void | false | Promise<void | false>,
+  { retain = true, current = () => true, tables = [], onRetrySaved }: {
+    retain?: boolean; current?: () => boolean; tables?: Table[]; onRetrySaved?: () => void;
+  } = {},
+): Promise<boolean> {
   const key = ++editKey;
   let base: Session | undefined;
   let retrying = false;
   async function attempt(retry: boolean): Promise<boolean> {
     let issue: SaveIssue = 'missing';
     try {
-      const saved = await db.transaction('rw', [db.sessions, db.overviews, db.prices, db.settings], async () => {
+      const saved = await db.transaction('rw', [db.sessions, db.overviews, db.prices, db.settings, ...tables], async () => {
         const stored = await db.sessions.get(id);
         if (!current()) return null;
         if (!stored) return false;
@@ -48,14 +54,17 @@ export async function mutateSession(id: string, recipe: (s: Session) => void, { 
         }
         base = stored;
         const next = structuredClone(stored);
-        recipe(next);
+        if (await recipe(next) === false || !current()) return null;
         await saveSession(db, next);
         if (!current()) Dexie.currentTransaction?.abort();
         return true;
       });
       if (saved === null) return false;
       if (saved) {
-        if (retry) dismissFailedEdit(id, key);
+        if (retry) {
+          dismissFailedEdit(id, key);
+          onRetrySaved?.();
+        }
         return true;
       }
     } catch (error) {

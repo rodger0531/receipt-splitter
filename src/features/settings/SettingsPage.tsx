@@ -139,7 +139,7 @@ export function SettingsPage() {
           {skuNames?.map((s) => (
             <li key={s.sku} className="grid grid-cols-[5.5rem_1fr_auto] items-center gap-2 text-sm">
               <span className="tabular-nums text-muted">#{s.sku}</span>
-              <CommitInput aria-label={s.sku} value={s.name} maxLength={200} onCommit={(v) => void (v.trim() ? rememberSkuName(db, s.sku, v) : db.skuNames.delete(s.sku))} />
+              <CommitInput aria-label={s.sku} value={s.name} maxLength={200} onCommit={(v) => v.trim() ? rememberSkuName(db, s.sku, v) : db.skuNames.delete(s.sku)} />
               <IconButton icon="close" label={t('common.delete')} onClick={() => void db.skuNames.delete(s.sku)} />
             </li>
           ))}

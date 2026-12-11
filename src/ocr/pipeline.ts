@@ -42,20 +42,23 @@ function imageKey(img: Gray): string {
   return `${img.width}x${img.height}:${(h >>> 0).toString(36)}:${d.length}`;
 }
 
-/** `engine` with its reads remembered in `memo` (failed reads are forgotten, so they are retried). */
-export function memoEngine(engine: OcrEngine, memo: OcrMemo): OcrEngine {
+/** Share completed reads across scans. Pending jobs belong to the worker that started them. */
+export function memoEngine(engine: OcrEngine, memo: OcrMemo, signal?: AbortSignal): OcrEngine {
+  const pending: OcrMemo = new Map();
   const remember = <T>(key: string, read: () => Promise<T>): Promise<T> => {
-    const hit = memo.get(key) as Promise<T> | undefined;
+    const hit = (memo.get(key) ?? pending.get(key)) as Promise<T> | undefined;
     if (hit) return hit;
     const before = engine.readsThroughMarks;
-    const p = read();
-    memo.set(key, p);
-    // Forget failed reads, and reads during which the engine fell back (stored under the wrong engine).
-    p.then(
-      () => engine.readsThroughMarks !== before && memo.delete(key),
-      () => memo.delete(key),
+    const result = read();
+    pending.set(key, result);
+    void result.then(
+      () => {
+        pending.delete(key);
+        if (!signal?.aborted && engine.readsThroughMarks === before) memo.set(key, result);
+      },
+      () => pending.delete(key),
     );
-    return p;
+    return result;
   };
   return {
     // The text engine may change mid-scan (fallback), and with it what a read returns: part of the key.

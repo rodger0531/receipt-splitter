@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { suggestedSessionName } from '../core/session.ts';
 import type { Receipt } from '../core/types.ts';
 import { normalisePhoto } from '../ocr-browser/photos.ts';
-import { db } from '../storage/db.ts';
+import { db, type PhotoRevision } from '../storage/db.ts';
 import { addDraftPhoto, getSuggestedPayer } from '../storage/repo.ts';
 import { toast } from '../components/ui.tsx';
 import { translate, useLang } from './i18n.ts';
@@ -35,15 +35,18 @@ export async function addPhotos(sessionId: string, files: FileList | File[]): Pr
   return failed;
 }
 
+export type ScanAcceptance = string[] | 'stale' | null;
+
 /**
  * Add scanned receipts to the session, pre-filling the suggested payer (marked as automatic).
  * Idempotent: a receipt already in the session (a second tap while the first save runs) is not added again.
  */
-export async function acceptReceipts(sessionId: string, receipts: Receipt[], current = () => true): Promise<string[] | null> {
+export async function acceptReceipts(sessionId: string, receipts: Receipt[], photos: readonly PhotoRevision[] = [], current = () => true): Promise<ScanAcceptance> {
   const payer = await getSuggestedPayer(db, sessionId);
   if (!current()) return null;
   let added: string[] = [];
-  const saved = await mutateSession(sessionId, (s) => {
+  let stale = false;
+  const saved = await mutateSession(sessionId, async (s) => {
     const isMember = !!payer && s.members.some((m) => m.personId === payer);
     const present = new Set(s.receipts.map((r) => r.id));
     const invoices = new Set(s.receipts.map((r) => r.invoiceNumber).filter(Boolean));
@@ -53,6 +56,14 @@ export async function acceptReceipts(sessionId: string, receipts: Receipt[], cur
       if (r.invoiceNumber) invoices.add(r.invoiceNumber);
       return true;
     });
+    const sources = [...new Set(accepted.flatMap((r) => r.photos.map((photo) => photo.photoId)))];
+    if (sources.length) {
+      const revisions = new Map(photos.map(({ id, revision }) => [id, revision]));
+      const stored = await db.draftPhotos.bulkGet([...revisions.keys()]);
+      stale = sources.some((id) => !revisions.has(id)) ||
+        stored.some((photo) => !photo || photo.sessionId !== sessionId || revisions.get(photo.id) !== photo.revision);
+      if (stale) return false;
+    }
     if (accepted.length < receipts.length) toast(translate(useLang.getState().lang, 'capture.duplicateInvoice'));
     for (const r of accepted) {
       if (!r.payment && isMember) {
@@ -65,6 +76,6 @@ export async function acceptReceipts(sessionId: string, receipts: Receipt[], cur
     s.receipts.push(...accepted);
     if (!s.name.trim()) s.name = suggestedSessionName(s) ?? '';
     added = accepted.map((r) => r.id);
-  }, { retain: false, current });
-  return saved ? added : null;
+  }, { retain: false, current, tables: [db.draftPhotos] });
+  return saved ? added : stale ? 'stale' : null;
 }

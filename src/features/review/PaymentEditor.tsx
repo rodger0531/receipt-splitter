@@ -12,7 +12,7 @@ import { PayerChips } from '../session/PayerChips.tsx';
  * `onChange` may get a function of the saved payment, applied to the latest data: each split amount changes only its
  * own payer's part, so amounts typed in quick succession never overwrite each other.
  */
-export function PaymentEditor({ session, receipt, onChange }: { session: Session; receipt: Receipt; onChange: (p: Payment | null | ((saved: Payment | null) => Payment | null), confirmed: boolean) => void }) {
+export function PaymentEditor({ session, receipt, onChange }: { session: Session; receipt: Receipt; onChange: (p: Payment | null | ((saved: Payment | null) => Payment | null), confirmed: boolean, onRetrySaved?: () => void) => Promise<boolean> }) {
   const t = useT();
   const total = receiptStatus(receipt).computedTotal ?? 0;
   const p = receipt.payment;
@@ -57,12 +57,12 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
                 data-fix-control={remaining !== 0 ? true : undefined}
                 allowNull={false}
                 value={parts.find((x) => x.memberId === m.personId)?.amount ?? 0}
-                onCommit={(v) =>
+                onCommit={(v, onRetrySaved) =>
                   onChange((saved) => {
                     const current = saved?.kind === 'split' ? saved.parts : parts;
                     const rest = current.filter((x) => x.memberId !== m.personId);
                     return { kind: 'split', parts: [...rest, { memberId: m.personId, amount: v ?? 0 }].sort((a, b) => session.members.findIndex((x) => x.personId === a.memberId) - session.members.findIndex((x) => x.personId === b.memberId)) };
-                  }, true)
+                  }, true, onRetrySaved)
                 }
               />
             </div>

@@ -326,6 +326,7 @@ export const en = {
   'capture.keepDuplicate': 'Add this receipt anyway',
   'capture.dismissScan': 'Dismiss scan',
   'capture.cancelled': 'Scan cancelled.',
+  'capture.stale': 'A photo changed or was removed while this scan was open. Scan the current photos again.',
   'capture.failed': 'Scan failed. Your photos are kept; retry or enter the receipt manually.',
   'capture.decodeFailed': 'Could not open {name}. Retake the photo or export it as JPEG.',
   'capture.saveFailed': 'Could not save {name} on this device. Try again; in a private window, use a normal one instead.',

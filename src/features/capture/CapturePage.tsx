@@ -289,7 +289,7 @@ export function CapturePage({ id }: { id: string }) {
             ))}
           </ul>
           <Field label={t('session.name')}>
-            {(fid) => <CommitInput id={fid} value={session.name} maxLength={80} placeholder={suggestion ?? ''} onCommit={(v) => void mutateSession(id, (s) => void (s.name = v.trim()))} />}
+            {(fid) => <CommitInput id={fid} value={session.name} maxLength={80} placeholder={suggestion ?? ''} onCommit={(v, onRetrySaved) => mutateSession(id, (s) => void (s.name = v.trim()), { onRetrySaved })} />}
           </Field>
           {suggestion && suggestion !== session.name && (
             <button type="button" className="-mt-2 self-start text-sm text-link" onClick={() => void mutateSession(id, (s) => void (s.name = suggestion))}>

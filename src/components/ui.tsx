@@ -110,58 +110,61 @@ export const inputClass = 'min-h-11 w-full rounded-control border border-line-st
 /** Date input: iOS Safari sizes it to its content (even when empty), wider than a half-width column, so let it shrink to the column. */
 export const dateInputClass = `${inputClass} min-w-0 max-w-full appearance-none text-left`;
 
+type CommitResult = void | boolean | Promise<void | boolean>;
+type Commit<T> = (value: T, onRetrySaved: () => void) => CommitResult;
+
+function useInputDraft(value: string) {
+  const [draft, setDraft] = useState<{ text: string } | null>(null);
+  return {
+    text: draft?.text ?? value,
+    change: (text: string) => setDraft({ text }),
+    commit(save: (onRetrySaved: () => void) => CommitResult) {
+      if (!draft) return;
+      const saved = () => setDraft((current) => current === draft ? null : current);
+      void Promise.resolve(save(saved)).then((ok) => {
+        if (ok !== false) saved();
+      }, () => undefined);
+    },
+  };
+}
+
 /** Text input that commits on blur/Enter, so typing does not write to the database on every key. */
-export function CommitInput({ value, onCommit, className, ...p }: { value: string; onCommit: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
-  const [draft, setDraft] = useState(value);
-  const [prev, setPrev] = useState(value);
-  if (value !== prev) {
-    setPrev(value);
-    if (draft === prev || draft === value) setDraft(value);
-  }
+export function CommitInput({ value, onCommit, className, ...p }: { value: string; onCommit: Commit<string> } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+  const draft = useInputDraft(value);
   return (
     <input
       {...p}
       className={cx(inputClass, className)}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => draft !== value && onCommit(draft)}
+      value={draft.text}
+      onChange={(e) => draft.change(e.target.value)}
+      onBlur={() => draft.commit((saved) => draft.text !== value ? onCommit(draft.text, saved) : undefined)}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
     />
   );
 }
 
 /** Money in NT$ (decimal text), committed as minor units; empty = null. Invalid input is shown, not saved. */
-export function MoneyInput({ value, onCommit, allowNull = true, ...p }: { value: number | null; onCommit: (v: number | null) => void; allowNull?: boolean } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
-  const shown = value === null ? '' : toDecimalString(value);
-  const [draft, setDraft] = useState(shown);
+export function MoneyInput({ value, onCommit, allowNull = true, ...p }: { value: number | null; onCommit: Commit<number | null>; allowNull?: boolean } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+  const draft = useInputDraft(value === null ? '' : toDecimalString(value));
   const [bad, setBad] = useState(false);
-  const [prev, setPrev] = useState(shown);
-  if (shown !== prev) {
-    setPrev(shown);
-    if (draft === prev || (draft.trim() && parseMoney(draft) === value)) {
-      setDraft(shown);
-      setBad(false);
+  const commit = () => draft.commit((saved) => {
+    const empty = draft.text.trim() === '';
+    const amount = empty ? null : parseMoney(draft.text);
+    if (amount === null && (!empty || !allowNull)) {
+      setBad(true);
+      return false;
     }
-  }
-  const commit = () => {
-    if (draft.trim() === '') {
-      if (allowNull) onCommit(null);
-      else setBad(true);
-      return;
-    }
-    const v = parseMoney(draft);
-    if (v === null) return setBad(true);
     setBad(false);
-    if (v !== value) onCommit(v);
-  };
+    return amount !== value ? onCommit(amount, saved) : undefined;
+  });
   return (
     <input
       {...p}
       inputMode="decimal"
       aria-invalid={bad}
       className={cx(inputClass, 'text-right tabular-nums', bad && 'border-danger-edge bg-danger-soft', p.className)}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
+      value={draft.text}
+      onChange={(e) => draft.change(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
     />

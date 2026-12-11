@@ -179,3 +179,7 @@ body {
   @apply bg-page text-ink antialiased;
   font-family: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 }
+
+body:has(dialog:modal [data-inline-save-errors]) [data-floating-save-errors] {
+  display: none;
+}

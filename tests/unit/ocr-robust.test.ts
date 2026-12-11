@@ -284,6 +284,25 @@ describe('remembered reads across scans', () => {
     expect(reads).toBe(first); // photo 1 is the same picture: nothing new to read
     expect(decoded).toEqual([0, 0, 1]);
   });
+  test('a retry reads through its own worker while an aborted read is still pending', async () => {
+    const memo: OcrMemo = new Map();
+    const controller = new AbortController();
+    const previous = Promise.withResolvers<Awaited<ReturnType<OcrEngine['lines']>>>();
+    const img = page(10, 10);
+    const first = memoEngine({ lines: () => previous.promise, text: async () => '' }, memo, controller.signal);
+    const abandoned = first.lines(img, 'auto');
+    controller.abort();
+
+    let reads = 0;
+    const fresh = [{ text: 'Retry', confidence: 1, bbox: { x0: 0, y0: 0, x1: 10, y1: 10 } }];
+    const retry = memoEngine({ lines: async () => { reads++; return fresh; }, text: async () => '' }, memo);
+    expect(await retry.lines(img, 'auto')).toEqual(fresh);
+    previous.resolve([]);
+    await abandoned;
+    expect(await retry.lines(img, 'auto')).toEqual(fresh);
+    expect(reads).toBe(1);
+  });
+
   test('failed reads, and reads during which the engine fell back, are not remembered', async () => {
     let n = 0, through = true;
     const engine: OcrEngine = {

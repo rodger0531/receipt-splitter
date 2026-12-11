@@ -7,6 +7,7 @@ import { nextReviewAction, receiptStatus } from '../../core/session.ts';
 import type { Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { unscannedPhotos } from '../../storage/repo.ts';
+import { SaveErrors } from '../../app/SaveErrors.tsx';
 import { mutateSession, usePeople, useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate, tripStepRoute } from '../../app/router.ts';
@@ -238,8 +239,9 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
   return (
     <Sheet open onClose={onClose} title={t('session.details')}>
       <div className="flex flex-col gap-3">
+        <SaveErrors id={id} inline />
         <div className="grid grid-cols-[1fr_auto] gap-2">
-          <Field label={t('session.name')}>{(fid) => <CommitInput id={fid} value={session.name} maxLength={80} onCommit={(v) => void mutateSession(id, (s) => void (s.name = v.trim()))} />}</Field>
+          <Field label={t('session.name')}>{(fid) => <CommitInput id={fid} value={session.name} maxLength={80} onCommit={(v, onRetrySaved) => mutateSession(id, (s) => void (s.name = v.trim()), { onRetrySaved })} />}</Field>
           <Field label={t('common.date')}>
             {(fid) => (
               <input

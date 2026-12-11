@@ -27,11 +27,11 @@ export function captureScanner(id: string) {
   return createScanController({
     createEngine: createBrowserEngine,
     report: (event) => toast(translate(useLang.getState().lang, `capture.${event}`)),
-    save: (receipts, current) => acceptReceipts(id, receipts, current),
+    save: (receipts, photos, current) => acceptReceipts(id, receipts, photos, current),
     async read(engine, photos, signal, update) {
       const found = await Promise.all(photos.map(invoicesIn));
       if (signal.aborted) throw signal.reason;
-      const extraction = await scanPhotos(memoEngine(engine, memo), photos.map((p) => () => blobToRgba(p.blob)), {
+      const extraction = await scanPhotos(memoEngine(engine, memo, signal), photos.map((p) => () => blobToRgba(p.blob)), {
         signal,
         onProgress: (progress) => update(progress, engine.reader),
         skipRead: (photo, regions, size) => skipTextRead(photos.length, found[photo] ?? [], regions, size),

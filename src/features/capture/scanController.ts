@@ -2,7 +2,8 @@ import type { Receipt } from '../../core/types.ts';
 import { receiptStatus } from '../../core/session.ts';
 import type { ScanStage } from '../../ocr/pipeline.ts';
 import type { Reader } from '../../ocr-browser/engine.ts';
-import type { DraftPhoto } from '../../storage/db.ts';
+import type { ScanAcceptance } from '../../app/scanFlow.ts';
+import type { DraftPhoto, PhotoRevision } from '../../storage/db.ts';
 import type { DuplicateMatch } from '../../core/receiptDuplicates.ts';
 
 export type ScanProgress = { photo: number; photos: number; stage: ScanStage | 'loading' };
@@ -12,7 +13,7 @@ type Engine = { warm(): Promise<void>; terminate(): Promise<void> };
 type State = {
   progress: ScanProgress | null;
   reader: Reader | null;
-  result: ScanResult | null;
+  result: (ScanResult & { photos: PhotoRevision[] }) | null;
   added: string[];
   saving: boolean;
 };
@@ -20,8 +21,8 @@ type State = {
 type Dependencies<E extends Engine> = {
   createEngine: () => Promise<E>;
   read: (engine: E, photos: DraftPhoto[], signal: AbortSignal, update: (progress: ScanProgress, reader: Reader | null) => void) => Promise<ScanResult>;
-  save: (receipts: Receipt[], current: () => boolean) => Promise<string[] | null>;
-  report: (event: 'failed' | 'cancelled') => void;
+  save: (receipts: Receipt[], photos: readonly PhotoRevision[], current: () => boolean) => Promise<ScanAcceptance>;
+  report: (event: 'failed' | 'cancelled' | 'stale') => void;
 };
 
 export function createScanController<E extends Engine>({ createEngine, read, save, report }: Dependencies<E>) {
@@ -50,10 +51,17 @@ export function createScanController<E extends Engine>({ createEngine, read, sav
     idle = setTimeout(() => close(which), 120_000);
   }
 
-  async function accept(receipts: Receipt[], current: () => boolean) {
+  async function accept(receipts: Receipt[], photos: readonly PhotoRevision[], current: () => boolean) {
     update({ saving: true });
     try {
-      const ids = await save(receipts, current);
+      const ids = await save(receipts, photos, current);
+      if (ids === 'stale') {
+        if (current()) {
+          update({ result: null });
+          report('stale');
+        }
+        return true;
+      }
       if (ids && active) {
         const used = new Set(receipts.filter((r) => ids.includes(r.id)).flatMap((r) => r.photos.map((p) => p.photoId)));
         queued = queued?.filter((p) => !used.has(p.id)) ?? null;
@@ -96,8 +104,9 @@ export function createScanController<E extends Engine>({ createEngine, read, sav
       if (!current()) return;
       const clean = result.receipts.length && !result.uncovered && !result.duplicates.size
         && result.receipts.every((r) => receiptStatus(r).state === 'matched');
-      if (clean && await accept(result.receipts, current)) return;
-      if (current()) update({ result });
+      const revisions = photos.map(({ id, revision }) => ({ id, revision }));
+      if (clean && await accept(result.receipts, revisions, current)) return;
+      if (current()) update({ result: { ...result, photos: revisions } });
     } catch {
       close(opening);
       if (current()) report('failed');
@@ -157,7 +166,7 @@ export function createScanController<E extends Engine>({ createEngine, read, sav
       const receipts = result.receipts.filter((receipt) => ids.has(receipt.id));
       if (!receipts.length) return;
       const version = revision;
-      await accept(receipts, () => active && revision === version);
+      await accept(receipts, result.photos, () => active && revision === version);
     },
   };
 }
