@@ -7,7 +7,7 @@ import { create } from 'zustand';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Session } from '../core/types.ts';
 import { db } from '../storage/db.ts';
-import { RefundTooLargeError, saveSession } from '../storage/repo.ts';
+import { RefundTooLargeError, saveSession, sessionTables, type SessionEdit } from '../storage/repo.ts';
 
 /** The session; undefined while loading, null when there is none (deleted, or a broken link). */
 export const useSession = (id: string) => useLiveQuery(async () => (await db.sessions.get(id)) ?? null, [id]);
@@ -34,8 +34,8 @@ export function dismissFailedEdit(id: string, key: number) {
 export async function mutateSession(
   id: string,
   recipe: (s: Session) => void | false | Promise<void | false>,
-  { retain = true, current = () => true, tables = [], onRetrySaved }: {
-    retain?: boolean; current?: () => boolean; tables?: Table[]; onRetrySaved?: () => void;
+  { edit = 'full', retain = true, current = () => true, tables = [], onRetrySaved }: {
+    edit?: SessionEdit; retain?: boolean; current?: () => boolean; tables?: Table[]; onRetrySaved?: () => void;
   } = {},
 ): Promise<boolean> {
   const key = ++editKey;
@@ -44,7 +44,7 @@ export async function mutateSession(
   async function attempt(retry: boolean): Promise<boolean> {
     let issue: SaveIssue = 'missing';
     try {
-      const saved = await db.transaction('rw', [db.sessions, db.overviews, db.prices, db.settings, ...tables], async () => {
+      const saved = await db.transaction('rw', [...sessionTables(db, edit), ...tables], async () => {
         const stored = await db.sessions.get(id);
         if (!current()) return null;
         if (!stored) return false;
@@ -55,7 +55,7 @@ export async function mutateSession(
         base = stored;
         const next = structuredClone(stored);
         if (await recipe(next) === false || !current()) return null;
-        await saveSession(db, next);
+        await saveSession(db, next, edit);
         if (!current()) Dexie.currentTransaction?.abort();
         return true;
       });

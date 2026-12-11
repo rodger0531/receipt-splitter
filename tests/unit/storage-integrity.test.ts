@@ -42,6 +42,24 @@ describe('storage cleanup', () => {
 });
 
 describe('concurrent edits', () => {
+  test('assignment edits update the overview without reading prices', async () => {
+    const s = await saveSession(db, trip('2026-12-01', 9000));
+    const prices = await db.prices.where('sessionId').equals(s.id).toArray();
+    expect(prices).toHaveLength(1);
+    const fail = () => { throw new Error('unexpected price read'); };
+    db.prices.hook('reading', fail);
+    try {
+      expect(await mutateSession(s.id, (next) => {
+        next.receipts[0]!.lines[0]!.assignment = { origin: 'manual', allocation: { kind: 'sole', memberId: 'R' } };
+      }, { edit: 'assignments' })).toBe(true);
+    } finally {
+      db.prices.hook('reading').unsubscribe(fail);
+    }
+    const saved = (await db.sessions.get(s.id))!;
+    expect(saved.receipts[0]!.lines[0]!.assignment?.allocation.kind).toBe('sole');
+    expect((await db.overviews.get(s.id))?.updatedAt).toBe(saved.updatedAt);
+    expect(await db.prices.where('sessionId').equals(s.id).toArray()).toEqual(prices);
+  });
   test('overlapping mutateSession calls both apply', async () => {
     const s = await saveSession(db, newSession({ name: 'race', receipts: [newReceipt({ lines: [newLine({ amount: 100 })] })] }));
     const results = await Promise.all([

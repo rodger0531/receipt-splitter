@@ -71,7 +71,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
   const returned = returnedLines(session, returns ?? []);
   const brush = session.members.find((m) => m.personId === brushPick) ?? session.members[0];
   const order = session.members.map((m) => m.personId);
-  const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => mutateSession(id, (s) => setAssignment(s, c, a));
+  const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => mutateSession(id, (s) => setAssignment(s, c, a), { edit: 'assignments' });
 
   /** 全: everyone, or nobody when everyone is on already. Clearing a custom split loses its numbers, so that asks first. */
   const tapAll = async (c: Chargeable) => {
@@ -99,7 +99,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
     setBulkBusy(true);
     let changes: AssignmentChange[] = [];
     try {
-      const saved = await mutateSession(id, (s) => { changes = bulkAssignments(s, edits); }, { retain: false });
+      const saved = await mutateSession(id, (s) => { changes = bulkAssignments(s, edits); }, { edit: 'assignments', retain: false });
       if (!saved) return null;
       if (remember && changes.length) setLastBulk(changes);
       return changes.length;
@@ -114,7 +114,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
     setBulkBusy(true);
     let restored = 0;
     try {
-      const saved = await mutateSession(id, (s) => { restored = undoAssignments(s, lastBulk); }, { retain: false });
+      const saved = await mutateSession(id, (s) => { restored = undoAssignments(s, lastBulk); }, { edit: 'assignments', retain: false });
       if (!saved) return;
       setLastBulk([]);
       toast(t(restored === lastBulk.length ? 'assign.bulkUndone' : 'assign.bulkUndoPartial', { n: restored }));
@@ -409,7 +409,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
         sku={session.returnOf ? undefined : session.receipts.find((r) => r.id === custom.receiptId)?.lines.find((line) => line.kind === 'item' && line.id === custom.id)?.sku?.trim()}
         onClose={() => setCustom(null)}
         onSave={async (a) => {
-          const saved = await mutateSession(id, (s) => setAssignment(s, custom, a), { retain: false });
+          const saved = await mutateSession(id, (s) => setAssignment(s, custom, a), { edit: 'assignments', retain: false });
           if (saved) setCustom(null);
           return saved;
         }}

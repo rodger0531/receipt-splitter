@@ -59,16 +59,20 @@ export async function savePreset(db: AppDB, p: Preset): Promise<Preset> {
 
 // ---- sessions -------------------------------------------------------------
 
-export async function saveSession(db: AppDB, s: Session): Promise<Session> {
+export type SessionEdit = 'full' | 'assignments';
+export const sessionTables = (db: AppDB, edit: SessionEdit) =>
+  edit === 'assignments' ? [db.sessions, db.overviews] : [db.sessions, db.overviews, db.prices, db.settings];
+
+export async function saveSession(db: AppDB, s: Session, edit: SessionEdit = 'full'): Promise<Session> {
   const session = { ...s, updatedAt: nowIso() };
   sessionSchema.parse(session);
-  await db.transaction('rw', [db.sessions, db.overviews, db.prices, db.settings], async () => {
+  await db.transaction('rw', sessionTables(db, edit), async () => {
     // Checked here, in the same transaction as the write: two returns saved at once (two taps, two tabs) are checked
     // one after the other, and so is an edit to a refund on its receipt.
     if (session.returnOf) await checkRefunds(db, session);
     await db.sessions.put(session);
     await db.overviews.put(sessionOverview(session));
-    await syncPrices(db, session);
+    if (edit === 'full') await syncPrices(db, session);
   });
   return session;
 }
@@ -101,7 +105,7 @@ export const PRICES_CLEARED = 'pricesCleared';
 export async function syncPrices(db: AppDB, s: Session): Promise<void> {
   const cleared = new Set(await getSetting<string[]>(db, PRICES_CLEARED, []));
   const next = priceRecords(s).filter((p) => !cleared.has(p.receiptId));
-  // Only what changed is written: most saves (a tap assigning a line) change no price, and then nothing is.
+  // Write only changed prices.
   const before = new Map((await db.prices.where('sessionId').equals(s.id).toArray()).map((p) => [p.id, JSON.stringify(p)]));
   const keep = new Set(next.map((p) => p.id));
   const gone = [...before.keys()].filter((id) => !keep.has(id));
