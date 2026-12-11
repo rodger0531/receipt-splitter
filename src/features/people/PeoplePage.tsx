@@ -31,7 +31,6 @@ export function PeoplePage() {
         {active.length === 0 && (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-secondary">{t('people.empty')}</p>
-            <Button onClick={() => void addSuggested()}>{t('people.addSuggested')}</Button>
           </div>
         )}
         <ul className="divide-y divide-line-soft">
@@ -46,10 +45,11 @@ export function PeoplePage() {
             </li>
           ))}
         </ul>
-        <Button className="mt-2 w-full" onClick={() => setEditing({ id: newId(), name: '', initials: '', color: PALETTE[(people?.length ?? 0) % PALETTE.length]!, archived: false })}>
+        <Button variant="primary" className="mt-2 w-full" onClick={() => setEditing(blankPerson(people?.length ?? 0))}>
           <Icon name="plus" size={16} />
           {t('people.add')}
         </Button>
+        {active.length === 0 && <Button className="mt-2 w-full" variant="ghost" onClick={() => void addSuggested()}>{t('people.addSuggested')}</Button>}
       </Card>
 
       <Card>
@@ -83,14 +83,19 @@ export function PeoplePage() {
   );
 }
 
-function PersonSheet({ person, onClose }: { person: Person; onClose: () => void }) {
+export function blankPerson(index: number): Person {
+  return { id: newId(), name: '', initials: '', color: PALETTE[index % PALETTE.length]!, archived: false };
+}
+
+export function PersonSheet({ person, onClose, onSaved }: { person: Person; onClose: () => void; onSaved?: (person: Person) => void }) {
   const t = useT();
   const [p, setP] = useState(person);
   const [error, setError] = useState<string | null>(null);
   const isNew = !person.name;
   const save = async () => {
     try {
-      await savePerson(db, p);
+      const saved = await savePerson(db, p);
+      onSaved?.(saved);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -168,7 +173,7 @@ function PresetSheet({ preset, people, onClose }: { preset: Preset; people: Pers
           <legend className="mb-1 text-sm font-medium text-label">{t('session.members')}</legend>
           <div className="flex flex-wrap gap-2">
             {people.map((person) => (
-              <MemberChip key={person.id} member={person} active={p.memberIds.includes(person.id)} onClick={() => toggle(person.id)} />
+              <MemberChip showName key={person.id} member={person} active={p.memberIds.includes(person.id)} onClick={() => toggle(person.id)} />
             ))}
           </div>
         </fieldset>

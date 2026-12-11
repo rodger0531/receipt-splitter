@@ -278,10 +278,11 @@ function pieGradient(filled: string, empty: string, boundary: string): string {
 /** A member's part of a line: `ratio` in 0..1 draws the ring; `label` ("1/3", "25%") is read out and shown on hover. */
 export type ChipShare = { ratio: number; label: string };
 
-export function MemberChip({ member, active, dashed, onClick, size = 'md', share: part }: {
+export function MemberChip({ member, active, dashed, onClick, showName, size = 'md', share: part }: {
   member: Pick<Member, 'initials' | 'color' | 'name'>;
   active?: boolean;
   dashed?: boolean;
+  showName?: boolean;
   onClick?: () => void;
   size?: 'sm' | 'md';
   share?: ChipShare;
@@ -314,6 +315,14 @@ export function MemberChip({ member, active, dashed, onClick, size = 'md', share
   // With a hub, the chip's side padding matches the rim's width (6 px, or 2 px when small), so the ring stays even around wide initials.
   const pad = boundary ? (size === 'sm' ? 'px-0.5' : 'px-1.5') : 'px-2';
   const cls = cx('inline-flex items-center justify-center rounded-full border-2 font-semibold', pad, dim, !active && 'bg-card', dashed && !active && 'border-dashed');
+  if (showName && onClick) return (
+    <button type="button" aria-pressed={!!active} aria-label={member.name} onClick={onClick}
+      className={cx('inline-flex min-h-11 max-w-full items-center gap-2 rounded-full px-2.5 text-sm font-medium ring-1 focus-visible:outline-2 focus-visible:outline-focus', active ? 'bg-accent-soft text-accent-deep ring-accent' : 'bg-card ring-line-strong')}>
+      <MemberChip member={member} size="sm" active={active} />
+      <span className="break-all">{member.name}</span>
+      {active && <Icon name="check" size={14} />}
+    </button>
+  );
   return onClick ? (
     <button type="button" className={cls} style={style} onClick={onClick} aria-pressed={!!active} aria-label={member.name} aria-description={share} title={share ? `${member.name} · ${share}` : member.name}>
       {initials}

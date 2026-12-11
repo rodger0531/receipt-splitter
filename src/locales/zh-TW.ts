@@ -1,6 +1,14 @@
 import type { MessageKey } from './en.ts';
 
 export const zhTW: Record<MessageKey, string> = {
+  'home.welcome': '第一次分帳',
+  'home.startHelp': '先加入這次分帳的成員，再拍照或手動輸入品項。',
+  'home.ready': '拍照開始分帳，或在下方新增分帳、自選成員。',
+  'settle.pending': '待轉帳',
+  'settle.sent': '已轉帳',
+  'settle.copyFailed': '無法複製，請選取下方文字手動複製。',
+  'settle.shareFailed': '無法分享，請改為複製下方摘要。',
+  'settle.selectAll': '選取全文',
   'save.quota': '裝置儲存空間已滿。請釋出空間後重試。',
   'save.missing': '找不到這趟行程。如果已在其他分頁刪除，請先從備份還原再重試。',
   'save.invalid': '這次編輯含有無效的值。請在表單修正後重新儲存。',

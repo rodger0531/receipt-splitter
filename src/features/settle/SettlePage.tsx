@@ -12,10 +12,10 @@ import { PayerChips } from '../session/PayerChips.tsx';
 import { useT } from '../../app/i18n.ts';
 import { navigate, type Route } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Button, Card, Icon, MemberChip, toast, useHeight } from '../../components/ui.tsx';
+import { Button, Card, Icon, MemberChip, Sheet, toast, useHeight } from '../../components/ui.tsx';
 import { download, memberById, paymentStatus, receiptTitle, MissingSession, useSessionTrail } from '../common.tsx';
 import { isTransferPaid, setTransferPaid, unpaidFirst } from '../../core/progress.ts';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PaidStamp } from '../../components/PaidStamp.tsx';
 import { firstCelebration, luckyTotal, sparks } from '../../app/lucky.ts';
 import { SETTLED } from '../../app/stamps.ts';
@@ -41,6 +41,8 @@ export function SettlePage({ id }: { id: string }) {
   const trail = useSessionTrail(session, t);
   // Detailed or transfers-only summary; the last choice is kept for next time.
   const detail = useLiveQuery(() => getSetting<'full' | 'transfers'>(db, 'summaryDetail', 'full'), []) ?? 'full';
+  const [fallback, setFallback] = useState<'copy' | 'share' | null>(null);
+  const manual = useRef<HTMLTextAreaElement>(null);
   const [barRef, barHeight] = useHeight<HTMLDivElement>(112);
   const settled = session ? settleSession(session) : null;
   const invariantErrors = settled ? checkSettlement(settled) : [];
@@ -79,14 +81,18 @@ export function SettlePage({ id }: { id: string }) {
 
   const canShare = typeof navigator.share === 'function';
   const copy = async () => {
-    await navigator.clipboard.writeText(summary);
-    toast(t('common.copied'));
+    try {
+      await navigator.clipboard.writeText(summary);
+      toast(t('common.copied'));
+    } catch {
+      setFallback('copy');
+    }
   };
   const share = async () => {
     try {
       await navigator.share({ title: session.name, text: summary });
-    } catch {
-      /* user dismissed the share sheet */
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'AbortError')) setFallback('share');
     }
   };
 
@@ -215,15 +221,20 @@ export function SettlePage({ id }: { id: string }) {
                   const to = memberById(session, tr.to);
                   return (
                     <li key={`${tr.from}-${tr.to}`} className={`flex items-center gap-2 rounded-card p-3 pl-4 ring-1 ring-line ${paid ? 'bg-inset' : 'bg-card shadow-sm'}`}>
-                      {from && <MemberChip member={from} active />}
-                      <Icon name="next" size={14} className="text-muted" />
-                      {to && <MemberChip member={to} active />}
-                      <span className="flex min-w-0 flex-1 flex-col items-end">
-                        <span className={`text-2xl font-bold tabular-nums ${paid ? 'text-muted line-through' : ''}`}>{formatMoney(tr.amount)}</span>
-                        <span className="truncate text-xs text-secondary">
-                          {name(tr.from)} → {name(tr.to)}
-                        </span>
-                      </span>
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1">
+                            {from && <MemberChip member={from} size="sm" active />}
+                            <Icon name="next" size={14} className="text-muted" />
+                            {to && <MemberChip member={to} size="sm" active />}
+                          </div>
+                          <p className="mt-1 break-words text-sm text-secondary">{name(tr.from)} → {name(tr.to)}</p>
+                        </div>
+                        <div className="ml-auto text-right">
+                          <div className={`break-all text-xl font-bold tabular-nums ${paid ? 'text-muted line-through' : ''}`}>{formatMoney(tr.amount)}</div>
+                          <span className={paid ? 'text-sm text-positive' : 'text-sm text-secondary'}>{t(paid ? 'settle.sent' : 'settle.pending')}</span>
+                        </div>
+                      </div>
                       <button
                         type="button"
                         aria-pressed={paid}
@@ -253,17 +264,17 @@ export function SettlePage({ id }: { id: string }) {
             </div>
           </section>
           <Card>
-            <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">{t('summary.preview')}</h2>
               <div className="flex gap-1" role="tablist" aria-label={t('summary.preview')}>
                 {(['transfers', 'full'] as const).map((d) => (
-                  <Button key={d} role="tab" aria-selected={detail === d} variant={detail === d ? 'primary' : 'secondary'} size="sm" onClick={() => void setSetting(db, 'summaryDetail', d)}>
+                  <Button key={d} role="tab" aria-selected={detail === d} variant={detail === d ? 'primary' : 'secondary'} size="narrow" onClick={() => void setSetting(db, 'summaryDetail', d)}>
                     {t(`summary.detail.${d}`)}
                   </Button>
                 ))}
               </div>
             </div>
-            <pre className="whitespace-pre-wrap rounded-control bg-inset p-3 font-sans text-sm leading-relaxed">{summary}</pre>
+            <pre className="whitespace-pre-wrap break-words select-text rounded-control bg-inset p-3 font-sans text-sm leading-relaxed">{summary}</pre>
           </Card>
           <Card>
             <div className="mb-2 flex items-baseline justify-between">
@@ -327,6 +338,13 @@ export function SettlePage({ id }: { id: string }) {
             ))}
             <p className="mt-3 text-xs text-muted">{t('settle.exact')}</p>
           </details>
+          {fallback && (
+            <Sheet open title={t('summary.preview')} onClose={() => setFallback(null)}>
+              <p role="alert" className="mb-3 text-sm text-warn-deep">{t(fallback === 'copy' ? 'settle.copyFailed' : 'settle.shareFailed')}</p>
+              <textarea ref={manual} readOnly aria-label={t('summary.preview')} value={summary} className="h-52 w-full resize-none rounded-control bg-inset p-3 select-text" />
+              <Button variant="primary" className="mt-2 w-full" onClick={() => { manual.current?.focus(); manual.current?.select(); }}>{t('settle.selectAll')}</Button>
+            </Sheet>
+          )}
           {/* The one action that matters at the end: share the summary to the group chat. */}
           {/* Room for the bar as tall as it really is (safe area, large text), so nothing ends up underneath it. */}
           <div style={{ height: barHeight }} aria-hidden />

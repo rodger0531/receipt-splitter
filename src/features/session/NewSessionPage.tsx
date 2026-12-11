@@ -6,6 +6,7 @@ import { usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
+import { blankPerson, PersonSheet } from '../people/PeoplePage.tsx';
 import { homeTrail } from '../common.tsx';
 import { Button, Card, dateInputClass, Field, inputClass, MemberChip, Select } from '../../components/ui.tsx';
 
@@ -14,6 +15,7 @@ export function NewSessionPage() {
   const people = usePeople()?.filter((p) => !p.archived);
   const presets = usePresets();
   const today = localDate();
+  const [adding, setAdding] = useState<ReturnType<typeof blankPerson> | null>(null);
   const [name, setName] = useState('');
   const [date, setDate] = useState(today);
   const [memberIds, setMemberIds] = useState<string[]>([]);
@@ -57,23 +59,23 @@ export function NewSessionPage() {
             {(id) => <Select id={id} value={presetId} onChange={applyPreset} options={[{ value: '', label: t('common.none') }, ...presets.map((p) => ({ value: p.id, label: p.name }))]} />}
           </Field>
         )}
-        <Field label={t('session.name')}>
-          {(id) => <input id={id} className={inputClass} value={name} maxLength={80} placeholder={t('session.namePlaceholder')} onChange={(e) => setName(e.target.value)} />}
+        <Field label={t('session.name')} hint={t('session.namePlaceholder')}>
+          {(id) => <input id={id} className={inputClass} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}
         </Field>
         <Field label={t('common.date')}>{(id) => <input id={id} type="date" className={dateInputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
         <fieldset>
           <legend className="mb-1 text-sm font-medium text-label">{t('session.members')}</legend>
-          {people?.length === 0 && (
-            <Button className="w-full" onClick={() => navigate({ name: 'people' })}>
-              {t('people.add')}
-            </Button>
-          )}
+
           <div className="flex flex-wrap gap-2">
             {people?.map((p) => (
-              <MemberChip key={p.id} member={p} active={memberIds.includes(p.id)} onClick={() => toggle(p.id)} />
+              <MemberChip showName key={p.id} member={p} active={memberIds.includes(p.id)} onClick={() => toggle(p.id)} />
             ))}
+            <Button variant={people?.length ? 'ghost' : 'primary'} onClick={() => setAdding(blankPerson(people?.length ?? 0))}>
+              {t('people.add')}
+            </Button>
           </div>
         </fieldset>
+        {adding && <PersonSheet person={adding} onClose={() => setAdding(null)} onSaved={(p) => setMemberIds((ids) => [...new Set([...ids, p.id])])} />}
         <Field label={t('session.defaultMember')} hint={t('session.defaultMemberHelp')}>
           {(id) => (
             <Select
@@ -85,7 +87,7 @@ export function NewSessionPage() {
           )}
         </Field>
       </Card>
-      <Button variant="primary" disabled={memberIds.length === 0 || busy} onClick={() => void create().finally(() => ((creating.current = false), setBusy(false)))}>
+      <Button variant="primary" disabled={!memberIds.length || busy || memberIds.some((id) => !people?.some((p) => p.id === id))} onClick={() => void create().finally(() => ((creating.current = false), setBusy(false)))}>
         {memberIds.length ? t('session.create') : t('session.needMembers')}
       </Button>
     </Page>

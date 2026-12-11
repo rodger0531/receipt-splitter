@@ -68,7 +68,7 @@ export function QuickExpense({ people, onClose }: { people: Person[]; onClose: (
           )}</Field>
           <fieldset className="flex flex-wrap gap-2">
             <legend className="mb-2 text-sm font-medium">{t('expense.split')}</legend>
-            {people.map((p) => <MemberChip key={p.id} member={p} active={split.includes(p.id)} onClick={() => setSplit((ids) => ids.includes(p.id) ? ids.filter((id) => id !== p.id) : [...ids, p.id])} />)}
+            {people.map((p) => <MemberChip showName key={p.id} member={p} active={split.includes(p.id)} onClick={() => setSplit((ids) => ids.includes(p.id) ? ids.filter((id) => id !== p.id) : [...ids, p.id])} />)}
           </fieldset>
           {failure && <p role="alert" className="text-sm text-danger">{t(failure === 'refund' ? 'return.tooMuch' : `save.${failure}`)}</p>}
           <Button type="submit" variant="primary" disabled={!valid || saving}>{t('expense.save')}</Button>

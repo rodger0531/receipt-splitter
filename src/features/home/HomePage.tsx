@@ -99,9 +99,12 @@ export function HomePage() {
       }
     >
       {hasPeople === false ? (
-        <Button variant="primary" size="lg" className="w-full" onClick={() => navigate({ name: 'people' })}>
-          {t('home.quickScanSetup')}
-        </Button>
+        <section className="flex flex-col gap-3 rounded-card bg-card p-5 ring-1 ring-line">
+          <Icon name="camera" size={28} className="text-accent" />
+          <h2 className="text-xl font-bold">{t('home.welcome')}</h2>
+          <p className="text-sm text-secondary">{t('home.startHelp')}</p>
+          <Button variant="primary" size="lg" aria-label={t('home.manualSession')} onClick={() => navigate({ name: 'newSession' })}>{t('home.newSession')}</Button>
+        </section>
       ) : (
         <section className="flex flex-col gap-4 rounded-card bg-accent p-5 text-on-fill">
           <div className="flex items-center gap-3">
@@ -135,19 +138,18 @@ export function HomePage() {
           </div>
         </section>
       )}
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="ghost" onClick={() => navigate({ name: 'newSession' })}>
+      {hasPeople && <div className="grid grid-cols-2 gap-2">
+        <Button size="narrow" aria-label={t('home.manualSession')} onClick={() => navigate({ name: 'newSession' })}>
           <Icon name="plus" size={16} />
-          {t('home.manualSession')}
+          {t('home.newSession')}
         </Button>
-        <Button onClick={() => setExpense(true)} disabled={hasPeople === undefined}>
-          <Icon name="plus" size={16} />
+        <Button size="narrow" onClick={() => setExpense(true)}>
           {t('expense.title')}
         </Button>
-      </div>
+      </div>}
       {expense && <QuickExpense people={(people ?? []).filter((person) => !person.archived)} onClose={() => setExpense(false)} />}
 
-      {sessions?.length === 0 && <p className="px-1 text-sm text-muted">{t('home.empty')}</p>}
+      {hasPeople && sessions?.length === 0 && <p className="px-1 text-sm text-muted">{t('home.ready')}</p>}
 
       {open.length > 0 && (
         <>

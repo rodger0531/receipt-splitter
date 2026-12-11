@@ -132,6 +132,15 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await expect(page.locator('pre')).toContainText('・衛生紙 419');
   await expect(page.locator('pre')).toContainText('・櫻桃 399');
 
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async () => { throw new DOMException('Blocked', 'NotAllowedError'); } },
+  }));
+  await page.getByRole('button', { name: '複製摘要' }).click();
+  const fallback = page.getByRole('dialog');
+  await expect(fallback.getByRole('alert')).toContainText('無法複製');
+  await expect(fallback.getByRole('textbox')).toHaveValue(await page.locator('pre').innerText());
+  await fallback.getByRole('button', { name: '選取全文' }).click();
+  expect(await fallback.locator('textarea').evaluate((el: HTMLTextAreaElement) => el.selectionEnd - el.selectionStart)).toBeGreaterThan(0);
   await page.reload();
   await expect(transfer).toBeVisible();
   noExternal();
@@ -881,4 +890,21 @@ test('receipt amount: keep a failed draft and show the saved sign after retry', 
   await amount.fill('30');
   await amount.blur();
   await expect(amount).toHaveValue('-30');
+});
+
+test('first session keeps the name and date while adding a person inline', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: /新增分帳/ }).click();
+  await page.getByLabel('名稱').fill('Lunch');
+  await page.getByLabel('日期').fill('2026-11-08');
+  await page.getByRole('button', { name: '新增成員' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('名稱').fill('Mei');
+  await dialog.getByLabel('代號').fill('M');
+  await dialog.getByRole('button', { name: '儲存' }).click();
+  await expect(page.getByRole('button', { name: 'Mei' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('名稱')).toHaveValue('Lunch');
+  await expect(page.getByLabel('日期')).toHaveValue('2026-11-08');
+  await page.getByRole('button', { name: '建立' }).click();
+  await expect(page.getByRole('heading', { name: 'Lunch' })).toBeVisible();
 });

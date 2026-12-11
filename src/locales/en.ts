@@ -1,5 +1,13 @@
 // Source of truth for message keys; zh-TW must provide every key.
 export const en = {
+  'home.welcome': 'Split your first receipt',
+  'home.startHelp': 'Add the people sharing this bill, then scan a receipt or enter items by hand.',
+  'home.ready': 'Take a photo to start, or choose a different group below.',
+  'settle.pending': 'Unpaid',
+  'settle.sent': 'Paid',
+  'settle.copyFailed': 'Copy failed. Select the text below to copy it manually.',
+  'settle.shareFailed': 'Sharing failed. Copy the summary below instead.',
+  'settle.selectAll': 'Select text',
   'save.quota': 'Device storage is full. Free some space, then retry.',
   'save.missing': 'This trip is unavailable. If it was removed in another tab, restore it from a backup before retrying.',
   'save.invalid': 'This edit contains an invalid value. Correct it in the form and save again.',
