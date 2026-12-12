@@ -18,23 +18,26 @@ export function NewSessionPage() {
   const [adding, setAdding] = useState<ReturnType<typeof blankPerson> | null>(null);
   const [name, setName] = useState('');
   const [date, setDate] = useState(today);
-  const [memberIds, setMemberIds] = useState<string[]>([]);
-  const [defaultMemberId, setDefault] = useState<string>('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [preferredId, setPreferredId] = useState('');
+  const activeById = new Map(people?.map((p) => [p.id, p]));
+  const memberIds = selectedIds.filter((id) => activeById.has(id));
+  const defaultMemberId = memberIds.includes(preferredId) ? preferredId : '';
   const [presetId, setPresetId] = useState('');
 
   const applyPreset = (id: string) => {
     setPresetId(id);
     const p = presets?.find((x) => x.id === id);
     if (!p) return;
-    const active = p.memberIds.filter((m) => people?.some((x) => x.id === m)); // archived people drop out
-    setMemberIds(active);
-    setDefault(p.defaultMemberId && active.includes(p.defaultMemberId) ? p.defaultMemberId : '');
+    const active = p.memberIds.filter((m) => activeById.has(m)); // archived people drop out
+    setSelectedIds(active);
+    setPreferredId(p.defaultMemberId && active.includes(p.defaultMemberId) ? p.defaultMemberId : '');
     if (!name) setName(p.name);
   };
   const toggle = (id: string) => {
     const next = memberIds.includes(id) ? memberIds.filter((m) => m !== id) : [...memberIds, id];
-    setMemberIds(next);
-    if (!next.includes(defaultMemberId)) setDefault('');
+    setSelectedIds(next);
+    if (!next.includes(defaultMemberId)) setPreferredId('');
   };
 
   // One session per tap, however fast the second tap comes.
@@ -44,7 +47,7 @@ export function NewSessionPage() {
     if (creating.current) return;
     creating.current = true;
     setBusy(true);
-    const members = memberIds.map((id) => people!.find((p) => p.id === id)!).map(memberFromPerson);
+    const members = memberIds.map((id) => activeById.get(id)!).map(memberFromPerson);
     const s = await saveSession(db, newSession({ name: name.trim(), date: date || null, members, defaultMemberId: defaultMemberId || null }));
     const preset = presets?.find((p) => p.id === presetId);
     if (preset?.defaultPayerId && memberIds.includes(preset.defaultPayerId)) await setSuggestedPayer(db, s.id, preset.defaultPayerId);
@@ -74,19 +77,19 @@ export function NewSessionPage() {
             </Button>
           </div>
         </fieldset>
-        {adding && <PersonSheet person={adding} onClose={() => setAdding(null)} onSaved={(p) => setMemberIds((ids) => [...new Set([...ids, p.id])])} />}
+        {adding && <PersonSheet person={adding} onClose={() => setAdding(null)} onSaved={(p) => setSelectedIds((ids) => [...new Set([...ids, p.id])])} />}
         <Field label={t('session.defaultMember')} hint={t('session.defaultMemberHelp')}>
           {(id) => (
             <Select
               id={id}
               value={defaultMemberId}
-              onChange={setDefault}
-              options={[{ value: '', label: t('common.none') }, ...memberIds.map((m) => ({ value: m, label: people?.find((p) => p.id === m)?.name ?? m }))]}
+              onChange={setPreferredId}
+              options={[{ value: '', label: t('common.none') }, ...memberIds.map((m) => ({ value: m, label: activeById.get(m)!.name }))]}
             />
           )}
         </Field>
       </Card>
-      <Button variant="primary" disabled={!memberIds.length || busy || memberIds.some((id) => !people?.some((p) => p.id === id))} onClick={() => void create().finally(() => ((creating.current = false), setBusy(false)))}>
+      <Button variant="primary" disabled={!memberIds.length || busy} onClick={() => void create().finally(() => ((creating.current = false), setBusy(false)))}>
         {memberIds.length ? t('session.create') : t('session.needMembers')}
       </Button>
     </Page>

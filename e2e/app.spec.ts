@@ -979,3 +979,26 @@ test('English small-screen totals, transfer-only sharing and cancellation', asyn
   await share.click();
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Sharing failed');
 });
+
+test('new session keeps active selections when another tab archives the default member', async ({ page, context }) => {
+  await seedPeopleAndSession(page);
+  await page.goto('./#/new');
+  await page.getByLabel('名稱').fill('Draft trip');
+  for (const name of ['R', 'J']) await page.getByRole('button', { name, exact: true }).click();
+  await page.getByLabel('預設成員').selectOption({ label: 'R' });
+
+  const other = await context.newPage();
+  await other.goto('./#/people');
+  const person = other.getByRole('listitem').filter({ has: other.getByText('R', { exact: true }) }).first();
+  await person.getByRole('button', { name: '編輯' }).click();
+  await other.getByRole('dialog').getByRole('button', { name: '刪除' }).click();
+  await other.getByRole('button', { name: '確認', exact: true }).click();
+  await expect(person).toContainText('已封存');
+  await other.close();
+
+  await expect(page.getByRole('button', { name: 'R', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('預設成員')).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'J', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '建立' }).click();
+  await expect(page.getByRole('heading', { name: 'Draft trip' })).toBeVisible();
+});
