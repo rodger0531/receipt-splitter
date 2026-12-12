@@ -196,10 +196,11 @@ export async function duplicateSession(db: AppDB, id: string): Promise<Session> 
     for (const a of r.adjustments) a.id = newId();
   }
   sessionSchema.parse(copy);
-  await db.transaction('rw', db.sessions, db.splits, db.overviews, async () => {
+  await db.transaction('rw', sessionTables(db, 'full'), async () => {
     await db.sessions.add(copy);
     await db.splits.put(splitSummary(copy));
     await db.overviews.put(sessionOverview(copy));
+    await syncPrices(db, copy);
   });
   return copy;
 }

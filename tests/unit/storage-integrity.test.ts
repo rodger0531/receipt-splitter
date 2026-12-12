@@ -21,6 +21,23 @@ const roundTrip = async (from: AppDB, to: AppDB, mode: 'merge' | 'replace') => {
   await restoreBackup(to, preview.backup, mode);
 };
 
+test('a reviewed copy keeps its own prices through assignment edits and restore', async () => {
+  const local = fresh(), restored = fresh();
+  const original = trip('2026-12-01', 9000);
+  original.members = [{ personId: 'R', name: 'R', initials: 'R', color: '#123456' }];
+  await saveSession(local, original);
+  const copy = await duplicateSession(local, original.id);
+  const receipt = copy.receipts[0]!;
+  receipt.lines[0]!.assignment = { origin: 'manual', allocation: { kind: 'sole', memberId: 'R' } };
+  await saveSession(local, copy, 'assignments');
+  await roundTrip(local, restored, 'replace');
+  const prices = restored.prices.where('sessionId').equals(copy.id);
+  expect(await prices.toArray()).toMatchObject([{ receiptId: receipt.id, unitPrice: 9000 }]);
+  receipt.date = '2026-12-02';
+  await saveSession(restored, copy);
+  expect(await prices.toArray()).toMatchObject([{ date: receipt.date }]);
+});
+
 describe('storage cleanup', () => {
   test('replace-restore drops draft photos and session-scoped settings; delete removes its setting', async () => {
     const local = new AppDB(`t-${crypto.randomUUID()}`);
