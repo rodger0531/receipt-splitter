@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
 const receiptImage = fileURLToPath(new URL('./fixtures/synthetic-receipt.jpg', import.meta.url));
@@ -368,6 +368,7 @@ test('e-invoice QR codes: another shop\'s invoice becomes the receipt', async ({
   await page.getByRole('button', { name: '返回' }).click();
   await page.getByText(/1\. 統編 22099131 · 2026-12-05/).click();
   await expect(page.getByText('發票 QR NT$380')).toBeVisible();
+  await page.locator('summary').filter({ hasText: '收據資訊' }).click();
   await expect(page.getByLabel('商店')).toHaveValue('統編 22099131');
   // Naming the shop: remembered for its tax ID. (This session was named by hand, so its name stays.)
   await page.getByLabel('商店').fill('巷口超市');
@@ -554,57 +555,43 @@ test('breadcrumbs: where each page is, every level a link; Home alone has no ›
 });
 
 test('splash: once per visit, announced and focused, stamped, burns away, skips on tap or key, fades with reduced motion', async ({ page, context }) => {
-  // The burn shows as a mask on the splash: one sheet of frames (a blob: image), stepped through by its position. It is
-  // put on ahead with a solid second layer that keeps the splash whole (so the browser has painted it before it
-  // matters; WebKit shows an image it has not painted yet as an empty mask, and Home would flash); the burn has begun
-  // once that layer is gone.
-  const mask = (splash: Locator) => splash.evaluate((el) => el.style.getPropertyValue('mask-image')).catch(() => '');
-  const burning = (splash: Locator) =>
-    expect.poll(() => mask(splash), { intervals: [50], timeout: 6000 }).toMatch(/^url\([^,]*blob:[^,]*\)$/);
-  // When the stamp appears and the mask first goes on, by the page's own clock (however slow the machine running this).
+  // Record short-lived mask states in the page so a remote poll cannot miss them.
+  type Seen = { stamp: number; primed: number; started: number; images: string[]; positions: string[]; released: boolean };
   await page.addInitScript(() => {
-    const seen = { stamp: 0, mask: 0 };
+    const seen: Seen = { stamp: 0, primed: 0, started: 0, images: [], positions: [], released: false };
     Object.assign(window, { splashSeen: seen });
-    new MutationObserver(() => {
-      if (!seen.stamp && document.querySelector('[data-testid=splash-stamp]')) seen.stamp = performance.now();
+    const observer = new MutationObserver(() => {
       const el = document.querySelector<HTMLElement>('[data-testid=splash]');
-      if (!seen.mask && el?.style.getPropertyValue('mask-image')) seen.mask = performance.now();
-    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+      if (!el) {
+        if (seen.stamp) observer.disconnect();
+        return;
+      }
+      if (!seen.stamp && document.querySelector('[data-testid=splash-stamp]')) seen.stamp = performance.now();
+      const mask = el.style.getPropertyValue('mask-image');
+      if (!seen.primed && /blob:.*linear-gradient/.test(mask)) seen.primed = performance.now();
+      if (mask.includes('blob:') && !mask.includes('linear-gradient')) {
+        if (!seen.started) seen.started = performance.now();
+        seen.images.push(mask);
+        seen.positions.push(el.style.getPropertyValue('mask-position'));
+        if (document.activeElement !== el && getComputedStyle(el).pointerEvents === 'none') seen.released = true;
+      }
+    });
+    observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class'] });
   });
   await page.goto('./');
   const splash = page.getByTestId('splash');
   // From 2 to 5 am (wherever this runs) it asks what you are doing up instead.
   await expect(splash).toHaveAccessibleName(/OnlyFunds：(沒有情色，只有金額。No nudity\. Just numbers\.|這麼晚還在分帳？Splitting bills at this hour\?)/);
   await expect(splash).toBeFocused();
-  // The stamp lands, then the screen burns open (and taps go through the holes) until it is gone.
-  await expect(page.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
-  // Not under the stamp's landing: the mask goes on (whole) after the stamp lands, and before the burn.
-  await expect.poll(() => mask(splash), { intervals: [50] }).toMatch(/blob:.*linear-gradient/);
-  const at = await page.evaluate(() => (window as unknown as { splashSeen: { stamp: number; mask: number } }).splashSeen);
-  expect(at.stamp).toBeGreaterThan(0);
-  expect(at.mask).toBeGreaterThan(at.stamp);
-  expect(at.mask).toBeGreaterThanOrEqual(550);
-  await burning(splash);
-  // While it burns, the mask's image stays the same and only its position moves: a new image per frame flickers on
-  // iOS (WebKit shows an image not yet loaded as an empty mask).
-  const seen = await splash.evaluate(async (el) => {
-    const images = new Set<string>();
-    const positions = new Set<string>();
-    for (let i = 0; i < 6 && el.isConnected; i++) {
-      images.add(el.style.getPropertyValue('mask-image'));
-      positions.add(el.style.getPropertyValue('mask-position'));
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    return { images: images.size, positions: positions.size };
-  });
-  expect(seen.images).toBe(1);
-  expect(seen.positions).toBeGreaterThan(1);
-  // It lets go of focus as it starts to burn; once most of it has gone, taps go through to the page.
-  await expect(splash).not.toBeFocused();
-  await expect
-    .poll(() => splash.evaluate((el) => getComputedStyle(el).pointerEvents).catch(() => 'none'), { intervals: [50] })
-    .toBe('none');
   await expect(splash).toHaveCount(0, { timeout: 6000 });
+  const seen = await page.evaluate(() => (window as unknown as { splashSeen: Seen }).splashSeen);
+  expect(seen.stamp).toBeGreaterThan(0);
+  expect(seen.primed).toBeGreaterThan(seen.stamp);
+  expect(seen.primed).toBeGreaterThanOrEqual(550);
+  expect(seen.started).toBeGreaterThan(seen.primed);
+  expect(new Set(seen.images).size).toBe(1);
+  expect(new Set(seen.positions).size).toBeGreaterThan(1);
+  expect(seen.released).toBe(true);
   await page.getByRole('button', { name: '設定' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
   await expect(splash).toHaveCount(0);
@@ -637,11 +624,11 @@ test('splash: once per visit, announced and focused, stamped, burns away, skips 
   // With reduced motion the stamp just appears, nothing jolts or burns, and the splash fades quickly; a key skips it
   // at once. The page's clock is paused and stepped, so the splash cannot close while its styles are read.
   const start = new Date('2026-01-01T13:00:00'); // not at night
+  await context.clock.install({ time: new Date(start.getTime() - 60_000) });
+  await context.clock.pauseAt(start);
   const reduced = async () => {
     const p = await context.newPage();
     await p.emulateMedia({ reducedMotion: 'reduce' });
-    await p.clock.install({ time: start });
-    await p.clock.pauseAt(start);
     await p.goto('./');
     return p;
   };
@@ -918,4 +905,61 @@ test('first session keeps the name and date while adding a person inline', async
   await expect(page.getByLabel('日期')).toHaveValue('2026-11-08');
   await page.getByRole('button', { name: '建立' }).click();
   await expect(page.getByRole('heading', { name: 'Lunch' })).toBeVisible();
+});
+
+test('returning from receipt details restores the trip scroll position', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.setViewportSize({ width: 375, height: 480 });
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await page.locator('summary').filter({ hasText: '收據資訊' }).click();
+  await page.getByLabel('日期').fill('2026-11-07');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('2026-11-07');
+  await page.getByRole('button', { name: '返回' }).click();
+  const receipt = page.getByRole('button', { name: /^1\. 手動/ });
+  await expect(receipt).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 150));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(150);
+  await receipt.click();
+  await expect(page.locator('summary').filter({ hasText: '收據資訊' })).toBeVisible();
+  await page.getByRole('button', { name: '返回' }).click();
+  await expect(receipt).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(150);
+});
+
+test('English small-screen totals, transfer-only sharing and cancellation', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await addLine(page, 'Lunch', '281');
+  await page.getByLabel('收據總金額').fill('281');
+  await page.getByLabel('收據總金額').blur();
+  await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R' }).click();
+  await page.getByRole('button', { name: '分配品項' }).last().click();
+  await page.getByRole('heading', { name: '分配', exact: true }).waitFor();
+  await page.addInitScript(() => {
+    localStorage.setItem('lang', 'en');
+    let cancelled = true;
+    Object.defineProperty(navigator, 'share', { value: async () => {
+      const cause = cancelled ? 'AbortError' : 'NotAllowedError';
+      cancelled = false;
+      throw new DOMException('Test', cause);
+    } });
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByText('1 line', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'J', exact: true }).click();
+  await page.getByRole('button', { name: 'Totals', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('NT$281');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Settle', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '1 payment due' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.getByRole('tab', { name: 'Transfers only' }).click();
+  await expect(page.locator('pre')).not.toContainText('Lunch');
+  const share = page.getByRole('button', { name: 'Share', exact: true });
+  await share.click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await share.click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Sharing failed');
 });
