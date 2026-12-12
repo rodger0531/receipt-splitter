@@ -76,12 +76,16 @@ export type Settlement = {
 export type ReceiptIssue = { receiptId: string; kind: 'unknown_amounts' | 'total_mismatch' | 'unconfirmed_lines' | 'no_payer' | 'payer_unconfirmed' | 'split_mismatch'; count?: number };
 
 /** Preview only valid assigned amounts while a receipt or payment is incomplete. */
-export function assignmentTotals(session: Session): Map<string, Money> {
+export function assignmentPreview(session: Session) {
   const st = settleSession(session);
-  if (st.ok) return st.owed;
+  const invalid = new Set(st.owedDetail.problems
+    .filter((p) => p.message !== 'unknown amount' && p.message !== 'unassigned')
+    .map((p) => p.chargeableId));
+  if (st.ok) return { owed: st.owed, invalid };
   const sum = sumFrac([...st.owedExact.values()]);
   const total = Number(sum.n / sum.d);
-  return roundShares(st.owedExact, total, total % st.quantum ? 1 : st.quantum, session.members.map((m) => m.personId));
+  const owed = roundShares(st.owedExact, total, total % st.quantum ? 1 : st.quantum, session.members.map((m) => m.personId));
+  return { owed, invalid };
 }
 
 export function settleSession(session: Session): Settlement {

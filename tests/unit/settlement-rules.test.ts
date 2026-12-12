@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt, newSession, localDate } from '../../src/core/factory.ts';
-import { assignmentTotals, checkSettlement, settleSession } from '../../src/core/settle.ts';
+import { assignmentPreview, checkSettlement, settleSession } from '../../src/core/settle.ts';
 import { csvCell, settlementCsv, displayName, settlementJson } from '../../src/core/export.ts';
 import type { Member, Session } from '../../src/core/types.ts';
 
@@ -19,10 +19,21 @@ describe('settlement edge cases', () => {
         newLine({ amount: 9900 }),
       ],
     }));
-    expect([...assignmentTotals(s).values()]).toEqual([20000, 19900]);
+    expect([...assignmentPreview(s).owed.values()]).toEqual([20000, 19900]);
     s.defaultMemberId = 'R';
-    expect([...assignmentTotals(s).values()]).toEqual([29900, 19900]);
-    expect(assignmentTotals(s)).toEqual(settleSession(s).owed);
+    expect([...assignmentPreview(s).owed.values()]).toEqual([29900, 19900]);
+    expect(assignmentPreview(s).owed).toEqual(settleSession(s).owed);
+  });
+  test('assignment preview identifies invalid splits separately from unassigned items', () => {
+    const item = newLine({ amount: 10000, assignment: { origin: 'manual', allocation: {
+      kind: 'fixed', fixed: [{ memberId: 'J', amount: 20000 }], remainder: { kind: 'sole', memberId: 'R' },
+    } } });
+    const s = session(newReceipt({ lines: [item, newLine({ amount: 9000 }), newLine({ amount: 500, assignment: sole('J') })] }));
+    const preview = assignmentPreview(s);
+    expect(preview.invalid).toEqual(new Set([item.id]));
+    expect(preview.owed.get('J')).toBe(500);
+    item.amount = 25000;
+    expect(assignmentPreview(s).invalid.size).toBe(0);
   });
   test('a voided item (net 0) does not need an assignment, even without a default member', () => {
     const item = newLine({ amount: 79900 });

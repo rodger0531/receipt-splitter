@@ -11,7 +11,7 @@ import { useReturnsOf } from '../session/Returns.tsx';
 import { allocate, allocationMembers, allocationRatios, validateAllocation } from '../../core/allocation.ts';
 import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone, percentToShares, quantityFromInput, sharesFromInput, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
-import { assignmentTotals } from '../../core/settle.ts';
+import { assignmentPreview } from '../../core/settle.ts';
 import { chargeables, type Chargeable } from '../../core/session.ts';
 import { toNumber } from '../../core/rational.ts';
 import type { Allocation, Member, Money, Session } from '../../core/types.ts';
@@ -143,20 +143,21 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
     if (n && remember) toast(t('assign.suggest.applied', { n }));
   };
   const ruleCount = [...suggestions.values()].filter(({ sg }) => sg.rule).length;
+  const { owed, invalid } = assignmentPreview(session);
+  const needsFix = (c: Chargeable) => unassigned(c) || invalid.has(c.id);
+  const warning = invalid.size > 0 && <p className="text-sm font-medium text-warn-strong">{t('assign.invalidTotals')}</p>;
   const visible = (c: Chargeable) => {
     if (filter === 'all') return true;
-    if (filter === 'unassigned') return unassigned(c);
+    if (filter === 'unassigned') return needsFix(c);
     if (filter === 'auto') return c.origin === 'default' && c.net !== 0;
     return !!c.allocation && allocationMembers(c.allocation).some((id) => filter === `member:${id}`);
   };
-  const owed = assignmentTotals(session);
   const open = all.flatMap(({ cs }) => cs).filter(unassigned);
   const openTotal = open.some((c) => c.net === null) ? '?' : formatMoney(open.reduce((sum, c) => sum + (c.net ?? 0), 0));
   const toCheck = session.receipts.flatMap((r) => r.lines.filter((l) => l.review.flagged && !l.review.confirmed).map(() => r.id));
-  // Progress: lines that cost something (voided ones don't), and how many someone has picked (the rest are `open`).
   const countable = all.flatMap(({ cs }) => cs).filter((c) => c.net !== 0);
   const automatic = countable.filter((c) => c.origin === 'default').length;
-  const done = countable.length - open.length;
+  const done = countable.length - open.length - invalid.size;
   const progress = t('assign.progress', { done, total: countable.length });
 
   /**
@@ -234,6 +235,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
           </div>
         )}
       </div>
+      {warning}
       {panel === 'more' && (
         <Sheet open title={t('assign.title')} onClose={() => setPanel(null)}>
           <div className="flex flex-col gap-3">
@@ -245,6 +247,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
       {panel === 'totals' && (
         <Sheet open title={t('assign.legend')} onClose={() => setPanel(null)}>
           <p className="mb-2 text-sm text-secondary">{t('assign.legendHelp')}</p>
+          {warning}
           <ul className="divide-y divide-line">
             {session.members.map((m) => (
               <li key={m.personId} className="flex items-center gap-2 py-2">
@@ -324,7 +327,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
         const rows = cs.filter(visible);
         if (!rows.length) return null;
         const isOpen = !collapsed.has(r.id);
-        const todo = rows.filter(unassigned).length;
+        const todo = rows.filter(needsFix).length;
         const defaults = rows.filter((c) => c.origin === 'default' && c.net !== 0).length;
         return (
           <section key={r.id} className="flex flex-col gap-2">
@@ -345,7 +348,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
               >
                 <Icon name="expand" size={14} className={`transition-transform ${isOpen ? '' : '-rotate-90'}`} />
                 <span className="flex-1">{receiptTitle(r, i, t)}</span>
-                {!isOpen && todo > 0 ? <Badge tone="amber">{t('assign.unassigned')} {todo}</Badge> : !isOpen && defaults ? <Badge tone="teal">{t('assign.autoCount', { n: defaults })}</Badge> : <span className="font-normal">{t('receipt.lines', { n: rows.length })}</span>}
+                {!isOpen && todo > 0 ? <Badge tone="amber">{t('assign.needsFix')} {todo}</Badge> : !isOpen && defaults ? <Badge tone="teal">{t('assign.autoCount', { n: defaults })}</Badge> : <span className="font-normal">{t('receipt.lines', { n: rows.length })}</span>}
               </button>
             </h2>
             <div id={`receipt-${r.id}`} hidden={!isOpen} className="flex flex-col gap-2">
@@ -608,6 +611,9 @@ function SplitText({ c, session, t }: { c: Chargeable; session: Session; t: T })
   const member = (id: string) => session.members.find((m) => m.personId === id);
   const a = c.allocation;
   const voided = c.net === 0 && c.lineIds.length > 1;
+  if (a && c.net !== null && c.net !== 0 && validateAllocation(a, c.net, ids, c.quantity ?? null).length) {
+    return <span className="block text-sm font-medium text-warn-deep">{t('assign.repairSplit')}</span>;
+  }
   let text: string;
   if (voided) text = t('assign.voided');
   else if (!a) text = t('assign.unassigned');
@@ -618,7 +624,7 @@ function SplitText({ c, session, t }: { c: Chargeable; session: Session; t: T })
     text = hasEveryone(a, ids) ? t('assign.meta.everyone', { amount: each }) : t('assign.meta.equal', { names: a.memberIds.map((id) => member(id)?.initials ?? '?').join('·'), amount: each });
   } else {
     // A custom split: its rule, then each person's amount (exact to the cent; rounding happens once, on Settle).
-    const parts = c.net !== null && validateAllocation(a, c.net, ids, c.quantity ?? null).length === 0 ? [...allocate(c.net, a)].filter(([, v]) => v.n !== 0n).map(([id, v]) => `${member(id)?.initials ?? '?'} ${formatMoney(Math.round(toNumber(v)))}`) : [];
+    const parts = c.net !== null && c.net !== 0 ? [...allocate(c.net, a)].filter(([, v]) => v.n !== 0n).map(([id, v]) => `${member(id)?.initials ?? '?'} ${formatMoney(Math.round(toNumber(v)))}`) : [];
     const how = a.kind === 'shares' && a.quantity !== undefined
       ? a.shares.map(({ memberId, weight }) => t('assign.unitsFor', { name: member(memberId)?.initials ?? '?', n: weight })).join(' · ')
       : describeAllocation(a, session.members);

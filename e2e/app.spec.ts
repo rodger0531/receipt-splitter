@@ -772,6 +772,7 @@ test('assign: quantity splits, saved rules, and undoing a bulk assignment', asyn
   await seedPeopleAndSession(page);
   await page.getByRole('button', { name: '手動新增收據' }).click();
   await addLine(page, '瓶裝飲料', '60');
+  const receiptUrl = page.url();
   await page.getByLabel('數量', { exact: true }).fill('6');
   await page.getByLabel('數量', { exact: true }).blur();
   await page.getByLabel('商品編號', { exact: true }).fill('1234');
@@ -804,6 +805,21 @@ test('assign: quantity splits, saved rules, and undoing a bulk assignment', asyn
   await expect(page.getByText('已變更 2 筆分配')).toBeVisible();
   await page.getByRole('button', { name: '復原', exact: true }).click();
   await expect(drinks).toContainText('J × 4 件');
+
+  const assignUrl = page.url();
+  await page.goto(receiptUrl);
+  await page.getByRole('button', { name: /瓶裝飲料/ }).first().click();
+  const quantity = page.getByLabel('數量', { exact: true });
+  await quantity.fill('5');
+  await quantity.blur();
+  await expect(quantity).toHaveValue('5');
+  await page.goto(assignUrl);
+  await page.getByLabel('篩選品項').selectOption('unassigned');
+  await expect(page.getByText('已分配 0 / 2 項')).toBeVisible();
+  await expect(drinks).toContainText('請修正此品項的分配方式');
+  await page.getByRole('button', { name: '分配合計', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('合計不含無效分配');
+  await page.keyboard.press('Escape');
   await page.goto('./#/settings');
   await expect(page.getByRole('heading', { name: '已儲存的品項規則' })).toBeVisible();
   await expect(page.getByRole('button', { name: '移除品項 1234 的規則' })).toBeVisible();
