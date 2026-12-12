@@ -137,12 +137,6 @@ export function CapturePage({ id }: { id: string }) {
   const suggestion = suggestedSessionName(session);
   return (
     <Page title={t('capture.title')} trail={trail}>
-      <details open={helpSeen === false} className="rounded-card bg-card p-4 text-sm text-secondary ring-1 ring-line">
-        <summary className="cursor-pointer font-medium text-ink-soft">{t('capture.howTo')}</summary>
-        <p className="mt-2">{t('capture.help')}</p>
-        <p className="mt-1 text-xs">
-          <Icon name="lock" size={12} /> {t('capture.privacy')} {t('capture.offlineFirst')}</p>
-      </details>
       <div className="grid grid-cols-2 gap-2">
         {/* Not disabled while scanning: a photo taken meanwhile joins the scan (a long receipt in parts). */}
         <PhotoPicker camera className="bg-accent text-on-fill" onFiles={(f) => void add(f)} disabled={uploading || saving || !!editing}>
@@ -155,6 +149,12 @@ export function CapturePage({ id }: { id: string }) {
         </PhotoPicker>
       </div>
 
+      <details open={helpSeen === false && !photos?.length && !busy} className="rounded-card bg-card px-4 py-1 text-sm text-secondary ring-1 ring-line">
+        <summary className="min-h-11 cursor-pointer py-3 font-medium text-ink-soft">{t('capture.howTo')}</summary>
+        <p className="mt-2">{t('capture.help')}</p>
+        <p className="mt-2 pb-3 text-[13px]">
+          <Icon name="lock" size={12} /> {t('capture.privacy')} {t('capture.offlineFirst')}</p>
+      </details>
       {!!photos?.length && (
         <Card>
           <h2 className="mb-2 text-sm font-semibold">{t('capture.photos', { n: photos.length })}</h2>

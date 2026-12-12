@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { en, type MessageKey } from '../locales/en.ts';
+import { en, enOne, type MessageKey } from '../locales/en.ts';
 import { zhTW } from '../locales/zh-TW.ts';
 import { readPref, writePref } from './localPrefs.ts';
 
@@ -20,7 +20,9 @@ export const useLang = create<{ lang: Lang; setLang: (l: Lang) => void }>((set) 
 export type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
 export function translate(lang: Lang, key: MessageKey, vars?: Record<string, string | number>): string {
-  const msg = messages[lang][key] ?? en[key];
+  const count = key === 'assign.progress' ? vars?.total : vars?.n;
+  const singular = lang === 'en' && Number(count) === 1 ? enOne[key] : undefined;
+  const msg = singular ?? messages[lang][key] ?? en[key];
   return vars ? msg.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? `{${k}}`)) : msg;
 }
 

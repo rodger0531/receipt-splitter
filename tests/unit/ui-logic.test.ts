@@ -75,6 +75,9 @@ describe('i18n', () => {
       const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
       expect(vars(zhTW[key]), key).toEqual(vars(en[key]));
     }
+    expect(translate('en', 'home.receipts', { n: 1 })).toBe('1 receipt');
+    expect(translate('en', 'receipt.lines', { n: 1 })).toBe('1 line');
+    expect(translate('en', 'assign.progress', { done: 0, total: 1 })).toBe('0 of 1 line assigned');
     expect(translate('en', 'home.receipts', { n: 3 })).toBe('3 receipts');
   });
 });

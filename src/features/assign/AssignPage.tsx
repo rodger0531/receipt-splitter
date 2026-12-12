@@ -28,7 +28,7 @@ import { readPref, writePref } from '../../app/localPrefs.ts';
 
 type AssignMode = 'line' | 'person';
 
-type Filter = 'all' | 'unassigned' | string; // or a member id
+type Filter = 'all' | 'unassigned' | 'auto' | `member:${string}`;
 
 const unassigned = (c: Chargeable) => c.origin === 'unassigned' && c.net !== 0;
 
@@ -147,7 +147,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
     if (filter === 'all') return true;
     if (filter === 'unassigned') return unassigned(c);
     if (filter === 'auto') return c.origin === 'default' && c.net !== 0;
-    return !!c.allocation && allocationMembers(c.allocation).includes(filter);
+    return !!c.allocation && allocationMembers(c.allocation).some((id) => filter === `member:${id}`);
   };
   const owed = assignmentTotals(session);
   const open = all.flatMap(({ cs }) => cs).filter(unassigned);
@@ -216,11 +216,11 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
               </button>
             ))}
           </div>
-          <Select className="min-w-0 flex-1" aria-label={t('assign.filter')} value={filter} onChange={(v) => { setFilter(v); setCollapsed(new Set()); }} options={[
+          <Select<Filter> className="min-w-0 flex-1" aria-label={t('assign.filter')} value={filter} onChange={(v) => { setFilter(v); setCollapsed(new Set()); }} options={[
             { value: 'all', label: t('assign.filter.all') },
             { value: 'unassigned', label: t('assign.filter.unassigned') },
-            ...(session.defaultMemberId ? [{ value: 'auto', label: t('assign.auto') }] : []),
-            ...session.members.map((m) => ({ value: m.personId, label: m.name })),
+            ...(session.defaultMemberId ? [{ value: 'auto' as const, label: t('assign.auto') }] : []),
+            ...session.members.map((m) => ({ value: `member:${m.personId}` as const, label: m.name })),
           ]} />
           <IconButton icon="more" label={t('common.more')} onClick={() => setPanel('more')} />
         </div>
@@ -602,7 +602,7 @@ function SuggestionText({ suggestion, session, t, onAccept }: { suggestion: Sugg
   );
 }
 
-/** Who pays what, under the line's name: always one line (so a tap never changes the row's height). */
+/** Show the whole breakdown, including the last member. */
 function SplitText({ c, session, t }: { c: Chargeable; session: Session; t: T }) {
   const ids = session.members.map((m) => m.personId);
   const member = (id: string) => session.members.find((m) => m.personId === id);
@@ -624,7 +624,7 @@ function SplitText({ c, session, t }: { c: Chargeable; session: Session; t: T })
       : describeAllocation(a, session.members);
     text = [how, ...parts].join(' · ');
   }
-  return <span className={`block truncate text-[13px] ${!a && !voided ? 'font-medium text-warn-deep' : 'text-secondary'}`}>{text}</span>;
+  return <span className={`block break-words text-[13px] ${!a && !voided ? 'font-medium text-warn-deep' : 'text-secondary'}`}>{text}</span>;
 }
 
 type Mode = 'shares' | 'percent' | 'fixed' | 'quantity';

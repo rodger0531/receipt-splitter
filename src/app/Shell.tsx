@@ -139,7 +139,7 @@ function Breadcrumbs({ trail, t }: { trail: Crumb[]; t: T }) {
                     …
                   </button>
                   {open && (
-                    <ul className="absolute left-0 top-full z-20 mt-1 flex w-64 flex-col rounded-card bg-card p-2 shadow-lg ring-1 ring-line">
+                    <ul className="absolute -left-16 top-full z-20 mt-1 flex w-60 flex-col rounded-card bg-card p-2 shadow-lg ring-1 ring-line">
                       {folded.map((f, k) => (
                         <li key={k}>
                           {f.to ? (
@@ -157,7 +157,7 @@ function Breadcrumbs({ trail, t }: { trail: Crumb[]; t: T }) {
                 <Sep />
               </>
             )}
-            <li className="flex min-w-0">
+            <li className={i ? 'flex min-w-0' : 'flex shrink-0'}>
               <CrumbLink c={c} cut={i > 0} />
             </li>
           </Fragment>

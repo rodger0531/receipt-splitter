@@ -28,16 +28,12 @@ export function PeoplePage() {
   return (
     <Page title={t('people.title')} trail={homeTrail(t)}>
       <Card>
-        {active.length === 0 && (
-          <div className="flex flex-col gap-3">
-            <p className="text-sm text-secondary">{t('people.empty')}</p>
-          </div>
-        )}
+        {active.length === 0 && <p className="text-sm text-secondary">{t('people.empty')}</p>}
         <ul className="divide-y divide-line-soft">
           {people?.map((p) => (
             <li key={p.id} className="flex items-center gap-3 py-2">
               <MemberChip member={p} active />
-              <span className="flex-1">{p.name}</span>
+              <span className="min-w-0 flex-1 break-words">{p.name}</span>
               {p.archived && <Badge>{t('people.archived')}</Badge>}
               <Button variant="ghost" onClick={() => setEditing(p)}>
                 {t('common.edit')}
@@ -59,7 +55,7 @@ export function PeoplePage() {
           {presets?.map((pr) => (
             <li key={pr.id} className="flex items-center gap-2 py-2">
               <span className="flex-1">{pr.name}</span>
-              <span className="flex gap-1">
+              <span className="flex min-w-0 flex-wrap gap-1">
                 {pr.memberIds.map((id) => {
                   const p = people?.find((x) => x.id === id);
                   return p ? <MemberChip key={id} member={p} size="sm" active={id === pr.defaultMemberId} /> : null;

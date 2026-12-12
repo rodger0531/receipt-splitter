@@ -98,7 +98,7 @@ export function HomePage() {
         </>
       }
     >
-      {hasPeople === false ? (
+      {hasPeople === undefined ? null : !hasPeople ? (
         <section className="flex flex-col gap-3 rounded-card bg-card p-5 ring-1 ring-line">
           <Icon name="camera" size={28} className="text-accent" />
           <h2 className="text-xl font-bold">{t('home.welcome')}</h2>
@@ -129,10 +129,10 @@ export function HomePage() {
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <PhotoPicker camera className="bg-on-fill font-semibold text-accent-strong" onFiles={(f) => void quickScan(f)} disabled={busy || hasPeople === undefined}>
+            <PhotoPicker camera className="bg-on-fill font-semibold text-accent-strong" onFiles={(f) => void quickScan(f)} disabled={busy}>
               {t('capture.camera')}
             </PhotoPicker>
-            <PhotoPicker className="ring-1 ring-on-fill/60" onFiles={(f) => void quickScan(f)} disabled={busy || hasPeople === undefined}>
+            <PhotoPicker className="ring-1 ring-on-fill/60" onFiles={(f) => void quickScan(f)} disabled={busy}>
               {t('capture.gallery')}
             </PhotoPicker>
           </div>

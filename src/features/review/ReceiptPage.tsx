@@ -199,29 +199,38 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
         </Card>
       )}
       <Card className="flex flex-col gap-3">
-        <div className="grid grid-cols-2 gap-2">
-          <Field label={t('receipt.section')}>
-            {(fid) => <Select id={fid} value={receipt.section} onChange={(v) => void edit((r) => void (r.section = v))} options={(['main', 'food_court', 'pharmacy', 'manual'] as const).map((v) => ({ value: v, label: t(`section.${v}`) }))} />}
-          </Field>
-          <Field label={t('common.date')}>
-            {(fid) => (
-              <input
-                id={fid}
-                type="date"
-                className={dateInputClass}
-                value={receipt.date ?? ''}
-                onChange={(e) => {
-                  // Read now: by the time the save runs, React has put the old value back into the input.
-                  const date = e.target.value || null;
-                  void edit((r) => void (r.date = date));
-                }}
-              />
+        <details className="group border-b border-line pb-1">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-link">
+            <Icon name="edit" size={15} />
+            <span className="min-w-0 flex-1 break-words">{t('receipt.details')} · {receipt.merchant || t(`section.${receipt.section}`)}</span>
+            <Icon name="expand" size={14} className="group-open:rotate-180" />
+          </summary>
+          <div className="flex flex-col gap-3 pb-3">
+            <div className="grid grid-cols-1 gap-2 min-[370px]:grid-cols-2">
+              <Field label={t('receipt.section')}>
+                {(fid) => <Select id={fid} value={receipt.section} onChange={(v) => void edit((r) => void (r.section = v))} options={(['main', 'food_court', 'pharmacy', 'manual'] as const).map((v) => ({ value: v, label: t(`section.${v}`) }))} />}
+              </Field>
+              <Field label={t('common.date')}>
+                {(fid) => (
+                  <input
+                    id={fid}
+                    type="date"
+                    className={dateInputClass}
+                    value={receipt.date ?? ''}
+                    onChange={(e) => {
+                      // Read now: by the time the save runs, React has put the old value back into the input.
+                      const date = e.target.value || null;
+                      void edit((r) => void (r.date = date));
+                    }}
+                  />
+                )}
+              </Field>
+            </div>
+            {receipt.section === 'manual' && (
+              <Field label={t('receipt.merchant')}>{(fid) => <CommitInput id={fid} value={receipt.merchant} maxLength={60} onCommit={renameShop} />}</Field>
             )}
-          </Field>
-        </div>
-        {receipt.section === 'manual' && (
-          <Field label={t('receipt.merchant')}>{(fid) => <CommitInput id={fid} value={receipt.merchant} maxLength={60} onCommit={renameShop} />}</Field>
-        )}
+          </div>
+        </details>
         <div id="fix-total">
         <Field label={t('receipt.printedTotal')}>
           {(fid) => (
@@ -317,7 +326,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
         <Icon name="check" size={16} />
         {goLabel}
       </Button>
-      {!receipt.reviewed && !st.canMarkReviewed && <p className="px-1 text-xs text-muted">{t('receipt.reviewBlocked')}</p>}
+      {!receipt.reviewed && !st.canMarkReviewed && <p className="px-1 text-[13px] text-secondary">{t('receipt.reviewBlocked')}</p>}
       {receipt.reviewed && <Button onClick={() => void edit((r) => void (r.reviewed = false))}>{t('receipt.reopen')}</Button>}
       <Button variant="danger" onClick={() => void removeReceipt()}>
         {t('common.delete')}
@@ -398,13 +407,13 @@ function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMov
   return (
     <Card tone={line.kind !== 'item' ? 'inset' : 'plain'} highlight={needsCheck ? 'warn' : undefined} compact>
       <div className="flex items-center gap-2">
-      <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onToggle} aria-expanded={open}>
+      <button className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left" onClick={onToggle} aria-expanded={open}>
         <div className="min-w-0 flex-1">
           <div className="truncate">
             {line.kind !== 'item' && <span className="mr-1 text-muted">↳</span>}
             {line.description || '—'}
           </div>
-          <div className="flex flex-wrap items-center gap-1 text-xs text-muted">
+          <div className="flex flex-wrap items-center gap-1 text-[13px] text-secondary">
             {line.kind !== 'item' && <Badge>{t(`line.kind.${line.kind}`)}</Badge>}
             {line.sku && <span>#{line.sku}</span>}
             {line.quantity !== null && line.quantity !== 1 && line.unitPrice !== null && (
@@ -571,7 +580,7 @@ function FocusCheck({ line, receipt, title, suspect, onPick, onEdit, t }: {
       </div>
       <div className="min-w-0">
         <div className="truncate font-semibold">{line.description || '—'}</div>
-        {line.sku && <div className="text-xs text-muted">#{line.sku}</div>}
+        {line.sku && <div className="text-[13px] text-secondary">#{line.sku}</div>}
       </div>
       {photoId && line.source?.bbox && <LineCrop photoId={photoId} bbox={line.source.bbox} />}
       {(readings.length > 1 || line.amount === null) && <p className="text-sm text-secondary">{t('receipt.alternativesHelp')}</p>}

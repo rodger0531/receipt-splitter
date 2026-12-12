@@ -92,7 +92,8 @@ export function SettlePage({ id }: { id: string }) {
     try {
       await navigator.share({ title: session.name, text: summary });
     } catch (error) {
-      if (!(error instanceof Error && error.name === 'AbortError')) setFallback('share');
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      setFallback('share');
     }
   };
 

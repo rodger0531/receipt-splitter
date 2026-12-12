@@ -65,7 +65,6 @@ export function NewSessionPage() {
         <Field label={t('common.date')}>{(id) => <input id={id} type="date" className={dateInputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
         <fieldset>
           <legend className="mb-1 text-sm font-medium text-label">{t('session.members')}</legend>
-
           <div className="flex flex-wrap gap-2">
             {people?.map((p) => (
               <MemberChip showName key={p.id} member={p} active={memberIds.includes(p.id)} onClick={() => toggle(p.id)} />

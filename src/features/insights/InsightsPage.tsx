@@ -41,7 +41,7 @@ export function InsightsPage() {
   }, [shown.join(), month]);
   if (!overviews || !view || !prices) return null;
 
-  const trend = view.chart.map((m) => view.spending.get(m)!);
+  const trend = view.chart.map((m) => view.spending.get(m)!).filter((m) => m.sessions || m.month === view.month);
   const current = view.spending.get(view.month)!;
   const previous = view.spending.get(shiftMonth(view.month, -1))!;
   // Steps count from the month asked for, so quick taps add up even before the last one's trips are read.
@@ -73,7 +73,9 @@ export function InsightsPage() {
             {previous.sessions > 0 && current.sessions > 0 && ` · ${delta(current.total - previous.total, t)}`}
           </div>
         </div>
-        <TrendChart trend={trend} month={view.month} onPick={setMonth} t={t} />
+        {trend.length > 1 ? (
+          <TrendChart trend={trend} month={view.month} onPick={setMonth} t={t} />
+        ) : <p className="text-sm text-secondary">{t('insights.trendHint')}</p>}
       </Card>
 
       {current.sessions === 0 ? (
@@ -90,7 +92,7 @@ export function InsightsPage() {
           </Card>
         </>
       )}
-      {current.unsettled > 0 && <p className="px-1 text-xs text-muted">{t('insights.unsettled', { n: current.unsettled })}</p>}
+      {current.unsettled > 0 && <p className="px-1 text-[13px] text-secondary">{t('insights.unsettled', { n: current.unsettled })}</p>}
 
       <Card className="flex flex-col gap-1">
         <h2 className="font-semibold">{t('insights.prices')}</h2>
@@ -101,7 +103,7 @@ export function InsightsPage() {
               <button type="button" className="flex min-h-12 w-full items-center gap-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-focus" onClick={() => setItem(latest.key)}>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{latest.description || latest.sku}</span>
-                  <span className="block text-xs text-muted">
+                  <span className="block text-[13px] text-secondary">
                     {shortDate(previous.date)} {formatMoney(previous.unitPrice)} → {shortDate(latest.date)}
                   </span>
                 </span>
@@ -135,14 +137,14 @@ function placeName(p: Place, t: T) {
 }
 
 /**
- * Six months of totals as columns: one hue, the month shown in full colour and the others dimmed. Each column is a
+ * Available months of totals as columns: one hue, the month shown in full colour and the others dimmed. Each column is a
  * button that picks its month; its value is in the label (and on the shown month's cap).
  */
 function TrendChart({ trend, month, onPick, t }: { trend: MonthSpending[]; month: string; onPick: (m: string) => void; t: T }) {
   const max = Math.max(1, ...trend.map((m) => m.total));
   return (
     <div role="group" aria-label={t('insights.trend')}>
-      <div className="mb-1 text-xs text-muted">{t('insights.trend')}</div>
+      <div className="mb-1 text-sm text-secondary">{t('insights.trend')}</div>
       <div className="flex h-32 items-end gap-1 border-b border-line">
         {trend.map((m) => {
           const on = m.month === month;
@@ -157,7 +159,7 @@ function TrendChart({ trend, month, onPick, t }: { trend: MonthSpending[]; month
               title={label}
               className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-t-md focus-visible:outline-2 focus-visible:outline-focus"
             >
-              {on && m.total > 0 && <span className="mb-1 text-[11px] font-semibold tabular-nums text-ink">{formatMoney(m.total)}</span>}
+              {on && m.total > 0 && <span className="mb-1 text-[13px] font-semibold tabular-nums text-ink">{formatMoney(m.total)}</span>}
               <span
                 className={`w-full max-w-6 rounded-t-[4px] transition-[height] ${on ? 'bg-chart' : 'bg-chart-dim group-hover:bg-chart/60'}`}
                 style={{ height: `${(Math.max(0, m.total) / max) * 80}%` }} // room above for the shown month's value
@@ -204,10 +206,10 @@ function PriceSheet({ records, onClose, t }: { records: PriceRecord[]; onClose: 
   return (
     <Sheet open onClose={onClose} title={first?.description || first?.sku || t('insights.priceHistory')}>
       <div className="flex flex-col gap-2">
-        {first?.sku && <div className="text-xs text-muted">#{first.sku}</div>}
+        {first?.sku && <div className="text-[13px] text-secondary">#{first.sku}</div>}
         <table className="w-full text-sm tabular-nums">
           <thead>
-            <tr className="text-left text-xs text-muted">
+            <tr className="text-left text-[13px] text-secondary">
               <th className="py-1 font-medium">{t('insights.colDate')}</th>
               <th className="py-1 text-right font-medium">{t('insights.colPrice')}</th>
               <th className="py-1 text-right font-medium">{t('insights.colChange')}</th>

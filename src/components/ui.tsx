@@ -100,8 +100,8 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
         {label}
       </label>
       {children(id)}
-      {hint && <p className="text-xs text-muted">{hint}</p>}
-      {error && <p className="text-xs text-danger" role="alert">{error}</p>}
+      {hint && <p className="text-[13px] text-secondary">{hint}</p>}
+      {error && <p className="text-sm text-danger" role="alert">{error}</p>}
     </div>
   );
 }

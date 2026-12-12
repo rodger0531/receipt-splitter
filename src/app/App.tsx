@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ComponentType } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { ConfirmHost, ToastHost } from '../components/ui.tsx';
 import { db, requestPersistence } from '../storage/db.ts';
 import { getSetting, purgeDraftPhotos, syncOverviews } from '../storage/repo.ts';
@@ -74,11 +74,34 @@ export function App() {
     if ('requestIdleCallback' in window) requestIdleCallback(prefetch, { timeout: 2000 });
     else setTimeout(prefetch, 500);
   }, []);
-  // Every new route opens at the top: also session to session (a return's trail links to its trip).
   const path = routePath(route);
-  useEffect(() => {
+  const receiptOrigin = useRef<{ path: string; y: number } | null>(null);
+  const editingReceipt = route.name === 'receipt';
+  useLayoutEffect(() => {
+    const origin = receiptOrigin.current;
     window.scrollTo(0, 0);
-  }, [path]);
+    if (editingReceipt) return;
+
+    // A lazy page can mount before its IndexedDB query has supplied the list.
+    let observer: MutationObserver | undefined;
+    if (origin?.path === path && origin.y > 0) {
+      const restore = () => {
+        if (!document.querySelector('main')) return;
+        window.scrollTo(0, origin.y);
+        observer?.disconnect();
+      };
+      observer = new MutationObserver(restore);
+      observer.observe(document.body, { childList: true, subtree: true });
+      restore();
+    }
+    const remember = () => { receiptOrigin.current = { path, y: window.scrollY }; };
+    remember();
+    window.addEventListener('scroll', remember, { passive: true });
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('scroll', remember);
+    };
+  }, [path, editingReceipt]);
 
   let page;
   switch (route.name) {
