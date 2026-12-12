@@ -20,6 +20,7 @@ export const zhTW: Record<MessageKey, string> = {
   'assign.noLines': '請先在收據中新增品項。',
   'assign.backTrip': '回到分帳',
   'assign.legendHelp': '實心代表已選取，虛線是尚未套用的建議。',
+  'settings.splash': '顯示開場動畫',
   'save.quota': '裝置儲存空間已滿。請釋出空間後重試。',
   'save.missing': '找不到這趟行程。如果已在其他分頁刪除，請先從備份還原再重試。',
   'save.invalid': '這次編輯含有無效的值。請在表單修正後重新儲存。',

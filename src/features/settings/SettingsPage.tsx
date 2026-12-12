@@ -7,6 +7,7 @@ import { db } from '../../storage/db.ts';
 import { exportBackup, previewBackup, restoreBackup, type BackupPreview } from '../../storage/backup.ts';
 import { clearPriceHistory, getSetting, rememberSkuName, setSetting } from '../../storage/repo.ts';
 import { useLang, useT, type Lang } from '../../app/i18n.ts';
+import { readPref, writePref } from '../../app/localPrefs.ts';
 import { useTheme, type ThemePref } from '../../app/theme.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, CommitInput, confirmDialog, Field, IconButton, Select, toast } from '../../components/ui.tsx';
@@ -19,6 +20,7 @@ export function SettingsPage() {
   const t = useT();
   const { lang, setLang } = useLang();
   const { pref: theme, setPref: setTheme } = useTheme();
+  const [splash, setSplash] = useState(() => readPref('splash') !== 'off');
   const [preview, setPreview] = useState<BackupPreview | null>(null);
   const [storage, setStorage] = useState<{ used: number; quota: number; persisted: boolean } | null>(null);
   const people = usePeople();
@@ -90,6 +92,13 @@ export function SettingsPage() {
             />
           )}
         </Field>
+        <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
+          <input type="checkbox" className="size-5" checked={splash} onChange={(e) => {
+            setSplash(e.target.checked);
+            writePref('splash', e.target.checked ? null : 'off');
+          }} />
+          {t('settings.splash')}
+        </label>
       </Card>
 
       <Card className="flex flex-col gap-2">

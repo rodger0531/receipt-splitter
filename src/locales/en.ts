@@ -19,6 +19,7 @@ export const en = {
   'assign.noLines': 'Add items to the receipt first.',
   'assign.backTrip': 'Open session',
   'assign.legendHelp': 'Solid chips show your choices. A dashed outline is a suggestion until you apply it.',
+  'settings.splash': 'Show opening animation',
   'save.quota': 'Device storage is full. Free some space, then retry.',
   'save.missing': 'This trip is unavailable. If it was removed in another tab, restore it from a backup before retrying.',
   'save.invalid': 'This edit contains an invalid value. Correct it in the form and save again.',

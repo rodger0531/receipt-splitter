@@ -553,7 +553,7 @@ test('breadcrumbs: where each page is, every level a link; Home alone has no ›
   await expect(where).toBeVisible();
 });
 
-test('splash: once per visit, announced and focused, stamped, burns away (sooner on a tap or any key), fades with reduced motion', async ({ page, context }) => {
+test('splash: once per visit, announced and focused, stamped, burns away, skips on tap or key, fades with reduced motion', async ({ page, context }) => {
   // The burn shows as a mask on the splash: one sheet of frames (a blob: image), stepped through by its position. It is
   // put on ahead with a solid second layer that keeps the splash whole (so the browser has painted it before it
   // matters; WebKit shows an image it has not painted yet as an empty mask, and Home would flash); the burn has begun
@@ -578,19 +578,19 @@ test('splash: once per visit, announced and focused, stamped, burns away (sooner
   await expect(splash).toBeFocused();
   // The stamp lands, then the screen burns open (and taps go through the holes) until it is gone.
   await expect(page.getByTestId('splash-stamp')).toBeVisible({ timeout: 3000 });
-  // Not under the stamp's landing: the mask goes on (whole) once the jolt is over (2 s in), and before the burn.
+  // Not under the stamp's landing: the mask goes on (whole) after the stamp lands, and before the burn.
   await expect.poll(() => mask(splash), { intervals: [50] }).toMatch(/blob:.*linear-gradient/);
   const at = await page.evaluate(() => (window as unknown as { splashSeen: { stamp: number; mask: number } }).splashSeen);
   expect(at.stamp).toBeGreaterThan(0);
   expect(at.mask).toBeGreaterThan(at.stamp);
-  expect(at.mask).toBeGreaterThanOrEqual(2000);
+  expect(at.mask).toBeGreaterThanOrEqual(550);
   await burning(splash);
   // While it burns, the mask's image stays the same and only its position moves: a new image per frame flickers on
   // iOS (WebKit shows an image not yet loaded as an empty mask).
   const seen = await splash.evaluate(async (el) => {
     const images = new Set<string>();
     const positions = new Set<string>();
-    for (let i = 0; i < 12 && el.isConnected; i++) {
+    for (let i = 0; i < 6 && el.isConnected; i++) {
       images.add(el.style.getPropertyValue('mask-image'));
       positions.add(el.style.getPropertyValue('mask-position'));
       await new Promise((r) => setTimeout(r, 50));
@@ -612,8 +612,7 @@ test('splash: once per visit, announced and focused, stamped, burns away (sooner
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
   await expect(splash).toHaveCount(0);
-  // The page under it takes no keys while it covers it: Shift+Tab finds nothing there to press (the splash, then
-  // burning, ignores the keys).
+  // The skip key must not focus or activate controls underneath.
   const keys = await context.newPage();
   await keys.goto('./');
   await expect(keys.getByTestId('splash')).toBeFocused();
@@ -623,11 +622,10 @@ test('splash: once per visit, announced and focused, stamped, burns away (sooner
   await expect(keys.getByTestId('splash')).toHaveCount(0, { timeout: 3000 });
   expect(keys.url()).toBe(home);
   await keys.close();
-  // A new visit (another tab) does; a tap burns it away at once, before the stamp.
+  // A new visit (another tab) does; a tap dismisses it immediately.
   const second = await context.newPage();
   await second.goto('./');
   await second.getByTestId('splash').click();
-  await burning(second.getByTestId('splash'));
   await expect(second.getByTestId('splash-stamp')).toHaveCount(0);
   await expect(second.getByTestId('splash')).toHaveCount(0, { timeout: 3000 });
   // So does any key.
@@ -635,7 +633,6 @@ test('splash: once per visit, announced and focused, stamped, burns away (sooner
   await third.goto('./');
   await expect(third.getByTestId('splash')).toBeFocused();
   await third.keyboard.press('x');
-  await burning(third.getByTestId('splash'));
   await expect(third.getByTestId('splash')).toHaveCount(0, { timeout: 3000 });
   // With reduced motion the stamp just appears, nothing jolts or burns, and the splash fades quickly; a key skips it
   // at once. The page's clock is paused and stepped, so the splash cannot close while its styles are read.
@@ -653,14 +650,14 @@ test('splash: once per visit, announced and focused, stamped, burns away (sooner
   await expect(still).toBeVisible();
   expect(await still.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('none');
   const stamp = fourth.getByTestId('splash-stamp');
-  await fourth.clock.runFor(1499);
+  await fourth.clock.runFor(179);
   await expect(stamp).toHaveCount(0);
   await fourth.clock.runFor(1);
   await expect(stamp).toBeVisible();
   expect(await stamp.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
   // The receipt (the stamp's hidden ancestor) does not jolt either.
   expect(await stamp.evaluate((el) => getComputedStyle(el.closest('[aria-hidden]')!).animationName)).toBe('none');
-  await fourth.clock.runFor(1199);
+  await fourth.clock.runFor(519);
   await expect(stamp).toBeVisible();
   await fourth.clock.runFor(1);
   expect(await still.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('opacity');
@@ -672,6 +669,11 @@ test('splash: once per visit, announced and focused, stamped, burns away (sooner
   await expect(fifth.getByTestId('splash')).toBeVisible();
   await fifth.keyboard.press('x');
   await expect(fifth.getByTestId('splash')).toHaveCount(0);
+  await page.getByLabel('顯示開場動畫').uncheck();
+  const next = await context.newPage();
+  await next.goto('./');
+  await expect(next.getByRole('button', { name: '設定' })).toBeVisible();
+  await expect(next.getByTestId('splash')).toHaveCount(0);
 });
 
 test('splash extras: a different stamp each visit, a crumpled one at 3 am, and holding the fire puts it out', async ({ context }) => {

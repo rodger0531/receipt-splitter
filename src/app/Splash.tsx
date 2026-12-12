@@ -1,20 +1,17 @@
 // The opening screen: OnlyFunds (its icon over its name) on a receipt, shown for a moment when the site is opened. Then
-// a red rubber stamp lands on it (a different one each visit: 先欠著 IOU, 老闆請客 ON THE HOUSE…; the receipt jolts), and
-// the whole screen burns open from the stamp, Home showing through the holes. A tap, Enter or any key skips it with a
-// quicker burn (from where it was tapped). With reduced motion, or where the burn cannot be drawn, it fades instead. It
-// never waits for anything loading behind it (the OCR engine, the database).
+// a red stamp lands and the receipt burns away. A tap or key dismisses it immediately.
 import { useEffect, useRef, useState } from 'react';
 import { PaidStamp } from '../components/PaidStamp.tsx';
 // The app icon, inlined (not an <img>), so it is on the receipt from the first frame, before anything has loaded.
 import iconSvg from '../../public/icons/icon.svg?raw';
 import { Wordmark } from './Shell.tsx';
+import { readPref } from './localPrefs.ts';
 import { lateNight } from './lateNight.ts';
 import { pickStamp, rememberStamp } from './stamps.ts';
 import {
   burnSupported,
   ignitionField,
   lowEndDevice,
-  makeGrid,
   makeGridSliced,
   makeMask,
   primeMask,
@@ -22,31 +19,20 @@ import {
   scatterSeeds,
   type BurnControl,
   type Field,
-  type Grid,
   type Mask,
   type Point,
 } from './splashBurn.ts';
 
 /** When the stamp lands, how long the stamped receipt stays to be read, and how long the screen takes to burn open. */
-const STAMP_MS = 1500;
-const HOLD_MS = 1200;
+const STAMP_MS = 180;
+const HOLD_MS = 520;
 const LEAVE_MS = STAMP_MS + HOLD_MS;
-const BURN_MS = 1900;
-/** A tap or key: a quicker burn, started at once (glowing where it caught while its fewer mask frames are made). */
-const SKIP_BURN_MS = 700;
-const FRAMES = 36;
-const SKIP_FRAMES = 14;
-const SKIP_SLICE_MS = 12;
-/** The burn is made ahead while the receipt is still (before the stamp), in slices of this much work. */
-const PREP_AT_MS = 300;
+const BURN_MS = 540;
+const FRAMES = 18;
+const PREP_AT_MS = 20;
 const PREP_SLICE_MS = 8;
-/**
- * Its mask goes on the splash (still whole, to be painted and decoded before the burn) once the stamp has landed and
- * the receipt's jolt is over, so those animations never run under a full-screen mask.
- */
-const PRIME_AT_MS = 2000;
-/** If it is still not made this long after it was due (a very slow phone), the splash fades instead. */
-const PREP_GRACE_MS = 1000;
+const PRIME_AT_MS = 560;
+const PREP_GRACE_MS = 150;
 /** With reduced motion, or no burn: a quick fade. */
 const FADE_MS = 200;
 
@@ -57,6 +43,7 @@ const SHOWN = 'splashShown';
  * reads (safe while rendering); the splash marks itself shown once it is on screen.
  */
 export function splashDue(): boolean {
+  if (readPref('splash') === 'off') return false;
   try {
     return !sessionStorage.getItem(SHOWN);
   } catch {
@@ -72,11 +59,11 @@ function markShown() {
   }
 }
 
-/** Burning: taps on the splash do nothing. Open: most of it has burned, and taps go through to the page. */
+/** Open: most of the splash has burned and taps reach the page. */
 type Phase = 'shown' | 'stamped' | 'burning' | 'open' | 'doused' | 'fading';
 
 /** Hold the burning splash this long, still, and the fire goes out (until most of it has burned): longer than a tap. */
-const HOLD_TO_DOUSE_MS = 600;
+const HOLD_TO_DOUSE_MS = 180;
 /** Moving the pointer this far (px) is not holding still. */
 const HOLD_SLOP = 10;
 
@@ -115,16 +102,11 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
     let control: BurnControl | undefined;
     // Held down (to douse the fire, once it burns).
     let pressed = false;
+    let dousedByHold = false;
     let pressedAt = { x: 0, y: 0 };
     let holdTimer: number | undefined;
-    // What is being made; a newer start (a skip) cancels the one before.
-    let making = { cancelled: false };
-    const begin = () => {
-      making.cancelled = true;
-      const mine = { cancelled: false };
-      making = mine;
-      return () => mine.cancelled || !alive;
-    };
+    // Stop preparing frames on unmount or timeout.
+    let cancelled = false;
     // Every mask made (used or not), freed when the splash goes.
     const made: Mask[] = [];
     const keep = (m: Promise<Mask | null>) =>
@@ -148,13 +130,7 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
       const s = screen();
       return r ? { x: r.left + r.width / 2 - s.left, y: r.top + r.height / 2 - s.top } : { x: s.width / 2, y: s.height / 2 };
     };
-    // The screen's noise, made once (ahead, in slices, while the receipt is still) and again only if the screen changed
-    // size; a skip that comes before it is ready makes it on the spot.
-    let grid: Grid | undefined;
-    const fits = (g: Grid | undefined, width: number, height: number): g is Grid => !!g && g.width === width && g.height === height;
     const seed = () => Math.floor(Math.random() * 2 ** 31);
-    const gridNow = (width: number, height: number) => (fits(grid, width, height) ? grid : (grid = makeGrid(width, height, seed())));
-
     // Once it starts to go, it lets go of focus (keys then reach the page, not the splash), and with it the screen
     // reader's attention.
     const letGo = () => button.current?.blur();
@@ -193,6 +169,7 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
       window.clearTimeout(holdTimer);
       holdTimer = window.setTimeout(() => {
         if (!control?.douse()) return;
+        dousedByHold = true;
         setPhase('doused');
         setDoused(true);
       }, HOLD_TO_DOUSE_MS);
@@ -200,16 +177,15 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
 
     // Ahead: the grid and the mask in slices, from the stamp, primed on the splash once the jolt is over.
     const prepareAhead = async (): Promise<{ field: Field; mask: Mask } | null> => {
-      const cancelled = begin();
+      const stopped = () => cancelled || !alive;
       const { width, height } = screen();
       try {
-        const g = fits(grid, width, height) ? grid : await makeGridSliced(width, height, seed(), PREP_SLICE_MS, cancelled);
-        if (!g || cancelled()) return null;
-        grid = g;
+        const g = await makeGridSliced(width, height, seed(), PREP_SLICE_MS, stopped);
+        if (!g || stopped()) return null;
         const field = ignitionField(g, scatterSeeds(stampCentre(), width, height, 3));
-        const mask = await keep(makeMask(field, FRAMES, PREP_SLICE_MS, cancelled));
-        if (!mask || cancelled()) return null;
-        const prime = () => !cancelled() && button.current && primeMask(button.current, field, mask);
+        const mask = await keep(makeMask(field, FRAMES, PREP_SLICE_MS, stopped));
+        if (!mask || stopped()) return null;
+        const prime = () => !stopped() && button.current && primeMask(button.current, field, mask);
         const wait = PRIME_AT_MS - (performance.now() - mountedAt);
         if (wait > 0) after(wait, prime);
         else prime();
@@ -235,35 +211,25 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
         if (leaving) return;
         leaving = true;
         if (!a) {
-          making.cancelled = true;
+          cancelled = true;
           return fade();
         }
         burn(a.field, a.mask, BURN_MS);
       });
     });
 
-    // A tap (from where it was tapped) or a key (from the stamp): a quick burn, started at once while its mask is made,
-    // or with reduced motion straight away.
-    const skip = (at?: Point) => {
-      if (leaving) return;
+    const skip = () => {
+      if (dousedByHold) return;
       leaving = true;
       clearTimers();
-      if (!canBurn) return done();
-      const cancelled = begin();
-      const s = screen();
-      const from = at ? { x: at.x - s.left, y: at.y - s.top } : stampCentre();
-      try {
-        const field = ignitionField(gridNow(s.width, s.height), scatterSeeds(from, s.width, s.height, 2));
-        // The mask is made after the burn's first frame is up, in slices, so the glow shows at once.
-        const afterFirstFrame = new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-        burn(field, keep(afterFirstFrame.then(() => makeMask(field, SKIP_FRAMES, SKIP_SLICE_MS, cancelled))), SKIP_BURN_MS);
-      } catch {
-        fade();
-      }
+      done();
     };
-    const onKey = () => skip();
-    // Enter or Space on the focused button also clicks it, with no position (detail 0): that is the key's skip.
-    const onClick = (e: MouseEvent) => skip(e.detail === 0 ? undefined : { x: e.clientX, y: e.clientY });
+    const onKey = (event: KeyboardEvent) => {
+      if (['Shift', 'Control', 'Meta', 'Alt'].includes(event.key) || button.current?.inert) return;
+      event.preventDefault();
+      skip();
+    };
+    const onClick = skip;
     const el = button.current;
     const onDown = (e: PointerEvent) => {
       pressed = true;
@@ -286,7 +252,7 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el?.addEventListener(type, onUp);
     return () => {
       alive = false;
-      making.cancelled = true;
+      cancelled = true;
       clearTimers();
       control?.stop();
       window.clearTimeout(holdTimer);
@@ -305,8 +271,7 @@ export function Splash({ onDone, onRelease }: { onDone: () => void; onRelease?: 
   return (
     <>
       {/* One full-screen button over the page, which loads underneath: what it says is its name, and pressing it skips
-          it. Once most of it has burned (or as it fades), it is inert and taps go through to the page; until then, taps
-          on what is left of it do nothing, so none lands on a button of the page that cannot be seen yet. */}
+          it. Once most of it has burned (or as it fades), it is inert and taps go through to the page; until then a tap skips it. */}
       <button
         ref={button}
         type="button"
