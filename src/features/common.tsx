@@ -61,7 +61,7 @@ function stepViews(p: ProgressView): StepView[] {
   return [
     view('scan', has, null),
     view('review', has && p.checked === p.receipts, has ? `${p.checked}/${p.receipts}` : null),
-    view('assign', has && p.lines > 0 && p.unassigned === 0, p.lines ? `${p.picked}/${p.lines}` : null),
+    view('assign', has && p.lines > 0 && p.unassigned === 0, p.lines ? `${p.lines - p.unassigned}/${p.lines}` : null),
     view('settle', has && allPaid, p.settled && p.transfers.length ? `${p.paid}/${p.transfers.length}` : null),
   ];
 }

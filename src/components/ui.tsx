@@ -364,7 +364,7 @@ export function Card({ children, className, tone = 'plain', highlight, compact, 
   const [bg, ring] = cardTones[tone].split(' ');
   const edge = highlight ? cx('ring-2', highlight === 'warn' ? 'ring-warn' : 'ring-focus') : cx('ring-1', ring);
   return (
-    <section className={cx('rounded-card shadow-sm', compact ? 'p-3' : 'p-4', bg, edge, className)} style={style}>
+    <section className={cx('rounded-card shadow-sm', compact ? 'px-3 py-2' : 'p-4', bg, edge, className)} style={style}>
       {children}
     </section>
   );

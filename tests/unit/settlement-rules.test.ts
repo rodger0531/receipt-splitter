@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt, newSession, localDate } from '../../src/core/factory.ts';
-import { checkSettlement, settleSession } from '../../src/core/settle.ts';
+import { assignmentTotals, checkSettlement, settleSession } from '../../src/core/settle.ts';
 import { csvCell, settlementCsv, displayName, settlementJson } from '../../src/core/export.ts';
 import type { Member, Session } from '../../src/core/types.ts';
 
@@ -11,6 +11,19 @@ const sole = (memberId: string) => ({ allocation: { kind: 'sole' as const, membe
 const session = (r: ReturnType<typeof newReceipt>): Session => newSession({ members: [member('R'), member('J')], receipts: [r] });
 
 describe('settlement edge cases', () => {
+  test('assignment previews balance odd splits and include a default only once', () => {
+    const s = session(newReceipt({
+      payment: { kind: 'single', memberId: 'R' },
+      lines: [
+        newLine({ amount: 39900, assignment: { origin: 'manual', allocation: { kind: 'equal', memberIds: ['R', 'J'] } } }),
+        newLine({ amount: 9900 }),
+      ],
+    }));
+    expect([...assignmentTotals(s).values()]).toEqual([20000, 19900]);
+    s.defaultMemberId = 'R';
+    expect([...assignmentTotals(s).values()]).toEqual([29900, 19900]);
+    expect(assignmentTotals(s)).toEqual(settleSession(s).owed);
+  });
   test('a voided item (net 0) does not need an assignment, even without a default member', () => {
     const item = newLine({ amount: 79900 });
     const receipt = newReceipt({

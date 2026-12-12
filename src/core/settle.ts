@@ -75,6 +75,15 @@ export type Settlement = {
 
 export type ReceiptIssue = { receiptId: string; kind: 'unknown_amounts' | 'total_mismatch' | 'unconfirmed_lines' | 'no_payer' | 'payer_unconfirmed' | 'split_mismatch'; count?: number };
 
+/** Preview only valid assigned amounts while a receipt or payment is incomplete. */
+export function assignmentTotals(session: Session): Map<string, Money> {
+  const st = settleSession(session);
+  if (st.ok) return st.owed;
+  const sum = sumFrac([...st.owedExact.values()]);
+  const total = Number(sum.n / sum.d);
+  return roundShares(st.owedExact, total, total % st.quantum ? 1 : st.quantum, session.members.map((m) => m.personId));
+}
+
 export function settleSession(session: Session): Settlement {
   const order = session.members.map((m) => m.personId);
   const owedDetail = computeOwed(session);

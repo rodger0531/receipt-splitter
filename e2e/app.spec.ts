@@ -124,6 +124,11 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await j.click();
   await expect(j).toHaveAccessibleDescription('1/1');
   // 衛生紙 → J; 櫻桃 stays with the default member R.
+  await expect(page.getByText('預設給 R')).toBeVisible();
+  await expect(page.getByRole('button', { name: /其餘給/ })).toHaveCount(0);
+  await page.getByRole('button', { name: '分配合計' }).click();
+  await expect(page.getByRole('dialog')).toContainText('NT$399');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '結算', exact: true }).click();
   const transfer = page.getByRole('listitem').filter({ hasText: 'J → R' });
   await expect(transfer).toContainText('NT$419');
@@ -163,7 +168,7 @@ test('assign: each receipt folds away on its own', async ({ page }) => {
   await first.click();
   await expect(first).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByText('衛生紙', { exact: true })).toBeHidden();
-  await expect(first).toContainText('未分配 1'); // what is still open stays visible while folded
+  await expect(first).toContainText('含預設 1 項');
   await expect(second).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('櫻桃', { exact: true })).toBeVisible();
 
@@ -201,9 +206,9 @@ test('quick start: photo from the home screen → scanned, added, assign → sha
   await expect(page.getByText('超能量電池').first()).toBeVisible();
   // PaddleOCR read the text (not the Tesseract fallback).
   expect(logs.filter((l) => l.startsWith('PaddleOCR'))).toEqual([expect.stringMatching(/^PaddleOCR ready/)]);
-  // Everything to J in one tap, then settle.
-  const bar = page.locator('div.fixed').filter({ hasText: '其餘給' });
-  await bar.getByRole('button', { name: 'J', exact: true }).click();
+  // Everything to J, then settle.
+  await page.getByRole('button', { name: /其餘給/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'J', exact: true }).click();
   await expect(page.getByText(/4 項 → J/)).toBeVisible();
   await page.getByRole('button', { name: '結算', exact: true }).click();
   // First session ever: no payer to reuse, so it is asked for right here.
@@ -397,6 +402,10 @@ test('assign: reset all; home: a long press on a session opens its menu without 
   await row('衛生紙').getByRole('button', { name: 'J', exact: true }).click();
   await row('櫻桃').getByRole('button', { name: 'R', exact: true }).click();
   await expect(page.getByText('已分配 2 / 2 項')).toBeVisible();
+  await page.getByLabel('篩選品項').selectOption('unassigned');
+  await expect(page.getByText('全部分配完成')).toBeVisible();
+  await page.getByRole('button', { name: '查看全部' }).click();
+  await page.getByRole('button', { name: '更多' }).click();
   await page.getByRole('button', { name: '全部重設' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '確認' }).click();
   await expect(page.getByText('已分配 0 / 2 項')).toBeVisible();
