@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { formatMoney, parseMoney, toDecimalString } from '../../src/core/money.ts';
 import { frac, floor, add, eq } from '../../src/core/rational.ts';
 import { allocate, allocationRatios, validateAllocation } from '../../src/core/allocation.ts';
