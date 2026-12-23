@@ -4,7 +4,7 @@ import type { Person, Preset, Session } from '../core/types.ts';
 import { OVERVIEW_VERSION, sessionOverview } from '../core/overview.ts';
 import { splitHistory, splitSummary } from '../core/learn.ts';
 import { priceRecords } from '../core/prices.ts';
-import { invalidPicks, type ReturnPick } from '../core/returns.ts';
+import { invalidPicks, returnedLines, type ReturnPick } from '../core/returns.ts';
 import { receiptStatus } from '../core/session.ts';
 import { safeOverview, type AppDB, type DraftPhoto, type StoredPhoto } from './db.ts';
 import { personSchema, presetSchema, sessionSchema } from './schemas.ts';
@@ -90,7 +90,10 @@ export async function saveSession(db: AppDB, s: Session, edit: SessionEdit = 'fu
   return session;
 }
 
-/** A return's refunds, per original line, must fit what each line has left after the other returns of it. */
+/**
+ * A return's refunds, per original line, must fit what each line has left after the other returns of it. Refunds as
+ * already saved are not checked again: the trip may have been corrected since, and the return must stay editable.
+ */
 async function checkRefunds(db: AppDB, ret: Session): Promise<void> {
   const original = await db.sessions.get(ret.returnOf!.sessionId);
   if (!original) return; // the trip was deleted: nothing left to check against
@@ -104,7 +107,10 @@ async function checkRefunds(db: AppDB, ret: Session): Promise<void> {
       picks.set(l.returnOf.lineId, p);
     }
   }
-  if (invalidPicks(original, others, [...picks.values()]).length) throw new RefundTooLargeError('refund exceeds what the item has left');
+  const saved = await db.sessions.get(ret.id);
+  const before = returnedLines(original, saved ? [saved] : []);
+  const changed = [...picks.values()].filter((p) => p.amount !== before.get(p.lineId));
+  if (invalidPicks(original, others, changed).length) throw new RefundTooLargeError('refund exceeds what the item has left');
 }
 
 /** Receipts whose prices were cleared from the history: never recorded again, even when their session is saved. */

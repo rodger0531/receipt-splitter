@@ -135,4 +135,20 @@ describe('returns: cumulative rounding and checks on save', () => {
     saved.receipts[0]!.printedTotal = -10300;
     await expect(saveSession(db, saved)).rejects.toBeInstanceOf(RefundTooLargeError);
   });
+
+  test('a return stays editable after its trip was corrected below the refund', async () => {
+    const { AppDB } = await import('../../src/storage/db.ts');
+    const { saveSession, RefundTooLargeError } = await import('../../src/storage/repo.ts');
+    const db = new AppDB(`test-${crypto.randomUUID()}`);
+    const { s, r, line } = twoWay();
+    await saveSession(db, s);
+    const ret = await saveSession(db, buildReturnSession(s, [{ receiptId: r.id, lineId: line.id, amount: 10200 }], 'R', { name: 'x', date: '2026-12-07' }));
+    const corrected = structuredClone(s);
+    corrected.receipts[0]!.lines[0]!.amount = 10000;
+    await saveSession(db, corrected);
+    await expect(saveSession(db, { ...ret, name: 'renamed' })).resolves.toMatchObject({ name: 'renamed' });
+    // A changed refund is still checked against the corrected price.
+    ret.receipts[0]!.lines[0]!.amount = -10100;
+    await expect(saveSession(db, ret)).rejects.toBeInstanceOf(RefundTooLargeError);
+  });
 });
