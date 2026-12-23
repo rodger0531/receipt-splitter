@@ -83,6 +83,8 @@ export type ScanOptions = {
   localize?: boolean;
   flatten?: boolean;
   marks?: boolean;
+  /** How a photo is prepared: the app does it in a worker. */
+  prepare?: (...args: Parameters<typeof prepareBoth>) => ReturnType<typeof prepareBoth> | Promise<ReturnType<typeof prepareBoth>>;
   signal?: AbortSignal;
   onProgress?: (p: { photo: number; photos: number; stage: ScanStage }) => void;
   /**
@@ -230,7 +232,7 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
     check();
     progress('prepare');
     // The layout pass finds receipt headers better on the plain image; the text is read from the flattened one.
-    const { img, plain } = prepareBoth(typeof input === 'function' ? await input() : input, opts.ink ?? 'sat', { flatten: opts.flatten ?? true, plain: opts.localize ?? true });
+    const { img, plain } = await (opts.prepare ?? prepareBoth)(typeof input === 'function' ? await input() : input, opts.ink ?? 'sat', { flatten: opts.flatten ?? true, plain: opts.localize ?? true });
 
     let regions: Region[] = [{ x0: 0, y0: 0, x1: img.width, y1: img.height, anchored: false, headerText: [] }];
     if (opts.localize ?? true) {

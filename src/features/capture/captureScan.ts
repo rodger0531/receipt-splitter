@@ -7,7 +7,7 @@ import { applyInvoices, skipTextRead } from '../../ocr/einvoiceReceipt.ts';
 import { memoEngine, scanPhotos, type OcrMemo } from '../../ocr/pipeline.ts';
 import { extractionToReceipt } from '../../ocr/toReceipt.ts';
 import { createBrowserEngine } from '../../ocr-browser/engine.ts';
-import { blobToRgba } from '../../ocr-browser/photos.ts';
+import { blobToRgba, prepareInWorker } from '../../ocr-browser/photos.ts';
 import { findInvoices } from '../../ocr-browser/qr.ts';
 import { db, type DraftPhoto } from '../../storage/db.ts';
 import { sellerNameMap, setSetting, skuNameMap } from '../../storage/repo.ts';
@@ -38,6 +38,7 @@ export function captureScanner(id: string) {
       if (signal.aborted) throw signal.reason;
       const extraction = await scanPhotos(memoEngine(engine, memo, signal), photos.map((p) => () => blobToRgba(p.blob)), {
         signal,
+        prepare: prepareInWorker,
         onProgress: (progress) => update(progress, engine.reader),
         skipRead: (photo, regions, size) => skipTextRead(photos.length, found[photo] ?? [], regions, size),
       });

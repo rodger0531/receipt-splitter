@@ -2,10 +2,11 @@
 // capped in size before storage; the stored image is also the OCR input.
 import type { Rgba } from '../ocr/image.ts';
 import { decodeHeif, isHeif } from './heif.ts';
+import type { PrepareRequest, PrepareResponse } from './prepare.worker.ts';
 
 export const MAX_SIDE = 3000;
 
-function canvas(w: number, h: number): OffscreenCanvas | HTMLCanvasElement {
+export function canvas(w: number, h: number): OffscreenCanvas | HTMLCanvasElement {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
   return Object.assign(document.createElement('canvas'), { width: w, height: h });
 }
@@ -54,6 +55,20 @@ export async function blobToRgba(blob: Blob): Promise<Rgba> {
     return { width: d.width, height: d.height, data: d.data };
   } finally {
     bmp.close();
+  }
+}
+
+/** `prepareBoth` in a worker (ended after each photo, to free its memory). Takes over the photo's pixels. */
+export async function prepareInWorker(...request: PrepareRequest): Promise<PrepareResponse> {
+  const worker = new Worker(new URL('./prepare.worker.ts', import.meta.url), { type: 'module', name: 'prepare' });
+  try {
+    return await new Promise((resolve, reject) => {
+      worker.onmessage = (e: MessageEvent<PrepareResponse>) => resolve(e.data);
+      worker.onerror = (e) => reject(new Error(e.message || 'photo preparation failed'));
+      worker.postMessage(request, [request[0].data.buffer]);
+    });
+  } finally {
+    worker.terminate();
   }
 }
 
