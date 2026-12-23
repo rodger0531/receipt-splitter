@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const receiptImage = fileURLToPath(new URL('./fixtures/synthetic-receipt.jpg', import.meta.url));
@@ -734,6 +735,10 @@ test('home: resume goes straight to capture, trip menus open by keyboard, and qu
   await form.getByRole('button', { name: '儲存並結算' }).click();
   await expect(page.getByRole('heading', { name: '2 筆待付款' })).toBeVisible();
   await expect(page.getByText('NT$50', { exact: true }).first()).toBeVisible();
+  await page.getByText('更多匯出').click();
+  const csv = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV' }).click();
+  expect(readFileSync(await (await csv).path(), 'utf8')).toMatch(/^\uFEFFreceipt,/); // Excel needs the mark to read Chinese
   await page.getByRole('button', { name: '標記 J → R 已轉帳' }).click();
   await expect(page.getByRole('heading', { name: '1 筆待付款' })).toBeVisible();
   await expect(page.getByRole('button', { name: /標記.*已轉帳/ }).first()).toHaveAccessibleName('標記 C → R 已轉帳');

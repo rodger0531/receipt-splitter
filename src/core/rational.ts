@@ -2,7 +2,7 @@
 
 export type Frac = { n: bigint; d: bigint }; // d > 0, gcd(n, d) = 1
 
-const gcd = (a: bigint, b: bigint): bigint => {
+export const gcd = (a: bigint, b: bigint): bigint => {
   a = a < 0n ? -a : a;
   b = b < 0n ? -b : b;
   while (b) [a, b] = [b, a % b];

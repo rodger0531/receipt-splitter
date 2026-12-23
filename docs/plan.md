@@ -17,7 +17,7 @@ After a Costco trip, the user photographs the session's receipts. A session can 
   - An unknown amount is never treated as zero.
   - A mismatch with the printed total is never balanced automatically.
   - An OCR reading chosen by the app is always visible and confirmable.
-- No telemetry and no third-party requests. Photos never leave the device. Membership numbers, card numbers (`卡號`) and invoice numbers (`<GUI>`) are never stored or exported.
+- No telemetry and no third-party requests. Photos never leave the device. Membership numbers and card numbers (`卡號`) are never stored or exported. E-invoice numbers and shop tax IDs read from a QR code are kept with their receipt, to spot the same invoice twice and to name the shop, and so are in backups; settlement exports leave them out.
 - v1 handles Costco Taiwan receipts with no customer handwriting. The clerk's red check line, which is usually present, must be tolerated. Other stores use manual entry.
 
 ### Changes from v1

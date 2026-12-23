@@ -121,13 +121,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
           title={action.kind === 'check' ? t('receipt.checkProgress', { n: action.count }) : t('receipt.next.unknown', { n: action.count })}
           suspect={action.kind === 'check' && action.suspect?.lineId === action.lineId ? action.suspect.amount : null}
           onPick={(amount) =>
-            void editLine(action.lineId, (l) => {
-              if (amount !== l.amount) {
-                l.review.alternatives = [l.amount, ...l.review.alternatives.filter((a) => a !== amount)].filter((a): a is number => a !== null);
-                l.amount = amount;
-              }
-              l.review.confirmed = true;
-            })
+            void editLine(action.lineId, (l) => takeReading(l, amount))
           }
           onEdit={() => goToLine(action.lineId)}
           t={t}
@@ -181,11 +175,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
                   <Button
                     className="shrink-0"
                     onClick={() =>
-                      void editLine(action.suspect!.lineId, (l) => {
-                        l.review.alternatives = [l.amount, ...l.review.alternatives.filter((a) => a !== action.suspect!.amount)].filter((a): a is number => a !== null);
-                        l.amount = action.suspect!.amount;
-                        l.review.confirmed = true;
-                      })
+                      void editLine(action.suspect!.lineId, (l) => takeReading(l, action.suspect!.amount))
                     }
                   >
                     {t('receipt.next.apply')}
@@ -335,6 +325,15 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
   );
 }
 
+/** Settle a line on one of its readings; the one it replaces stays on offer. */
+function takeReading(l: ReceiptLine, amount: number) {
+  if (amount !== l.amount) {
+    l.review.alternatives = [l.amount, ...l.review.alternatives.filter((a) => a !== amount)].filter((a): a is number => a !== null);
+    l.amount = amount;
+  }
+  l.review.confirmed = true;
+}
+
 function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
   const st = receiptStatus(receipt);
   const tone = st.state === 'matched' ? 'bg-accent-soft ring-accent-line' : st.state === 'unverified' ? 'bg-warn-soft ring-warn-line' : 'bg-danger-soft ring-danger-line';
@@ -451,11 +450,7 @@ function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMov
                 <Button
                   key={alt}
                   onClick={() =>
-                    editLine((l) => {
-                      l.review.alternatives = [l.amount, ...l.review.alternatives.filter((a) => a !== alt)].filter((a): a is number => a !== null);
-                      l.amount = alt;
-                      l.review.confirmed = true;
-                    })
+                    editLine((l) => takeReading(l, alt))
                   }
                 >
                   {formatMoney(alt)}

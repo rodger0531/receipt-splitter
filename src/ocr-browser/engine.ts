@@ -7,13 +7,14 @@ import { simd } from 'wasm-feature-detect';
 import type { Gray } from '../ocr/image.ts';
 import { paddleLines } from '../ocr/paddle.ts';
 import { autoDownloadPaddle, ocrAsset } from './warmup.ts';
+import { canvas } from './photos.ts';
 import { startPaddle, type PaddleClient } from './paddle.ts';
 import type { EngineLine, OcrEngine } from '../ocr/pipeline.ts';
 
 const asset = ocrAsset;
 
 function grayCanvas(img: Gray): OffscreenCanvas | HTMLCanvasElement {
-  const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(img.width, img.height) : Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+  const c = canvas(img.width, img.height);
   const ctx = c.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   const rgba = new Uint8ClampedArray(img.width * img.height * 4);
   for (let i = 0, p = 0; i < img.data.length; i++, p += 4) {

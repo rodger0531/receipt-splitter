@@ -3,7 +3,7 @@
 import { allocate, allocationRatios, validateAllocation } from './allocation.ts';
 import { newLine, newReceipt, newSession } from './factory.ts';
 import { SETTLEMENT_QUANTUM } from './money.ts';
-import { frac, mul } from './rational.ts';
+import { frac, gcd, mul } from './rational.ts';
 import { chargeables } from './session.ts';
 import { roundShares } from './settle.ts';
 import type { Allocation, Money, Receipt, ReceiptLine, Session } from './types.ts';
@@ -36,11 +36,6 @@ function refundAllocation(allocation: Allocation | null, net: Money): Allocation
   const shares = weights.map((w) => ({ memberId: w.memberId, weight: Number(w.weight / g) }));
   if (!shares.length || shares.some((s) => !Number.isSafeInteger(s.weight))) return null;
   return shares.length === 1 ? { kind: 'sole', memberId: shares[0]!.memberId } : { kind: 'shares', shares };
-}
-
-function gcd(a: bigint, b: bigint): bigint {
-  while (b) [a, b] = [b, a % b];
-  return a < 0n ? -a : a;
 }
 
 /**

@@ -48,5 +48,3 @@ export function formatMoney(v: Money, opts: { cents?: boolean; sign?: boolean } 
   const sign = neg ? '-' : opts.sign && v > 0 ? '+' : '';
   return `${sign}NT$${whole}${frac}`;
 }
-
-export const sumMoney = (values: Money[]): Money => assertMoney(values.reduce((s, v) => s + v, 0));
