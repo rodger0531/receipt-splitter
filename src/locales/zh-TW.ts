@@ -384,7 +384,7 @@ export const zhTW: Record<MessageKey, string> = {
   'settings.theme.light': '淺色',
   'settings.theme.dark': '深色',
   'settings.backup': '備份',
-  'settings.backupHelp': '匯出成員、常用組合、分帳紀錄（含電子發票號碼）、分配規則、價格紀錄與記住的品名（JSON）。不含照片。合併時保留較新的分帳紀錄；全部取代會先清除此裝置的資料。',
+  'settings.backupHelp': '匯出成員、常用組合、分帳紀錄（含電子發票號碼）、分配規則、價格紀錄與記住的品名（JSON）。不含照片。合併時保留較新的分帳紀錄，並只加入缺少的成員、組合與規則；全部取代會先清除此裝置的資料。',
   'settings.export': '匯出備份',
   'settings.restore': '從檔案還原',
   'settings.restorePreview': '備份內容：{people} 位成員、{presets} 個組合、{sessions} 筆分帳、{skuNames} 個品名。',

@@ -7,12 +7,11 @@ import { priceRecords } from '../core/prices.ts';
 import { forgetPrices, PRICES_CLEARED, syncPrices } from './repo.ts';
 
 /**
- * People merged in from another device whose initials are taken here by someone else (a different id) get a free
+ * People new to this device whose initials are already taken here get a free
  * variant (J → J2), so two active people never share initials.
  */
 async function withUniqueInitials(db: AppDB, incoming: Person[]): Promise<Person[]> {
-  const ids = new Set(incoming.map((p) => p.id));
-  const taken = new Set((await db.people.toArray()).filter((p) => !p.archived && !ids.has(p.id)).map((p) => p.initials.toUpperCase()));
+  const taken = new Set((await db.people.toArray()).filter((p) => !p.archived).map((p) => p.initials.toUpperCase()));
   return incoming.map((p) => {
     if (p.archived) return p;
     let initials = p.initials;
@@ -59,7 +58,7 @@ export function previewBackup(text: string): BackupPreview {
   return { ok: true, backup: b as Backup, counts: { people: b.people.length, presets: b.presets.length, sessions: b.sessions.length, skuNames: b.skuNames.length } };
 }
 
-/** Apply a validated backup in one transaction. 'merge' overwrites rows with the same id, except trips and item names changed here since; 'replace' clears first (app settings such as retention are kept). */
+/** Apply a validated backup in one transaction. 'merge' takes the newer copy of trips and item names, and only adds the people, presets and rules missing here; 'replace' clears first (app settings such as retention are kept). */
 export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | 'replace'): Promise<void> {
   await db.transaction('rw', [db.people, db.presets, db.sessions, db.splits, db.overviews, db.skuNames, db.draftPhotos, db.settings, db.prices, db.itemRules], async () => {
     if (mode === 'replace') {
@@ -75,13 +74,19 @@ export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | '
     const newerHere = new Set(backup.sessions.map((s) => s.id));
     for (const s of sessions) newerHere.delete(s.id);
     const namesHere = await db.skuNames.bulkGet(backup.skuNames.map((n) => n.sku));
-    await db.people.bulkPut(mode === 'merge' ? await withUniqueInitials(db, backup.people as Person[]) : backup.people);
-    await db.presets.bulkPut(backup.presets);
+    // People, presets and rules do not say when they changed: the ones here stay, so a merge never undoes a rename.
+    const missing = async <T>(table: { bulkGet(keys: string[]): PromiseLike<unknown[]> }, rows: T[], key: (row: T) => string) => {
+      const here = await table.bulkGet(rows.map(key));
+      return rows.filter((_, i) => !here[i]);
+    };
+    const people = await missing(db.people, backup.people, (p) => p.id);
+    await db.people.bulkPut(mode === 'merge' ? await withUniqueInitials(db, people) : people);
+    await db.presets.bulkPut(await missing(db.presets, backup.presets, (p) => p.id));
     await db.sessions.bulkPut(sessions);
     await db.splits.bulkPut(sessions.map(splitSummary));
     await db.overviews.bulkPut(sessions.flatMap((s) => safeOverview(s) ?? []));
     await db.skuNames.bulkPut(backup.skuNames.filter((n, i) => !(namesHere[i] && namesHere[i].updatedAt > n.updatedAt)));
-    if (backup.itemRules?.length) await db.itemRules.bulkPut(backup.itemRules);
+    await db.itemRules.bulkPut(await missing(db.itemRules, backup.itemRules ?? [], (r) => r.sku));
     // A session from the backup replaces the one here, and so do its prices.
     for (const s of sessions) await db.prices.where('sessionId').equals(s.id).delete();
     if (backup.prices) {

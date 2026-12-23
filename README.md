@@ -45,7 +45,7 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
 - **Price history.** Each reviewed item's unit price is kept by product number (or name), in its own table that outlives deleted sessions and goes into backups. Review marks an item whose price differs from last time.
 - **History and backup.**
   - Sessions autosave, and can be duplicated or deleted.
-  - Versioned JSON backup and restore (merge or replace) with validation and a preview. Backups never include photos; they do include e-invoice numbers and shop tax IDs. A merge keeps the newer copy of a session.
+  - Versioned JSON backup and restore (merge or replace) with validation and a preview. Backups never include photos; they do include e-invoice numbers and shop tax IDs. A merge keeps the newer copy of a session, and only adds people, presets and rules that are missing.
 - **Item-name memory.** A corrected product name is remembered by item number and filled in on later scans.
 
 ## Development

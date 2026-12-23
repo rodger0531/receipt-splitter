@@ -234,6 +234,23 @@ describe('people, splits, links', () => {
     expect((await here.people.toArray()).map((x) => x.initials).sort()).toEqual(['J', 'J2']);
   });
 
+  test('a merge adds missing people, presets and rules, and never undoes a change to the ones here', async () => {
+    const here = fresh(), backup = fresh();
+    const person = (id: string, name: string, initials: string): Person => ({ id, name, initials, color: '#123', archived: false });
+    const preset = (id: string, name: string) => ({ id, name, memberIds: ['a'], defaultMemberId: null, defaultPayerId: null });
+    const rule = (sku: string, memberId: string) => ({ sku, label: sku, allocation: { kind: 'sole' as const, memberId } });
+    await backup.people.bulkPut([person('a', 'Jay', 'J'), person('b', 'Kim', 'K')]);
+    await backup.presets.bulkPut([preset('p', 'Old'), preset('q', 'New')]);
+    await backup.itemRules.bulkPut([rule('1', 'a'), rule('2', 'a')]);
+    await here.people.put(person('a', 'Kay', 'K')); // renamed since, to initials the backup gives someone else
+    await here.presets.put(preset('p', 'Renamed'));
+    await here.itemRules.put(rule('1', 'b'));
+    await roundTrip(backup, here, 'merge');
+    expect((await here.people.orderBy('id').toArray()).map((p) => [p.name, p.initials])).toEqual([['Kay', 'K'], ['Kim', 'K2']]);
+    expect((await here.presets.orderBy('id').toArray()).map((p) => p.name)).toEqual(['Renamed', 'New']);
+    expect((await here.itemRules.orderBy('sku').toArray()).map((r) => r.allocation)).toEqual([rule('1', 'b').allocation, rule('2', 'a').allocation]);
+  });
+
   test('decimal shares are scaled, never dropped', () => {
     expect(sharesFromInput([{ memberId: 'R', text: '1.5' }, { memberId: 'J', text: '1' }])).toEqual({ kind: 'shares', shares: [{ memberId: 'R', weight: 3 }, { memberId: 'J', weight: 2 }] });
     expect(sharesFromInput([{ memberId: 'R', text: '2' }, { memberId: 'J', text: '' }])).toEqual({ kind: 'sole', memberId: 'R' });

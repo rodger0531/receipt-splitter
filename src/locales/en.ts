@@ -383,7 +383,7 @@ export const en = {
   'settings.theme.light': 'Light',
   'settings.theme.dark': 'Dark',
   'settings.backup': 'Backup',
-  'settings.backupHelp': 'Exports people, presets, sessions (with any e-invoice numbers), split rules, prices and remembered item names as JSON. Photos are never included. Merge keeps the newer copy of a session; Replace all clears this device first.',
+  'settings.backupHelp': 'Exports people, presets, sessions (with any e-invoice numbers), split rules, prices and remembered item names as JSON. Photos are never included. Merge keeps the newer copy of a session and adds missing people, presets and rules; Replace all clears this device first.',
   'settings.export': 'Export backup',
   'settings.restore': 'Restore from file',
   'settings.restorePreview': 'People ({people}) · Presets ({presets}) · Sessions ({sessions}) · Item names ({skuNames})',
