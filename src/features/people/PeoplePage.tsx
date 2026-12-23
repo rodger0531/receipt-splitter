@@ -3,7 +3,7 @@ import { newId } from '../../core/factory.ts';
 import type { Person, Preset } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { removePerson, RepoError, savePerson, savePreset } from '../../storage/repo.ts';
-import { saveIssue, saveIssueKey, toastSaveIssue, usePeople, usePresets } from '../../app/data.ts';
+import { saveIssue, saveIssueKey, toastSaveError, usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { Page } from '../../app/Shell.tsx';
 import { homeTrail } from '../common.tsx';
@@ -45,7 +45,7 @@ export function PeoplePage() {
           <Icon name="plus" size={16} />
           {t('people.add')}
         </Button>
-        {active.length === 0 && <Button className="mt-2 w-full" variant="ghost" onClick={() => void addSuggested().catch((e: unknown) => toastSaveIssue(saveIssue(e)))}>{t('people.addSuggested')}</Button>}
+        {active.length === 0 && <Button className="mt-2 w-full" variant="ghost" onClick={() => void addSuggested().catch(toastSaveError)}>{t('people.addSuggested')}</Button>}
       </Card>
 
       <Card>
@@ -103,7 +103,7 @@ export function PersonSheet({ person, onClose, onSaved }: { person: Person; onCl
       await removePerson(db, person.id);
       onClose();
     } catch (e) {
-      toastSaveIssue(saveIssue(e));
+      toastSaveError(e);
     }
   };
   return (
@@ -157,13 +157,17 @@ function PresetSheet({ preset, people, onClose }: { preset: Preset; people: Pers
       await savePreset(db, p);
       onClose();
     } catch (e) {
-      toastSaveIssue(saveIssue(e));
+      toastSaveError(e);
     }
   };
   const remove = async () => {
     if (!(await confirmDialog(t('presets.removeConfirm', { name: preset.name }), true))) return;
-    await db.presets.delete(preset.id);
-    onClose();
+    try {
+      await db.presets.delete(preset.id);
+      onClose();
+    } catch (e) {
+      toastSaveError(e);
+    }
   };
   return (
     <Sheet open onClose={onClose} title={isNew ? t('presets.add') : preset.name}>

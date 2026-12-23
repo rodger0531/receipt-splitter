@@ -4,7 +4,7 @@ import type { SessionOverview } from '../../core/overview.ts';
 import type { Person, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { getSetting, listOverviews, startQuickSession } from '../../storage/repo.ts';
-import { saveIssue, toastSaveIssue } from '../../app/data.ts';
+import { toastSaveError } from '../../app/data.ts';
 import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { useLongPress } from '../../components/longPress.ts';
@@ -65,7 +65,7 @@ export function HomePage() {
       useAutoScan.getState().set(s.id);
       navigate({ name: 'capture', id: s.id });
     } catch (e) {
-      toastSaveIssue(saveIssue(e));
+      toastSaveError(e);
     } finally {
       setBusy(false);
     }

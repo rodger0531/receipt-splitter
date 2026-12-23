@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { describeAllocation } from '../../core/allocationEdit.ts';
-import { usePeople } from '../../app/data.ts';
+import { toastSaveError, usePeople } from '../../app/data.ts';
 import { localDate, memberFromPerson, nowIso } from '../../core/factory.ts';
 import { db } from '../../storage/db.ts';
 import { exportBackup, previewBackup, restoreBackup, type BackupPreview } from '../../storage/backup.ts';
@@ -104,7 +104,7 @@ export function SettingsPage() {
       <Card className="flex flex-col gap-2">
         <h2 className="font-semibold">{t('settings.backup')}</h2>
         <p className="text-sm text-secondary">{t('settings.backupHelp')}</p>
-        <Button variant="primary" onClick={() => void exportNow()}>
+        <Button variant="primary" onClick={() => void exportNow().catch(toastSaveError)}>
           {t('settings.export')}
         </Button>
         <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-control bg-card text-sm font-medium ring-1 ring-line-strong">
@@ -148,13 +148,20 @@ export function SettingsPage() {
           {skuNames?.map((s) => (
             <li key={s.sku} className="grid grid-cols-[5.5rem_1fr_auto] items-center gap-2 text-sm">
               <span className="tabular-nums text-muted">#{s.sku}</span>
-              <CommitInput aria-label={s.sku} value={s.name} maxLength={200} onCommit={(v) => v.trim() ? rememberSkuName(db, s.sku, v) : db.skuNames.delete(s.sku)} />
-              <IconButton icon="close" label={t('common.delete')} onClick={() => void db.skuNames.delete(s.sku)} />
+              <CommitInput aria-label={s.sku} value={s.name} maxLength={200} onCommit={async (v) => {
+                try {
+                  await (v.trim() ? rememberSkuName(db, s.sku, v) : db.skuNames.delete(s.sku));
+                } catch (e) {
+                  toastSaveError(e);
+                  return false;
+                }
+              }} />
+              <IconButton icon="close" label={t('common.delete')} onClick={() => void db.skuNames.delete(s.sku).catch(toastSaveError)} />
             </li>
           ))}
         </ul>
         {!!skuNames?.length && (
-          <Button variant="danger" onClick={async () => (await confirmDialog(t('settings.clearSkuConfirm'), true)) && void db.skuNames.clear()}>
+          <Button variant="danger" onClick={async () => (await confirmDialog(t('settings.clearSkuConfirm'), true)) && void db.skuNames.clear().catch(toastSaveError)}>
             {t('common.clear')}
           </Button>
         )}
@@ -170,7 +177,7 @@ export function SettingsPage() {
                   <div className="break-words font-medium">{rule.label || rule.sku}</div>
                   <div className="text-secondary">#{rule.sku} · {describeAllocation(rule.allocation, (people ?? []).map(memberFromPerson))}</div>
                 </div>
-                <IconButton icon="close" label={t('settings.removeItemRule', { sku: rule.sku })} onClick={() => void db.itemRules.delete(rule.sku).catch(() => toast(t('save.unavailable')))} />
+                <IconButton icon="close" label={t('settings.removeItemRule', { sku: rule.sku })} onClick={() => void db.itemRules.delete(rule.sku).catch(toastSaveError)} />
               </li>
             ))}
           </ul>
@@ -181,7 +188,7 @@ export function SettingsPage() {
         <h2 className="font-semibold">{t('settings.prices')}</h2>
         <p className="text-sm text-secondary">{t('settings.pricesHelp', { items: priceCounts?.items ?? 0, records: priceCounts?.records ?? 0 })}</p>
         {!!priceCounts?.records && (
-          <Button variant="danger" onClick={async () => (await confirmDialog(t('settings.clearPricesConfirm'), true)) && void clearPriceHistory(db)}>
+          <Button variant="danger" onClick={async () => (await confirmDialog(t('settings.clearPricesConfirm'), true)) && void clearPriceHistory(db).catch(toastSaveError)}>
             {t('common.clear')}
           </Button>
         )}
@@ -190,7 +197,7 @@ export function SettingsPage() {
       <Card className="flex flex-col gap-2">
         <h2 className="font-semibold">{t('settings.storage')}</h2>
         <Field label={t('settings.photos')}>
-          {(id) => <Select id={id} value={String(retention ?? 7)} onChange={(v) => void setSetting(db, 'photoRetentionDays', Number(v))} options={['1', '3', '7', '14', '30'].map((v) => ({ value: v, label: v }))} />}
+          {(id) => <Select id={id} value={String(retention ?? 7)} onChange={(v) => void setSetting(db, 'photoRetentionDays', Number(v)).catch(toastSaveError)} options={['1', '3', '7', '14', '30'].map((v) => ({ value: v, label: v }))} />}
         </Field>
         {storage && (
           <p className="text-sm text-secondary">

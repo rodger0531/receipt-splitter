@@ -3,7 +3,7 @@ import type { Session } from '../../core/types.ts';
 import { returnableLines } from '../../core/returns.ts';
 import { db } from '../../storage/db.ts';
 import { deleteSession, duplicateSession } from '../../storage/repo.ts';
-import { saveIssue, toastSaveIssue } from '../../app/data.ts';
+import { toastSaveError } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Button, confirmDialog, Icon, Sheet } from '../../components/ui.tsx';
@@ -29,7 +29,7 @@ export function SessionMenu({ session, open, onClose, onOpen, onDeleted }: { ses
                 const copy = await duplicateSession(db, session.id);
                 navigate({ name: 'session', id: copy.id });
               } catch (e) {
-                toastSaveIssue(saveIssue(e));
+                toastSaveError(e);
               }
             }}
           >
@@ -50,7 +50,7 @@ export function SessionMenu({ session, open, onClose, onOpen, onDeleted }: { ses
                 await deleteSession(db, session.id);
                 onDeleted?.();
               } catch (e) {
-                toastSaveIssue(saveIssue(e));
+                toastSaveError(e);
               }
             }}
           >

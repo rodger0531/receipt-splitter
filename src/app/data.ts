@@ -27,7 +27,9 @@ export function saveIssue(error: unknown): SaveIssue {
 }
 
 export const saveIssueKey = (issue: SaveIssue) => (issue === 'refund' ? 'return.tooMuch' as const : `save.${issue}` as const);
-export const toastSaveIssue = (issue: SaveIssue) => toast(translate(useLang.getState().lang, saveIssueKey(issue)));
+const toastSaveIssue = (issue: SaveIssue) => toast(translate(useLang.getState().lang, saveIssueKey(issue)));
+/** For a save outside `mutateSession`: say that it failed, and why. */
+export const toastSaveError = (error: unknown) => toastSaveIssue(saveIssue(error));
 
 export function dismissFailedEdit(id: string, key: number) {
   useFailedEdits.setState((state) => ({ [id]: (state[id] ?? []).filter((edit) => edit.key !== key) }));
