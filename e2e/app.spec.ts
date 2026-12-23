@@ -264,6 +264,16 @@ test('session page: scan photos from the main button, payer chips', async ({ pag
   await expect(page.getByRole('textbox', { name: 'J', exact: true })).toHaveValue('2296');
 });
 
+test('the same receipt photographed twice is asked about, not charged twice', async ({ page }) => {
+  test.setTimeout(240_000);
+  await seedPeopleAndSession(page);
+  await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles([receiptImage, receiptImage]);
+  await expect(page.getByText(/可能與「E2E trip」.*的收據重複/)).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByRole('checkbox')).not.toBeChecked();
+  await page.getByRole('button', { name: '加入分帳' }).click();
+  await expect(page.getByText('已加入 1 張收據')).toBeVisible();
+});
+
 test('leaving Capture during a scan stops it: no receipt added, no redirect', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPeopleAndSession(page);
