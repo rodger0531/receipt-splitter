@@ -1,5 +1,6 @@
 // Multi-photo merge, coupon/void linking and total reconciliation. Pure.
 
+import type { ScanNote } from '../core/types.ts';
 import type { Entry, Footer, ParsedImage, ReceiptExtraction, Reconciliation } from './types.ts';
 
 export function levenshtein(a: string, b: string): number {
@@ -152,7 +153,7 @@ export function totalCandidates(footer: Footer | undefined): number[] {
  * or a second inverted read), payment minus change, and the barcode digits.
  * The value most readings agree on wins; disagreement is reported, never hidden.
  */
-export function printedTotalOf(footer: Footer | undefined, computed: number | null = null): Pick<Reconciliation, 'printedTotal' | 'totalSource' | 'agreeing'> & { warning?: string } {
+export function printedTotalOf(footer: Footer | undefined, computed: number | null = null): Pick<Reconciliation, 'printedTotal' | 'totalSource' | 'agreeing'> & { warning?: ScanNote } {
   if (!footer) return { printedTotal: null, totalSource: null, agreeing: [] };
   const readings: { source: TotalSource; value: number; rank: number }[] = [];
   // Ranks break ties only. The inverted total box is the least reliable reading
@@ -199,18 +200,13 @@ export function printedTotalOf(footer: Footer | undefined, computed: number | nu
   const [value, group] = best;
   const top = group.sort((a, b) => a.rank - b.rank)[0]!;
   const others = readings.filter((r) => r.value !== value);
-  let warning: string | undefined;
-  if (group.length === 1 && top.rank >= 4) {
-    warning = `Total uncertain: ${readings.map((r) => `${r.source}=${r.value}`).join(', ')}. Using ${value}; please check.`;
-  } else if (others.length) {
-    warning = `Total readings disagree: ${readings.map((r) => `${r.source}=${r.value}`).join(', ')}. Using ${value}; please check.`;
-  } else if (readings.length === 1 && top.rank >= 2) {
-    warning = `Total taken from ${top.source === 'barcode' ? 'the barcode digits' : top.source === 'tender_minus_change' ? 'payment lines only' : top.source === 'unlabeled' ? 'an unlabeled footer amount' : 'a second read of the total box'}; please check it.`;
-  }
+  const warning: ScanNote | undefined = others.length
+    ? { key: 'totalDisagree', vars: { values: readings.map((r) => r.value).join(', '), value } }
+    : readings.length === 1 && top.rank >= 2 ? { key: 'totalSingle' } : undefined;
   return { printedTotal: value, totalSource: top.source, agreeing: group.map((r) => r.source), warning };
 }
 
-function reconcile(entries: Entry[], footer: Footer | undefined): { rec: Reconciliation; warning?: string } {
+function reconcile(entries: Entry[], footer: Footer | undefined): { rec: Reconciliation; warning?: ScanNote } {
   const computedTotal = sumAmounts(entries);
   const { printedTotal, totalSource, agreeing, warning } = printedTotalOf(footer, computedTotal);
   const difference = computedTotal !== null && printedTotal !== null ? computedTotal - printedTotal : null;
@@ -263,14 +259,13 @@ export function groupSegments(segments: ParsedImage[]): ParsedImage[][] {
 }
 
 export function buildExtraction(images: ParsedImage[]): ReceiptExtraction {
-  const warnings = images.flatMap((im) => im.warnings);
+  const warnings: ScanNote[] = images.flatMap((im) => im.warnings);
   const last = images[images.length - 1];
   images.forEach((im, i) => {
-    if (i > 0 && im.hasHeader) warnings.push(`Photo ${i + 1} shows the receipt header; photos may be out of order.`);
-    if (i < images.length - 1 && im.hasFooter) warnings.push(`Photo ${i + 1} shows the total; photos may be out of order.`);
+    if ((i > 0 && im.hasHeader) || (i < images.length - 1 && im.hasFooter)) warnings.push({ key: 'photoOrder', vars: { photo: i + 1 } });
   });
-  if (images.length && !images[0]!.hasHeader) warnings.push('Receipt header not found in the first photo; the top may be cut off.');
-  if (last && !last.hasFooter) warnings.push('Total not found in the last photo; the bottom may be cut off.');
+  if (images.length && !images[0]!.hasHeader) warnings.push({ key: 'headerMissing' });
+  if (last && !last.hasFooter) warnings.push({ key: 'totalMissing' });
 
   // Overlap per boundary; if ambiguous, let the printed total pick, else take the largest.
   const footer = images.find((im) => im.hasFooter)?.footer;
@@ -278,7 +273,7 @@ export function buildExtraction(images: ParsedImage[]): ReceiptExtraction {
   for (let i = 1; i < images.length; i++) {
     const cands = overlapCandidates(images[i - 1]!.entries, images[i]!.entries);
     if (cands.length === 0) {
-      warnings.push(`Photos ${i} and ${i + 1} share no recognizable line. Retake them with some overlap, or check for missing items.`);
+      warnings.push({ key: 'noOverlap', vars: { a: i, b: i + 1 } });
       options.push([null]);
     } else {
       const pair = [images[i - 1]!, images[i]!];
@@ -321,21 +316,21 @@ export function buildExtraction(images: ParsedImage[]): ReceiptExtraction {
       entries = applyAlternatives(concat(images, sol.combo), sol.flagged, sol.mask);
       resolvedByTotal = true;
       const names = sol.flagged.filter((_, i) => sol.mask & (1 << i)).map((e) => e.description || e.sku);
-      if (names.length) warnings.push(`Used the alternative reading for ${names.join(', ')}: it is the only reading that matches the printed total. Please confirm.`);
-      if (ambiguousOverlap) warnings.push('Photo overlap was ambiguous (repeated items at a boundary); chose the only arrangement that matches the printed total. Please confirm.');
+      if (names.length) warnings.push({ key: 'usedAlternative', vars: { names: names.join(', ') } });
+      if (ambiguousOverlap) warnings.push({ key: 'overlapResolved' });
     } else if (solutions.length > 1) {
-      warnings.push(`Several readings match the printed total (${solutions.length}); review flagged lines.`);
+      warnings.push({ key: 'severalMatch' });
     }
   } else if (ambiguousOverlap && targets.length) {
     const matching = combos.filter((c) => targets.includes(sumAmounts(concat(images, c)) ?? NaN));
     if (matching.length === 1) {
       entries = concat(images, matching[0]!);
       resolvedByTotal = true;
-      warnings.push('Photo overlap was ambiguous (repeated items at a boundary); chose the only arrangement that matches the printed total. Please confirm.');
+      warnings.push({ key: 'overlapResolved' });
     }
   }
   if (ambiguousOverlap && !resolvedByTotal) {
-    warnings.push('Photo overlap is ambiguous (repeated items at a boundary). Check for duplicated or missing lines.');
+    warnings.push({ key: 'overlapAmbiguous' });
   }
 
   entries = linkCredits(entries);
@@ -346,7 +341,7 @@ export function buildExtraction(images: ParsedImage[]): ReceiptExtraction {
   if (unknown.length === 1 && printedTotal !== null && !entries.some((e) => e.altAmounts.length)) {
     const rest = entries.reduce((s, e) => s + (e.amount ?? 0), 0);
     const u = unknown[0]!;
-    warnings.push(`The printed total implies ${printedTotal - rest} for "${u.description || u.sku}". Enter it only if it matches the photo.`);
+    warnings.push({ key: 'impliedAmount', vars: { amount: printedTotal - rest, name: u.description || u.sku || '—' } });
   }
 
   // Printed counts as independent cross-checks of the line list.
@@ -358,9 +353,6 @@ export function buildExtraction(images: ParsedImage[]): ReceiptExtraction {
   if (footer?.itemCount != null) {
     const found = entries.filter((e) => e.kind === 'item').reduce((s, e) => s + (e.quantity ?? 1), 0);
     checks.push({ name: 'item_count', printed: footer.itemCount, found, ok: found === footer.itemCount });
-  }
-  for (const c of checks.filter((c) => !c.ok)) {
-    warnings.push(`${c.name === 'coupon_count' ? 'Coupon count (折價券數量)' : 'Item count (商品數總計)'} is ${c.printed} on the receipt but ${c.found} were found.`);
   }
 
   return {

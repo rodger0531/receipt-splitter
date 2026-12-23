@@ -11,6 +11,7 @@
 // Every number is read twice (unit price and extended amount); disagreement is
 // flagged, never silently resolved.
 
+import type { ScanNote } from '../core/types.ts';
 import type { BBox, Entry, EntryKind, Footer, Issue, OcrLine, ParsedImage } from './types.ts';
 
 const HEADER_RE = /COSTCO|WHOLESALE|會員|店\s*#|^\s*SALE\s*$|[市縣]\s*\S{1,4}[區鄉鎮市]\s*\d{3}|[路街].{0,12}號|F[O0]{2,3}D[\W_]*C[O0]U?RT|PHARMAC/i;
@@ -337,7 +338,7 @@ function parseFooterLine(text: string, line: OcrLine, footer: Footer, state: Foo
 
 export function parseImage(lines: OcrLine[], imageIndex: number): ParsedImage {
   const entries: Entry[] = [];
-  const warnings: string[] = [];
+  const warnings: ScanNote[] = [];
   const footer: Footer = {
     printedTotal: null, totalSource: null, rereadTotal: null, tenders: [], change: null, date: null,
     totalLine: null, dateLine: null, couponCount: null, itemCount: null, barcode: null, unlabeledAmounts: [],
@@ -490,7 +491,7 @@ export function parseImage(lines: OcrLine[], imageIndex: number): ParsedImage {
   }
 
   if (pendingCoupon || pendingVoid) {
-    warnings.push(`Photo ${imageIndex + 1} ends with a ${pendingVoid ? '取消' : 'COUPON'} marker; the next photo should overlap it.`);
+    warnings.push({ key: 'cutMarker', vars: { photo: imageIndex + 1 } });
   }
   return { imageIndex, photoIndex: lines[0]?.imageIndex ?? imageIndex, section, hasHeader, hasFooter, entries, footer, warnings };
 }

@@ -2,6 +2,7 @@
 // zod/mini: the same checks as zod, much smaller (it is in the main bundle: every save is checked).
 import { z } from 'zod/mini';
 import { en } from 'zod/locales';
+import { SCAN_NOTES } from '../core/types.ts';
 
 // zod/mini has no messages of its own: a save or a backup that does not validate says why in plain English.
 z.config(en());
@@ -74,7 +75,7 @@ export const receiptSchema = z.object({
   printedTotal: z.nullable(money),
   totalEvidence: z.array(z.object({ source: z.enum(['printed_total', 'tender_minus_change', 'barcode', 'unlabeled', 'manual', 'einvoice']), value: money })),
   checks: z.array(z.object({ name: z.enum(['coupon_count', 'item_count']), printed: z.int(), found: z.int() })),
-  warnings: z.array(z.string()),
+  warnings: z.array(z.union([z.string(), z.object({ key: z.enum(SCAN_NOTES), vars: z.optional(z.record(z.string(), z.union([z.string(), z.number()]))) })])),
   photos: z.array(z.object({ photoId: z.string(), region: z.nullable(bbox) })),
   reviewed: z.boolean(),
   invoiceNumber: z.optional(z.string().check(z.regex(/^[A-Z]{2}\d{8}$/))),

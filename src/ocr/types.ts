@@ -1,5 +1,6 @@
-// Shared types. Everything in src/ except ocr-node.ts and cli.ts is pure
-// (no Node, DOM, network) so the PWA can reuse it unchanged.
+// Shared types of the scanner. Everything in src/ocr is pure (no Node, DOM or network).
+
+import type { ScanNote } from '../core/types.ts';
 
 export type BBox = { x0: number; y0: number; x1: number; y1: number };
 
@@ -79,7 +80,7 @@ export type ParsedImage = {
   hasFooter: boolean;
   entries: Entry[];
   footer: Footer;
-  warnings: string[];
+  warnings: ScanNote[];
 };
 
 export type Reconciliation = {
@@ -102,5 +103,5 @@ export type ReceiptExtraction = {
   entries: Entry[];
   reconciliation: Reconciliation;
   checks: { name: 'coupon_count' | 'item_count'; printed: number; found: number; ok: boolean }[];
-  warnings: string[];
+  warnings: ScanNote[];
 };

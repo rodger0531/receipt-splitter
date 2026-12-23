@@ -287,7 +287,7 @@ export async function scanPhotos(engine: OcrEngine, photos: PhotoInput[], opts: 
       parsed.section ??= sectionFromHeader(region.headerText);
       if (region.separate) {
         parsed.separate = true;
-        parsed.warnings.push('This receipt was found beside another one, but its header could not be read. Check that it is complete.');
+        parsed.warnings.push({ key: 'separate' });
       }
       progress('verify');
       if (parsed.footer.totalLine) {

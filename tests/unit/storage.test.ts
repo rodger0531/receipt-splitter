@@ -183,6 +183,12 @@ describe('backup', () => {
     await restoreBackup(other, preview.backup, 'replace');
     expect(await other.people.count()).toBe(1);
   });
+  test('scan notes survive, translated ones and the plain text of older receipts', async () => {
+    const warnings = [{ key: 'photoOrder' as const, vars: { photo: 2 } }, 'Photo 2 may be out of order.'];
+    await saveSession(db, newSession({ receipts: [newReceipt({ warnings })] }));
+    const preview = previewBackup(JSON.stringify(await exportBackup(db)));
+    expect(preview.ok && preview.backup.sessions[0]!.receipts[0]!.warnings).toEqual(warnings);
+  });
   test('malformed files are rejected with readable errors and change nothing', async () => {
     await savePerson(db, person('R'));
     expect(previewBackup('{oops')).toEqual({ ok: false, errors: ['not valid JSON'] });

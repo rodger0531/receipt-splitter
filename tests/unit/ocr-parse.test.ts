@@ -102,13 +102,13 @@ describe('multi-photo merge', () => {
 
   test('no overlap at all is reported', () => {
     const r = extract(lines.slice(0, 21).join('\n'), lines.slice(27).join('\n'));
-    expect(r.warnings.join(' ')).toMatch(/share no recognizable line/);
+    expect(r.warnings).toContainEqual({ key: 'noOverlap', vars: { a: 1, b: 2 } });
     expect(r.reconciliation.status).toBe('mismatch');
   });
 
   test('photos out of order are reported', () => {
     const r = extract(lines.slice(24).join('\n'), lines.slice(0, 34).join('\n'));
-    expect(r.warnings.join(' ')).toMatch(/out of order/);
+    expect(r.warnings).toContainEqual({ key: 'photoOrder', vars: { photo: 1 } });
   });
 });
 

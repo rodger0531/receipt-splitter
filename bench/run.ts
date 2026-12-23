@@ -115,7 +115,7 @@ for (const arg of photos) {
         const ok = e && l && e.amount === l[5] && e.sku === l[1] && e.kind === l[0];
         if (!ok) console.log(`  ${name}#${k + 1}  want ${l ? `${l[0]} ${l[1]} ${l[5]} ${l[2]}` : '-'}   got ${e ? `${e.kind} ${e.sku} ${e.amount} ${e.description} [${e.issues.join(',')}]` : '-'}`);
       }
-      for (const w of r.warnings) console.log(`  ${name}#${k + 1}  • ${w}`);
+      for (const w of r.warnings) console.log(`  ${name}#${k + 1}  • ${JSON.stringify(w)}`);
     }
   });
   if (res.receipts.length !== want.length) rows.push([`${name}`, `receipts found ${res.receipts.length}, expected ${want.length}`]);

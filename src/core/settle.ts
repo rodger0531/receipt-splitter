@@ -73,7 +73,7 @@ export type Settlement = {
   receiptIssues: ReceiptIssue[];
 };
 
-export type ReceiptIssue = { receiptId: string; kind: 'unknown_amounts' | 'total_mismatch' | 'unconfirmed_lines' | 'no_payer' | 'payer_unconfirmed' | 'split_mismatch'; count?: number };
+export type ReceiptIssue = { receiptId: string; kind: 'unknown_amounts' | 'total_mismatch' | 'unconfirmed_lines' | 'no_payer' | 'payer_unconfirmed' | 'payer_not_member' | 'split_mismatch'; count?: number };
 
 /** Preview only valid assigned amounts while a receipt or payment is incomplete. */
 export function assignmentPreview(session: Session) {
@@ -127,14 +127,14 @@ export function settleSession(session: Session): Settlement {
     } else if (r.paymentAuto) {
       issue(r.id, 'payer_unconfirmed'); // pre-filled from last time: someone must confirm who paid this trip
     } else if (r.payment.kind === 'single') {
-      if (!paid.has(r.payment.memberId)) blockers.push(`payer of receipt ${r.id} is not a member`);
+      if (!paid.has(r.payment.memberId)) issue(r.id, 'payer_not_member');
       else paid.set(r.payment.memberId, paid.get(r.payment.memberId)! + t);
     } else {
       const sum = r.payment.parts.reduce((s, p) => s + p.amount, 0);
       if (sum !== t) issue(r.id, 'split_mismatch');
+      if (r.payment.parts.some((p) => !paid.has(p.memberId))) issue(r.id, 'payer_not_member');
       for (const p of r.payment.parts) {
-        if (!paid.has(p.memberId)) blockers.push(`payer of receipt ${r.id} is not a member`);
-        else paid.set(p.memberId, paid.get(p.memberId)! + p.amount);
+        if (paid.has(p.memberId)) paid.set(p.memberId, paid.get(p.memberId)! + p.amount);
         if (p.amount % SETTLEMENT_QUANTUM) wholeUnitsOnly = false;
       }
     }

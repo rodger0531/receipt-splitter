@@ -114,7 +114,7 @@ describe('total voting', () => {
   test('a partial read of the inverted total box loses to the payment line', () => {
     const r = printedTotalOf(footer({ printedTotal: 941, tenders: [{ label: '聯名卡', amount: 4941 }] }));
     expect(r.printedTotal).toBe(4941);
-    expect(r.warning).toMatch(/disagree/);
+    expect(r.warning?.key).toBe('totalDisagree');
   });
   test('agreeing readings are listed', () => {
     const r = printedTotalOf(footer({ rereadTotal: 3971, tenders: [{ label: '聯名卡', amount: 3971 }], change: 0, barcode: { date: '2026-09-07', total: 3971 } }));

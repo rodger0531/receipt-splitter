@@ -186,7 +186,7 @@ describe('invoices after a scan', () => {
     const [out] = applyInvoices(scan(['COSTCO WHOLESALE']), [r], [{ photo: 0, invoice }], ['p0'], labels);
     expect(out!.printedTotal).toBe(105000);
     expect(out!.totalEvidence).toEqual([{ source: 'einvoice', value: 105000 }]);
-    expect(out!.warnings).toHaveLength(1);
+    expect(out!.warnings).toEqual([{ key: 'invoiceTotal', vars: { qr: 1050, read: 999 } }]);
     expect(receiptStatus(out!).state).toBe('mismatch');
   });
 

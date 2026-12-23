@@ -744,7 +744,7 @@ function CustomSheet({ c, session, t, sku, onClose, onSave }: { c: Chargeable; s
           {fixedLeft < 0 ? t('assign.fixedOver', { amount: formatMoney(-fixedLeft) }) : restIds.length ? t('assign.fixedRest', { amount: formatMoney(fixedLeft), n: restIds.length }) : fixedLeft === 0 ? t('assign.fixedCovered') : t('assign.fixedRestNone', { amount: formatMoney(fixedLeft) })}
         </p>
       )}
-      {errors.length > 0 && !(mode === 'fixed' && fixedLeft < 0) && <p className="mt-2 text-sm text-danger">{t('assign.invalid', { message: errors.join('; ') })}</p>}
+      {errors.length > 0 && !(mode === 'fixed' && fixedLeft < 0) && <p className="mt-2 text-sm text-danger">{t('assign.invalid')}</p>}
       {rule?.success && (
         <div className="mt-4 grid gap-2">
           <Button disabled={saving || errors.length > 0} onClick={() => void rememberRule()}>{t('assign.saveRule', { sku: rule.data.sku })}</Button>

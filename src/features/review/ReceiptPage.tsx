@@ -376,7 +376,7 @@ function ReconcileBanner({ receipt, t }: { receipt: Receipt; t: T }) {
           <summary>{t('receipt.warnings')}</summary>
           <ul className="list-disc pl-4">
             {receipt.warnings.map((w, i) => (
-              <li key={i}>{w}</li>
+              <li key={i}>{typeof w === 'string' ? w : t(`scan.${w.key}`, w.vars)}</li>
             ))}
           </ul>
         </details>

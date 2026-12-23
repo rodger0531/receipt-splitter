@@ -24,6 +24,14 @@ describe('settlement edge cases', () => {
     expect([...assignmentPreview(s).owed.values()]).toEqual([29900, 19900]);
     expect(assignmentPreview(s).owed).toEqual(settleSession(s).owed);
   });
+  test('a payer outside the session is named as a problem of the receipt, once', () => {
+    const line = newLine({ amount: 100, assignment: sole('R') });
+    for (const payment of [{ kind: 'single' as const, memberId: 'X' }, { kind: 'split' as const, parts: [{ memberId: 'X', amount: 50 }, { memberId: 'Y', amount: 50 }] }]) {
+      const st = settleSession(session(newReceipt({ lines: [line], payment })));
+      expect(st.ok).toBe(false);
+      expect(st.receiptIssues.map((x) => x.kind)).toEqual(['payer_not_member']);
+    }
+  });
   test('assignment preview identifies invalid splits separately from unassigned items', () => {
     const item = newLine({ amount: 10000, assignment: { origin: 'manual', allocation: {
       kind: 'fixed', fixed: [{ memberId: 'J', amount: 20000 }], remainder: { kind: 'sole', memberId: 'R' },

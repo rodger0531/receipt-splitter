@@ -108,7 +108,7 @@ export function SettlePage({ id }: { id: string }) {
               <li key={`${r?.id}-${message}`} className="flex items-center justify-between gap-2">
                 <span>
                   {r ? receiptTitle(r, session.receipts.indexOf(r), t) : ''}:{' '}
-                  {message === 'unassigned' ? t('settle.unassignedCount', { n }) : message === 'unknown amount' ? (n === 1 ? `${description} — ${t('line.unknownAmount')}` : t('settle.unknownCount', { n })) : `${description} — ${message}`}
+                  {message === 'unassigned' ? t('settle.unassignedCount', { n }) : message === 'unknown amount' ? (n === 1 ? `${description} — ${t('line.unknownAmount')}` : t('settle.unknownCount', { n })) : `${description || '—'}: ${t('assign.repairSplit')}`}
                 </span>
                 <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate(fixLine(r, lineId, message))}>
                   {t('settle.goFix')}
@@ -121,7 +121,7 @@ export function SettlePage({ id }: { id: string }) {
                 const i = session.receipts.findIndex((r) => r.id === x.receiptId);
                 const r = session.receipts[i]!;
                 const flagged = x.kind === 'unconfirmed_lines' ? receiptStatus(r).unconfirmedLines[0] : undefined;
-                const focus = flagged ? `flag:${flagged}` : x.kind === 'split_mismatch' ? 'payer' : 'total';
+                const focus = flagged ? `flag:${flagged}` : x.kind === 'split_mismatch' || x.kind === 'payer_not_member' ? 'payer' : 'total';
                 return (
                   <li key={`${x.receiptId}-${x.kind}`} className="flex items-center justify-between gap-2">
                     <span>
@@ -169,11 +169,7 @@ export function SettlePage({ id }: { id: string }) {
                   </li>
                 );
               })}
-            {st.blockers
-              .filter((b) => b.includes('not a member') || b.includes('does not add up'))
-              .map((b) => (
-                <li key={b}>{b}</li>
-              ))}
+            {st.blockers.some((b) => b.includes('does not add up')) && <li>{t('settle.checkFailed')}</li>}
             {session.members
               .filter((m, i) => session.members.findIndex((x) => x.personId === m.personId) !== i)
               .map((m, i) => (
@@ -315,7 +311,7 @@ export function SettlePage({ id }: { id: string }) {
           <details className="rounded-card bg-card p-4 ring-1 ring-line">
             <summary className="font-semibold">{t('settle.moreExports')}</summary>
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <Button onClick={() => download(`${file}.csv`, settlementCsv(session, st), 'text/csv;charset=utf-8')}>{t('settle.csv')}</Button>
+              <Button onClick={() => download(`${file}.csv`, `\uFEFF${settlementCsv(session, st)}`, 'text/csv;charset=utf-8')}>{t('settle.csv')}</Button>
               <Button onClick={() => download(`${file}.json`, JSON.stringify(settlementJson(session, st), null, 2))}>{t('settle.json')}</Button>
             </div>
           </details>

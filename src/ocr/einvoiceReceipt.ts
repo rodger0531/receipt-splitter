@@ -59,7 +59,7 @@ export function attachInvoice(r: Receipt, inv: EInvoice): void {
   const total = minor(inv.total);
   r.date ??= inv.date;
   if (r.printedTotal !== null && r.printedTotal !== total) {
-    r.warnings = [...r.warnings, `The e-invoice QR code gives a total of NT$${inv.total}; the receipt was read as NT$${r.printedTotal / MINOR_PER_UNIT}. The QR total is used: check the lines.`];
+    r.warnings = [...r.warnings, { key: 'invoiceTotal', vars: { qr: inv.total, read: r.printedTotal / MINOR_PER_UNIT } }];
     r.totalEvidence = []; // those readings agreed with the replaced total
   }
   r.printedTotal = total;

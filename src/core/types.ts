@@ -56,6 +56,10 @@ export type Payment = { kind: 'single'; memberId: string } | { kind: 'split'; pa
 
 export type TotalSource = 'printed_total' | 'tender_minus_change' | 'barcode' | 'unlabeled' | 'manual' | 'einvoice';
 
+/** Shown as the text `scan.<key>`. */
+export const SCAN_NOTES = ['separate', 'cutMarker', 'invoiceTotal', 'totalDisagree', 'totalSingle', 'photoOrder', 'headerMissing', 'totalMissing', 'noOverlap', 'usedAlternative', 'overlapResolved', 'severalMatch', 'overlapAmbiguous', 'impliedAmount'] as const;
+export type ScanNote = { key: (typeof SCAN_NOTES)[number]; vars?: Record<string, string | number> };
+
 export type Receipt = {
   id: string;
   section: 'main' | 'food_court' | 'pharmacy' | 'manual';
@@ -68,7 +72,8 @@ export type Receipt = {
   printedTotal: Money | null;
   totalEvidence: { source: TotalSource; value: Money }[];
   checks: { name: 'coupon_count' | 'item_count'; printed: number; found: number }[];
-  warnings: string[];
+  /** What the scan was unsure of. Plain text on receipts scanned before the notes were translated. */
+  warnings: (ScanNote | string)[];
   photos: { photoId: string; region: BBox | null }[];
   reviewed: boolean;
   /** The e-invoice number from its QR code, when one was read: the same invoice is never added twice. */

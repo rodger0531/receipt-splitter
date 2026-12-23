@@ -191,7 +191,7 @@ describe('dates and totals: edge cases', () => {
   test('"10" is not the box edge plus 0; "1049" is not "049"', () => {
     expect(printedTotalOf(footer({ printedTotal: 10, unlabeledAmounts: [0] }), 0).printedTotal).toBe(10);
     // Not rewritten to 49: it stays a disagreeing reading (the payment line wins the tie on its own).
-    expect(printedTotalOf(footer({ rereadTotal: 1049, tenders: [{ label: '現金', amount: 49 }], change: 0 }), 49).warning).toMatch(/printed_total=1049/);
+    expect(printedTotalOf(footer({ rereadTotal: 1049, tenders: [{ label: '現金', amount: 49 }], change: 0 }), 49).warning).toEqual({ key: 'totalDisagree', vars: { values: '49, 1049', value: 49 } });
   });
   test('the total box read twice is one vote, also when the reads agree only after the edge correction', () => {
     const r = printedTotalOf(footer({ printedTotal: 1100, rereadTotal: 100, tenders: [{ label: '聯名卡', amount: 400 }], barcode: { date: '2026-01-01', total: 400 } }), 100);
