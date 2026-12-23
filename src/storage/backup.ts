@@ -59,7 +59,7 @@ export function previewBackup(text: string): BackupPreview {
   return { ok: true, backup: b as Backup, counts: { people: b.people.length, presets: b.presets.length, sessions: b.sessions.length, skuNames: b.skuNames.length } };
 }
 
-/** Apply a validated backup in one transaction. 'merge' overwrites rows with the same id; 'replace' clears first (app settings such as retention are kept). */
+/** Apply a validated backup in one transaction. 'merge' overwrites rows with the same id, except trips and item names changed here since; 'replace' clears first (app settings such as retention are kept). */
 export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | 'replace'): Promise<void> {
   await db.transaction('rw', [db.people, db.presets, db.sessions, db.splits, db.overviews, db.skuNames, db.draftPhotos, db.settings, db.prices, db.itemRules], async () => {
     if (mode === 'replace') {
@@ -69,24 +69,30 @@ export async function restoreBackup(db: AppDB, backup: Backup, mode: 'merge' | '
       await db.settings.where('key').startsWith('payerForSession:').delete();
       await db.settings.delete(PRICES_CLEARED);
     }
+    // A trip (with its prices) or an item name changed here after the backup stays as it is. After a 'replace' nothing is here.
+    const tripsHere = await db.sessions.bulkGet(backup.sessions.map((s) => s.id));
+    const sessions = (backup.sessions as Session[]).filter((s, i) => !(tripsHere[i] && tripsHere[i].updatedAt > s.updatedAt));
+    const newerHere = new Set(backup.sessions.map((s) => s.id));
+    for (const s of sessions) newerHere.delete(s.id);
+    const namesHere = await db.skuNames.bulkGet(backup.skuNames.map((n) => n.sku));
     await db.people.bulkPut(mode === 'merge' ? await withUniqueInitials(db, backup.people as Person[]) : backup.people);
     await db.presets.bulkPut(backup.presets);
-    await db.sessions.bulkPut(backup.sessions as never);
-    await db.splits.bulkPut((backup.sessions as Session[]).map(splitSummary));
-    await db.overviews.bulkPut((backup.sessions as Session[]).flatMap((s) => safeOverview(s) ?? []));
-    await db.skuNames.bulkPut(backup.skuNames);
+    await db.sessions.bulkPut(sessions);
+    await db.splits.bulkPut(sessions.map(splitSummary));
+    await db.overviews.bulkPut(sessions.flatMap((s) => safeOverview(s) ?? []));
+    await db.skuNames.bulkPut(backup.skuNames.filter((n, i) => !(namesHere[i] && namesHere[i].updatedAt > n.updatedAt)));
     if (backup.itemRules?.length) await db.itemRules.bulkPut(backup.itemRules);
     // A session from the backup replaces the one here, and so do its prices.
-    for (const s of backup.sessions) await db.prices.where('sessionId').equals(s.id).delete();
+    for (const s of sessions) await db.prices.where('sessionId').equals(s.id).delete();
     if (backup.prices) {
       // The backup's own price history, as it was: it may hold trips deleted since, and leave out what was cleared.
       // A reviewed receipt with no prices in it was cleared, and stays out when its session is saved again.
-      await db.prices.bulkPut(backup.prices);
+      await db.prices.bulkPut(backup.prices.filter((p) => !newerHere.has(p.sessionId)));
       const recorded = new Set(backup.prices.map((p) => p.receiptId));
-      await forgetPrices(db, (backup.sessions as Session[]).flatMap(priceRecords).map((p) => p.receiptId).filter((id) => !recorded.has(id)));
+      await forgetPrices(db, sessions.flatMap(priceRecords).map((p) => p.receiptId).filter((id) => !recorded.has(id)));
     } else {
       // An older backup, from before price history: build it from its sessions.
-      for (const s of backup.sessions as Session[]) await syncPrices(db, s);
+      for (const s of sessions) await syncPrices(db, s);
     }
   });
 }

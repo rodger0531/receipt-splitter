@@ -193,6 +193,23 @@ describe('price history', () => {
     expect(await here.prices.count()).toBe(0);
   });
 
+  test('merge: a trip or item name changed here after the backup is kept, with its prices', async () => {
+    const here = fresh();
+    const s = await saveSession(here, trip('2026-11-01', 9900));
+    await here.skuNames.put({ sku: '1', name: 'old', updatedAt: '2026-11-01' });
+    const older = fresh();
+    await roundTrip(here, older, 'replace');
+    await here.sessions.update(s.id, { updatedAt: '2026-11-01T00:00:00.000Z' });
+    await older.sessions.update(s.id, { updatedAt: '2026-10-01T00:00:00.000Z' });
+    await saveSession(here, { ...trip('2026-11-01', 8800), id: s.id, name: 'edited since' });
+    await here.skuNames.put({ sku: '1', name: 'corrected', updatedAt: '2026-11-02' });
+    await roundTrip(older, here, 'merge');
+    expect((await here.sessions.get(s.id))?.name).toBe('edited since');
+    expect((await here.overviews.get(s.id))?.name).toBe('edited since');
+    expect((await here.prices.toArray()).map((p) => p.unitPrice)).toEqual([8800]);
+    expect((await here.skuNames.get('1'))?.name).toBe('corrected');
+  });
+
   test('upgrading keeps prices of deleted trips, rekeyed by shop', async () => {
     const name = `test-${crypto.randomUUID()}`;
     const v3 = new Dexie(name);

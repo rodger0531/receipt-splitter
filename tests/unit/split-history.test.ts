@@ -40,6 +40,7 @@ test('history tracks edits, copies, deletions and both restore modes', async () 
   s.receipts[0]!.lines[0]!.assignment = null;
   await saveSession(db, s, 'assignments');
   expect((await history(db)).size).toBe(0);
+  await deleteSession(db, s.id); // a merge keeps the newer copy, so only a deleted trip comes back
   await restoreBackup(db, backup, 'merge');
   expect((await history(db)).get('123')).toHaveLength(1);
   await saveSession(db, trip('z', '456'));
