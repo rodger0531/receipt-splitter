@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { localDate, memberFromPerson, newSession } from '../../core/factory.ts';
 import { db } from '../../storage/db.ts';
 import { saveSession, setSuggestedPayer } from '../../storage/repo.ts';
-import { usePeople, usePresets } from '../../app/data.ts';
+import { saveIssue, toastSaveIssue, usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
@@ -89,7 +89,7 @@ export function NewSessionPage() {
           )}
         </Field>
       </Card>
-      <Button variant="primary" disabled={!memberIds.length || busy} onClick={() => void create().finally(() => ((creating.current = false), setBusy(false)))}>
+      <Button variant="primary" disabled={!memberIds.length || busy} onClick={() => void create().catch((e: unknown) => toastSaveIssue(saveIssue(e))).finally(() => ((creating.current = false), setBusy(false)))}>
         {memberIds.length ? t('session.create') : t('session.needMembers')}
       </Button>
     </Page>

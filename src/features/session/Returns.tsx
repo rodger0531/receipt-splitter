@@ -7,10 +7,11 @@ import { buildReturnSession, returnableLines, returnedLines } from '../../core/r
 import { receiptTotal } from '../../core/session.ts';
 import type { Money, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
-import { RefundTooLargeError, saveSession } from '../../storage/repo.ts';
+import { saveSession } from '../../storage/repo.ts';
+import { saveIssue, toastSaveIssue } from '../../app/data.ts';
 import type { T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
-import { Button, Card, Icon, MemberChip, MoneyInput, Sheet, toast } from '../../components/ui.tsx';
+import { Button, Card, Icon, MemberChip, MoneyInput, Sheet } from '../../components/ui.tsx';
 
 /** Returns made from this session (newest first). */
 export const useReturnsOf = (sessionId: string) =>
@@ -47,7 +48,7 @@ export function ReturnSheet({ session, onClose, t }: { session: Session; onClose
       try {
         await saveSession(db, ret);
       } catch (e) {
-        return toast(e instanceof RefundTooLargeError ? t('return.tooMuch') : t('common.error', { message: e instanceof Error ? e.message : String(e) }));
+        return toastSaveIssue(saveIssue(e));
       }
       onClose();
       navigate({ name: 'settle', id: ret.id });

@@ -83,7 +83,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
   };
   const removeReceipt = async () => {
     if (!(await confirmDialog(t('receipt.deleteConfirm'), true))) return;
-    await mutateSession(id, (s) => void (s.receipts = s.receipts.filter((r) => r.id !== receiptId)));
+    if (!(await mutateSession(id, (s) => void (s.receipts = s.receipts.filter((r) => r.id !== receiptId))))) return; // not deleted: keep its photos
     await db.draftPhotos.bulkDelete(receipt.photos.map((p) => p.photoId).filter((pid) => !session.receipts.some((r) => r.id !== receiptId && r.photos.some((p) => p.photoId === pid))));
     navigate({ name: 'session', id }, { replace: true });
   };
@@ -482,7 +482,10 @@ function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMov
             </Field>
             </div>
             <Field label={t('line.qty')}>
-              {(fid) => <CommitInput id={fid} value={line.quantity?.toString() ?? ''} inputMode="numeric" onCommit={(v, onRetrySaved) => editLine((l) => void (l.quantity = /^\d+$/.test(v) ? Number(v) : null), onRetrySaved)} />}
+              {(fid) => <CommitInput id={fid} value={line.quantity?.toString() ?? ''} inputMode="numeric" onCommit={(v, onRetrySaved) => {
+                const text = v.normalize('NFKC').trim(); // "２" from a Chinese keyboard
+                if (/^\d*$/.test(text)) return editLine((l) => void (l.quantity = text ? Number(text) : null), onRetrySaved);
+              }} />}
             </Field>
             <Field label={t('line.unit')}>{(fid) => <MoneyInput id={fid} value={line.unitPrice} onCommit={(v, onRetrySaved) => editLine((l) => void (l.unitPrice = v), onRetrySaved)} />}</Field>
           </div>

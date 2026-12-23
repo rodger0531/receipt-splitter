@@ -26,6 +26,9 @@ export function saveIssue(error: unknown): SaveIssue {
   return 'unavailable';
 }
 
+export const saveIssueKey = (issue: SaveIssue) => (issue === 'refund' ? 'return.tooMuch' as const : `save.${issue}` as const);
+export const toastSaveIssue = (issue: SaveIssue) => toast(translate(useLang.getState().lang, saveIssueKey(issue)));
+
 export function dismissFailedEdit(id: string, key: number) {
   useFailedEdits.setState((state) => ({ [id]: (state[id] ?? []).filter((edit) => edit.key !== key) }));
 }
@@ -72,7 +75,7 @@ export async function mutateSession(
       issue = saveIssue(error);
     }
     if (!retain) {
-      toast(translate(useLang.getState().lang, issue === 'refund' ? 'return.tooMuch' : `save.${issue}`));
+      toastSaveIssue(issue);
       return false;
     }
     useFailedEdits.setState((state) => {

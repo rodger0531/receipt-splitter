@@ -61,7 +61,7 @@ export function SessionPage({ id }: { id: string }) {
   };
   const addManualReceipt = async () => {
     const r = newReceipt({ section: 'manual', date: session.date });
-    await mutateSession(id, (s) => void s.receipts.push(r));
+    if (!(await mutateSession(id, (s) => void s.receipts.push(r)))) return;
     navigate({ name: 'receipt', id, receiptId: r.id });
   };
   // One obvious next step, named on the main button: scan → check a receipt → assign → settle.

@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { newId } from '../../core/factory.ts';
 import type { Person, Preset } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
-import { removePerson, savePerson, savePreset } from '../../storage/repo.ts';
-import { usePeople, usePresets } from '../../app/data.ts';
+import { removePerson, RepoError, savePerson, savePreset } from '../../storage/repo.ts';
+import { saveIssue, saveIssueKey, toastSaveIssue, usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { Page } from '../../app/Shell.tsx';
 import { homeTrail } from '../common.tsx';
-import { Badge, Button, Card, confirmDialog, Field, Icon, inputClass, MemberChip, PALETTE, Select, Sheet, toast } from '../../components/ui.tsx';
+import { Badge, Button, Card, confirmDialog, Field, Icon, inputClass, MemberChip, PALETTE, Select, Sheet } from '../../components/ui.tsx';
 
 export function PeoplePage() {
   const t = useT();
@@ -45,7 +45,7 @@ export function PeoplePage() {
           <Icon name="plus" size={16} />
           {t('people.add')}
         </Button>
-        {active.length === 0 && <Button className="mt-2 w-full" variant="ghost" onClick={() => void addSuggested()}>{t('people.addSuggested')}</Button>}
+        {active.length === 0 && <Button className="mt-2 w-full" variant="ghost" onClick={() => void addSuggested().catch((e: unknown) => toastSaveIssue(saveIssue(e)))}>{t('people.addSuggested')}</Button>}
       </Card>
 
       <Card>
@@ -94,13 +94,17 @@ export function PersonSheet({ person, onClose, onSaved }: { person: Person; onCl
       onSaved?.(saved);
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(t(e instanceof RepoError ? 'people.initialsTaken' : saveIssueKey(saveIssue(e))));
     }
   };
   const remove = async () => {
     if (!(await confirmDialog(t('people.removeConfirm', { name: person.name }), true))) return;
-    await removePerson(db, person.id);
-    onClose();
+    try {
+      await removePerson(db, person.id);
+      onClose();
+    } catch (e) {
+      toastSaveIssue(saveIssue(e));
+    }
   };
   return (
     <Sheet open onClose={onClose} title={isNew ? t('people.add') : person.name}>
@@ -153,7 +157,7 @@ function PresetSheet({ preset, people, onClose }: { preset: Preset; people: Pers
       await savePreset(db, p);
       onClose();
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e));
+      toastSaveIssue(saveIssue(e));
     }
   };
   const remove = async () => {

@@ -1,5 +1,5 @@
 import { Button } from '../components/ui.tsx';
-import { dismissFailedEdit, useFailedEdits } from './data.ts';
+import { dismissFailedEdit, saveIssueKey, useFailedEdits } from './data.ts';
 import { useT } from './i18n.ts';
 
 export function SaveErrors({ id, inline = false }: { id: string; inline?: boolean }) {
@@ -14,7 +14,7 @@ export function SaveErrors({ id, inline = false }: { id: string; inline?: boolea
     >
       {edits.map(({ key, issue, retry }) => (
         <div key={key} className="rounded-control bg-danger-soft p-3 text-sm text-danger-deep">
-          <p role="alert">{t(issue === 'refund' ? 'return.tooMuch' : `save.${issue}`)}</p>
+          <p role="alert">{t(saveIssueKey(issue))}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {['quota', 'missing', 'unavailable'].includes(issue) && <Button onClick={() => void retry()}>{t('save.retry')}</Button>}
             <Button variant="ghost" onClick={() => dismissFailedEdit(id, key)}>{t('save.dismiss')}</Button>

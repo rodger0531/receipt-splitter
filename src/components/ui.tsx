@@ -238,9 +238,11 @@ export function ConfirmHost() {
   );
 }
 
-const useToastStore = create<{ msg: string | null; show: (m: string) => void }>((set) => ({
+// An object per toast: the same words again are a new toast, shown for its full time and over whatever opened since.
+const useToastStore = create<{ msg: { text: string } | null; show: (text: string) => void }>((set) => ({
   msg: null,
-  show: (msg) => {
+  show: (text) => {
+    const msg = { text };
     set({ msg });
     setTimeout(() => set((s) => (s.msg === msg ? { msg: null } : s)), 3500);
   },
@@ -249,9 +251,17 @@ export const toast = (m: string) => useToastStore.getState().show(m);
 
 export function ToastHost() {
   const msg = useToastStore((s) => s.msg);
+  // A popover, so that it shows above an open sheet (a modal dialog covers any z-index).
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = host.current;
+    if (!msg || !el?.showPopover) return;
+    el.showPopover();
+    return () => el.hidePopover();
+  }, [msg]);
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex justify-center px-4">
-      {msg && <div className="rounded-control bg-inverse px-4 py-3 text-sm text-on-fill shadow-lg">{msg}</div>}
+    <div ref={host} popover="manual" aria-live="polite" className="pointer-events-none fixed inset-x-0 top-auto bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex w-full justify-center overflow-visible bg-transparent px-4">
+      {msg && <div className="rounded-control bg-inverse px-4 py-3 text-sm text-on-fill shadow-lg">{msg.text}</div>}
     </div>
   );
 }

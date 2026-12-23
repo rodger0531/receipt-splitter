@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { saveIssue } from '../../app/data.ts';
+import { saveIssue, saveIssueKey } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Button, Field, inputClass, MemberChip, Select, Sheet } from '../../components/ui.tsx';
@@ -70,7 +70,7 @@ export function QuickExpense({ people, onClose }: { people: Person[]; onClose: (
             <legend className="mb-2 text-sm font-medium">{t('expense.split')}</legend>
             {people.map((p) => <MemberChip showName key={p.id} member={p} active={split.includes(p.id)} onClick={() => setSplit((ids) => ids.includes(p.id) ? ids.filter((id) => id !== p.id) : [...ids, p.id])} />)}
           </fieldset>
-          {failure && <p role="alert" className="text-sm text-danger">{t(failure === 'refund' ? 'return.tooMuch' : `save.${failure}`)}</p>}
+          {failure && <p role="alert" className="text-sm text-danger">{t(saveIssueKey(failure))}</p>}
           <Button type="submit" variant="primary" disabled={!valid || saving}>{t('expense.save')}</Button>
         </form>
       )}

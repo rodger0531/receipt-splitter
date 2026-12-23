@@ -14,6 +14,9 @@ if (import.meta.env.DEV) {
     .catch((error: unknown) => console.warn('Could not seed development receipts', error));
 }
 
+// Inputs save when left, which Back does not do by itself: leave the focused one before its page goes.
+window.addEventListener('popstate', () => (document.activeElement as HTMLElement | null)?.blur());
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

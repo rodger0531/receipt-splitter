@@ -87,6 +87,7 @@ export const en = {
   'people.addSuggested': 'Add R, J, C and H (household)',
   'people.add': 'Add person',
   'people.initials': 'Initials',
+  'people.initialsTaken': 'Someone else already uses these initials.',
   'people.initialsHelp': 'Unique, e.g. R, J or H',
   'people.color': 'Colour',
   'people.archived': 'Archived',

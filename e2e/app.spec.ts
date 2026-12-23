@@ -906,6 +906,59 @@ test('receipt amount: keep a failed draft and show the saved sign after retry', 
   await expect(amount).toHaveValue('-30');
 });
 
+test('receipt: Back saves the amount being typed, a full-width quantity counts, and a failed delete stays', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await expect(page).toHaveURL(/\/r\//);
+  const receiptUrl = page.url();
+  await addLine(page, '鮮奶', '100');
+  await page.getByLabel('金額', { exact: true }).fill('250');
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'E2E trip' })).toBeVisible();
+  await expect(page.getByTestId('session-total')).toContainText('NT$250');
+
+  await page.goto(receiptUrl);
+  await page.getByRole('button', { name: /鮮奶/ }).click();
+  const quantity = page.getByLabel('數量');
+  await quantity.fill('２');
+  await quantity.blur();
+  await expect(quantity).toHaveValue('2');
+  await quantity.fill('two');
+  await quantity.blur();
+  await expect(quantity).toHaveValue('2');
+
+  await failNextTripSave(page);
+  await page.getByRole('button', { name: '刪除', exact: true }).last().click();
+  await page.getByRole('dialog', { name: '確認' }).getByRole('button', { name: '確認' }).click();
+  await expect(page.getByRole('alert')).toContainText('裝置儲存空間已滿');
+  expect(page.url()).toBe(receiptUrl);
+});
+
+test('a session that cannot be saved says so, and a message shows above an open sheet', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  await page.goto('./#/new');
+  await page.getByRole('button', { name: 'R', exact: true }).click();
+  await failNextTripSave(page);
+  await page.getByRole('button', { name: '建立' }).click();
+  const message = page.getByText('裝置儲存空間已滿');
+  await expect(message).toBeVisible();
+  await page.getByRole('button', { name: '建立' }).click();
+  await expect(page).toHaveURL(/#\/s\//);
+  await expect(message).toHaveCount(0);
+
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.delete = () => {
+      throw new DOMException('Disk full', 'QuotaExceededError');
+    };
+  });
+  await page.goto('./#/people');
+  await page.getByRole('listitem').filter({ hasText: 'C' }).getByRole('button', { name: '編輯' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();
+  await page.getByRole('dialog', { name: '確認' }).getByRole('button', { name: '確認' }).click();
+  await expect(message).toBeVisible();
+  await expect(page.locator('[popover]:popover-open')).toContainText('裝置儲存空間已滿'); // in the top layer, over the sheet
+});
+
 test('first session keeps the name and date while adding a person inline', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: /新增分帳/ }).click();
