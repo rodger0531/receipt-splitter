@@ -919,6 +919,13 @@ test('receipt amount: keep a failed draft and show the saved sign after retry', 
   await amount.fill('30');
   await amount.blur();
   await expect(amount).toHaveValue('-30');
+
+  // A coupon on its own is a credit: fixed amounts cannot split it, so they are not offered.
+  await page.goto(page.url().replace(/\/r\/.*/, '/assign'));
+  await page.getByRole('button', { name: '自訂比例' }).click();
+  const split = page.getByRole('dialog');
+  await expect(split.getByRole('tab')).toHaveCount(2);
+  await expect(split.getByRole('tab', { name: '固定金額' })).toHaveCount(0);
 });
 
 test('receipt: Back saves the amount being typed, a full-width quantity counts, and a failed delete stays', async ({ page }) => {
@@ -927,6 +934,7 @@ test('receipt: Back saves the amount being typed, a full-width quantity counts, 
   await expect(page).toHaveURL(/\/r\//);
   const receiptUrl = page.url();
   await addLine(page, '鮮奶', '100');
+  await expect(page.getByRole('button', { name: /鮮奶.*NT\$100/ })).toBeVisible(); // saved
   await page.getByLabel('金額', { exact: true }).fill('250');
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'E2E trip' })).toBeVisible();

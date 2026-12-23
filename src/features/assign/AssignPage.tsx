@@ -639,7 +639,8 @@ function CustomSheet({ c, session, t, sku, onClose, onSave }: { c: Chargeable; s
   const ids = session.members.map((m) => m.personId);
   // Reopening a custom split shows it as saved, ready to adjust.
   const [initial] = useState(() => customEditorValues(c.origin === 'manual' ? c.allocation : null));
-  const [mode, setMode] = useState<Mode>(initial.mode);
+  const credit = c.net !== null && c.net < 0; // fixed amounts cannot be used on one
+  const [mode, setMode] = useState<Mode>(credit && initial.mode === 'fixed' ? 'shares' : initial.mode);
   const [weights, setWeights] = useState<Record<string, string>>(initial.weights);
   const [fixed, setFixed] = useState<Record<string, Money | null>>(initial.fixed);
   const [restIds, setRestIds] = useState<string[]>(initial.restIds);
@@ -647,7 +648,7 @@ function CustomSheet({ c, session, t, sku, onClose, onSave }: { c: Chargeable; s
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const [ruleStatus, setRuleStatus] = useState<'saved' | 'failed' | null>(null);
-  const modes: Mode[] = c.quantity || initial.mode === 'quantity' ? ['shares', 'percent', 'fixed', 'quantity'] : ['shares', 'percent', 'fixed'];
+  const modes: Mode[] = ['shares', 'percent', ...(credit ? [] : ['fixed' as const]), ...(c.quantity || initial.mode === 'quantity' ? ['quantity' as const] : [])];
 
   let allocation: Allocation | null = null;
   if (mode === 'quantity') {
