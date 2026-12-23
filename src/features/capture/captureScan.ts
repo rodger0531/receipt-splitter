@@ -55,8 +55,10 @@ export function captureScanner(id: string) {
         discount: t('einvoice.discount'),
         knownName: (sellerId) => sellers?.get(sellerId),
       });
-      const duplicates = new Map(receipts.flatMap((receipt) => {
-        const match = likelyReceiptDuplicate(receipt, sessions, id);
+      const trip = sessions.find((s) => s.id === id);
+      const duplicates = new Map(receipts.flatMap((receipt, i) => {
+        // Also against the receipts before it in this scan: the same one photographed twice.
+        const match = likelyReceiptDuplicate(receipt, trip ? [...sessions, { ...trip, receipts: receipts.slice(0, i) }] : sessions, id);
         return match ? [[receipt.id, match] as const] : [];
       }));
       void setSetting(db, 'captureHelpSeen', true).catch(() => undefined);

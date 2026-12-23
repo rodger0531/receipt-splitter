@@ -25,10 +25,11 @@ export function likelyReceiptDuplicate(receipt: Receipt, sessions: readonly Sess
   let best: DuplicateMatch | undefined;
   let confidence = 0;
   for (const session of sessions) {
-    if (session.id === currentId || session.returnOf) continue;
+    if (session.returnOf) continue;
     for (const previous of session.receipts) {
       const match = { tripId: session.id, receiptId: previous.id, name: session.name || previous.merchant, date: previous.date ?? session.date ?? '' };
-      if (receipt.invoiceNumber && receipt.invoiceNumber === previous.invoiceNumber) return match;
+      // The same invoice in this trip is refused when saving (acceptReceipts), so there is nothing to ask.
+      if (receipt.invoiceNumber && receipt.invoiceNumber === previous.invoiceNumber) return session.id === currentId ? undefined : match;
       if (!date || total === null || total <= 0 || !items.size || previous.date !== date || (previous.printedTotal ?? receiptTotal(previous)) !== total ||
         (receipt.sellerId && previous.sellerId ? receipt.sellerId !== previous.sellerId : !shop || shop !== normalized(previous.merchant))) continue;
       const prior = signature(previous);

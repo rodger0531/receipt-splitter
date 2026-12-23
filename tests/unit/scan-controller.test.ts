@@ -93,13 +93,15 @@ describe('capture scan lifecycle', () => {
   });
 });
 
-test('duplicate matching checks another trip for invoice number or matching date, shop, total and items', () => {
+test('duplicate matching checks every trip for invoice number or matching date, shop, total and items', () => {
   const prior = newSession({ name: 'Earlier', receipts: [receipt] });
   const fresh = { ...receipt, id: 'new', merchant: ' Cost-Co ', lines: [{ ...receipt.lines[0]!, description: 'Corrected name' }] };
   expect(likelyReceiptDuplicate(fresh, [prior], 'current')?.tripId).toBe(prior.id);
-  expect(likelyReceiptDuplicate(fresh, [prior], prior.id)).toBeUndefined();
+  expect(likelyReceiptDuplicate(fresh, [prior], prior.id)?.receiptId).toBe(receipt.id); // scanned again into the same trip
   expect(likelyReceiptDuplicate({ ...fresh, date: '2026-12-11' }, [prior], 'current')).toBeUndefined();
   expect(likelyReceiptDuplicate({ ...fresh, lines: [newLine({ sku: '456', amount: 1200 })] }, [prior], 'current')).toBeUndefined();
   const invoice = { ...receipt, invoiceNumber: 'AB12345678' };
   expect(likelyReceiptDuplicate({ ...fresh, date: null, invoiceNumber: invoice.invoiceNumber }, [{ ...prior, receipts: [invoice] }], 'current')?.tripId).toBe(prior.id);
+  // The same invoice in the same trip is refused when saving, not asked about.
+  expect(likelyReceiptDuplicate({ ...fresh, invoiceNumber: invoice.invoiceNumber }, [{ ...prior, receipts: [invoice] }], prior.id)).toBeUndefined();
 });
