@@ -122,7 +122,8 @@
         "react/error-boundaries": "error",
         "react/purity": "error",
         "react/set-state-in-render": "error",
-        "react/unsupported-syntax": "warn"
+        "react/unsupported-syntax": "warn",
+        "no-useless-assignment": "error"
       },
       "plugins": [
         "typescript",
