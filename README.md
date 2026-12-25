@@ -76,7 +76,7 @@ bun run check-bundle   # no unexpected external hosts or secret-like strings in 
 2. In **Settings → Pages**, set **Source** to **GitHub Actions**.
 3. Push to `main`, or run the workflow manually. `.github/workflows/ci.yml` runs lint, typecheck, unit tests, the build, the bundle check and the E2E tests, then deploys `dist/`.
 
-The workflow runs with least privilege: `contents: read`, plus `pages: write` and `id-token: write` only in the deploy job. Its actions are pinned by commit SHA, and Bun is pinned to 1.4.2.
+The workflow runs with least privilege: `contents: read`, plus `pages: write` and `id-token: write` only in the deploy job. Its actions are pinned by commit SHA, and Bun is pinned to 1.5.0.
 
 For a custom domain, build with `BASE_PATH=/`.
 
