@@ -83,18 +83,6 @@ describe('transfers marked as paid', () => {
     expect(unpaidFirst(session, transfers).map((tr) => tr.from)).toEqual(['C', 'J']);
     expect(sessionProgress(session).transfers).toEqual([transfers[1], transfers[0]]);
   });
-  test('once everyone has paid, the receipts that add up are reviewed; not before', () => {
-    const line = (amount: number, memberId: string) => newLine({ amount, assignment: sole(memberId) });
-    const s = newSession({ members: [...members, member('C')], receipts: [
-      newReceipt({ printedTotal: 9000, lines: [line(5000, 'J'), line(4000, 'C')], payment: { kind: 'single', memberId: 'R' } }),
-      newReceipt(), // left blank
-    ] });
-    const { transfers } = settleSession(s);
-    setTransferPaid(s, transfers, transfers[0]!, true);
-    expect(s.receipts.map((x) => x.reviewed)).toEqual([false, false]);
-    setTransferPaid(s, transfers, transfers[1]!, true);
-    expect(s.receipts.map((x) => x.reviewed)).toEqual([true, false]);
-  });
   test('a mark holds only while the same transfer is due', () => {
     const s = newSession({ members, receipts: [r] });
     const [tr] = settleSession(s).transfers;

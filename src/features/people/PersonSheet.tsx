@@ -43,7 +43,7 @@ export function AddPerson({ label, onAdded, addTypedRef }: { label: string; onAd
     const before = pending.current;
     const saved = before.catch(() => undefined).then(() => save(typed));
     saved.then(() => setFailed((names) => names.filter((n) => n !== typed)), () => setFailed((names) => [...new Set([...names, typed])]));
-    const all = Promise.all([before, saved]);
+    const all = saved.then(() => before); // both over, and failed when either did
     pending.current = all;
     all.catch(() => undefined).then(() => {
       if (pending.current === all) pending.current = Promise.resolve(); // a failure is said once, then it is up to the user

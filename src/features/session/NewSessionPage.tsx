@@ -31,6 +31,7 @@ export function NewSessionPage() {
     const p = presets?.find((x) => x.id === id);
     if (!p) return;
     const active = p.memberIds.filter((m) => activeById.has(m)); // archived people drop out
+    added.current = [];
     setSelectedIds(active);
     setPreferredId(p.defaultMemberId && active.includes(p.defaultMemberId) ? p.defaultMemberId : '');
     if (!name) setName(p.name);

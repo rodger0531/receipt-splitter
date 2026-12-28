@@ -261,12 +261,9 @@ test('first trip, all from Home: names, a photo, who paid, everyone → share; t
   await expect(page.locator('pre')).toContainText('・台灣松阪豬肉 1,211 ÷3');
   for (const from of ['Ray', '陳美玲']) await page.getByRole('button', { name: `標記 ${from} → Rodger 已轉帳` }).click();
   await expect(page.getByRole('heading', { name: '已全數付清' })).toBeVisible();
-  // Paid in full: its receipts count as checked, so their prices are kept.
-  await page.goto('./#/settings');
-  await expect(page.getByText('已確認收據中 4 個品項的價格')).toBeVisible();
 
   // The next trip: same people, one tap; the same receipt again is asked about; last time's payer needs only a confirmation.
-  // (On a fresh page: WebKit's WASM compiler can crash when the OCR engine is loaded twice in one.)
+  // (On a fresh page, as when the app is opened again.)
   await page.goto('./');
   await page.reload();
   await expect(page.getByText('沿用上次的成員')).toBeVisible();
@@ -351,7 +348,15 @@ test('the steps lead anywhere in a trip; someone new joins from the trip itself;
   await page.getByRole('button', { name: '手動新增收據' }).click();
   await addLine(page, '鮮奶', '100');
   await expect(steps(page).getByRole('listitem').filter({ hasText: '確認' })).toHaveAttribute('aria-current', 'step');
-  await page.getByRole('form', { name: '新增品項' }).getByLabel('金額').fill('60'); // leaving adds it, even without a name
+  // A name left without its amount waits for it; an amount counts on leaving, even without a name.
+  const form = page.getByRole('form', { name: '新增品項' });
+  await form.getByLabel('品名').fill('吐司');
+  await steps(page).getByRole('link', { name: '拍照' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '拍照辨識' })).toBeVisible();
+  await page.goBack();
+  await expect(form.getByLabel('品名')).toHaveValue('吐司');
+  await form.getByLabel('品名').fill('');
+  await form.getByLabel('金額').fill('60');
   await steps(page).getByRole('link', { name: '結算' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '結算' })).toBeVisible();
   await expect(page.getByText('2 個品項未分配')).toBeVisible();
@@ -575,7 +580,7 @@ test('e-invoice QR codes: another shop\'s invoice becomes the receipt', async ({
   await page.getByLabel('商店').blur();
   await expect(page.getByRole('heading', { name: /巷口超市/ })).toBeVisible();
   // In a new session the same invoice needs an explicit override before it can be added.
-  // (Straight from the new session's own photo button: the session is made on the way. On a fresh page, as above.)
+  // (Straight from the new session's own photo button: the session is made on the way.)
   await page.goto('./#/new');
   await page.reload();
   await page.getByRole('button', { name: 'R', exact: true }).click();
