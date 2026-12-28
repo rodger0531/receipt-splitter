@@ -95,7 +95,7 @@ export function Steps({ progress, t, compact, hrefOf, at }: { progress: Progress
           const pct = s.state === 'done' ? 100 : part && part[1] ? (part[0]! / part[1]) * 100 : 0;
           return step(s, cx('flex flex-col gap-1.5', at && 'min-h-11 pt-2'), (
             <>
-              <span className={cx('h-1.5 overflow-hidden rounded-full', s.key === at ? 'bg-accent-line' : 'bg-line')}>
+              <span className={cx('h-1.5 overflow-hidden rounded-full', s.key === at ? 'bg-accent-tint' : 'bg-line')}>
                 <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
               </span>
               <span className="text-xs">
