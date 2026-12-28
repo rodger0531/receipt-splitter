@@ -20,15 +20,14 @@ export type PriceRecord = {
 };
 
 /**
- * One record per item line of every receipt that still adds up and is reviewed, or was paid for as it is (a payment of
- * its trip is marked as paid): its numbers are trusted.
+ * One record per item line of every receipt that is reviewed and still adds up (its numbers are trusted).
  * Returns are not prices: a return session gives none.
  */
 export function priceRecords(s: Session): PriceRecord[] {
   if (s.returnOf) return [];
   const out: PriceRecord[] = [];
   for (const r of s.receipts) {
-    if (!(r.reviewed || s.paidTransfers?.length) || !receiptStatus(r).canMarkReviewed) continue;
+    if (!r.reviewed || !receiptStatus(r).canMarkReviewed) continue;
     const date = r.date ?? sessionDay(s);
     const net = new Map(chargeables(r, null).map((c) => [c.id, c.net]));
     for (const l of r.lines) {

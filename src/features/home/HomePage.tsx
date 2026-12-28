@@ -214,7 +214,7 @@ export function HomePage() {
 /** The first trip, from an empty app to a scan without leaving Home: who is splitting, then the receipt. */
 function FirstTrip({ people, busy, onFiles, t }: { people: Person[]; busy: boolean; onFiles: (files: File[]) => void; t: T }) {
   const [editing, setEditing] = useState<Person | null>(null);
-  const addTypedRef = useRef<AddTyped>(async () => null);
+  const addTypedRef = useRef<AddTyped>(async () => undefined);
   const scan = (files: File[]) => void addTypedRef.current().then(() => onFiles(files), toastSaveError);
   const ready = people.length > 1;
   const number = (n: number, done: boolean) => (

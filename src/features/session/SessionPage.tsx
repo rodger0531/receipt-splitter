@@ -195,7 +195,7 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
   const t = useT();
   const id = session.id;
   const others = usePeople()?.filter((p) => !p.archived && !session.members.some((m) => m.personId === p.id));
-  const addTypedRef = useRef<AddTyped>(async () => null);
+  const addTypedRef = useRef<AddTyped>(async () => undefined);
   const addMember = (p: Person) =>
     void mutateSession(id, (s) => (s.members.some((m) => m.personId === p.id) ? false : void s.members.push(memberFromPerson(p))));
   const removeMember = (personId: string, name: string) => {

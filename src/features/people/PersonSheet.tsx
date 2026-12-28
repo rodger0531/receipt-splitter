@@ -14,39 +14,41 @@ export function blankPerson(active: readonly Person[]): Person {
   return { id: newId(), name: '', initials: '', color, archived: false };
 }
 
-/** Adds the name typed but not entered yet (or waits for one still being saved), if any; throws when it cannot be saved. */
-export type AddTyped = () => Promise<Person | null>;
+/** Adds the name typed but not entered yet, and waits until everyone added is saved; throws when someone is not. */
+export type AddTyped = () => Promise<unknown>;
 
 /**
  * Type a name, Enter, type the next: initials and colour are picked for each (both can be changed in People). A name
- * someone active already has picks that person. `addTypedRef`: for a button that goes on, so that a name still in the
- * field is not left out.
+ * someone active already has picks that person. `addTypedRef`: for a button that goes on, so that nobody typed here is
+ * left out.
  */
 export function AddPerson({ label, onAdded, addTypedRef }: { label: string; onAdded?: (person: Person) => void; addTypedRef?: RefObject<AddTyped> }) {
   const t = useT();
   const [name, setName] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
   const input = useRef<HTMLInputElement>(null);
-  // One at a time: two names entered in a moment must not get the same initials.
-  const adding = useRef<Promise<Person | null>>(Promise.resolve(null));
+  // Everyone being saved, one after the other: two names entered in a moment must not get the same initials.
+  const pending = useRef<Promise<unknown>>(Promise.resolve());
+  const save = async (typed: string) => {
+    const active = (await db.people.toArray()).filter((p) => !p.archived);
+    const same = active.find((p) => p.name.toLowerCase() === typed.toLowerCase());
+    // (Not inside `onAdded?.(…)`: without a listener its argument is never evaluated, so nobody would be saved.)
+    const person = same ?? (await savePerson(db, { ...blankPerson(active), name: typed, initials: suggestInitials(typed, active.map((p) => p.initials)) }));
+    onAdded?.(person);
+  };
   const addTyped: AddTyped = () => {
     const typed = name.trim();
-    if (!typed) return adding.current;
+    if (!typed) return pending.current;
     setName(''); // now, not once saved: the next name may be half typed by then
-    setError(null);
-    const saved = adding.current.then(async () => {
-      const active = (await db.people.toArray()).filter((p) => !p.archived);
-      const same = active.find((p) => p.name.toLowerCase() === typed.toLowerCase());
-      const person = same ?? (await savePerson(db, { ...blankPerson(active), name: typed, initials: suggestInitials(typed, active.map((p) => p.initials)) }));
-      onAdded?.(person);
-      return person;
+    const before = pending.current;
+    const saved = before.catch(() => undefined).then(() => save(typed));
+    saved.then(() => setFailed((names) => names.filter((n) => n !== typed)), () => setFailed((names) => [...new Set([...names, typed])]));
+    const all = Promise.all([before, saved]);
+    pending.current = all;
+    all.catch(() => undefined).then(() => {
+      if (pending.current === all) pending.current = Promise.resolve(); // a failure is said once, then it is up to the user
     });
-    const settled = saved.catch(() => (setName((next) => next || typed), null));
-    adding.current = settled;
-    void settled.then(() => {
-      if (adding.current === settled) adding.current = Promise.resolve(null);
-    });
-    return saved;
+    return all;
   };
   useEffect(() => {
     if (addTypedRef) addTypedRef.current = addTyped;
@@ -54,11 +56,11 @@ export function AddPerson({ label, onAdded, addTypedRef }: { label: string; onAd
   const submit = () => {
     if (!name.trim()) return input.current?.blur(); // Enter with nothing typed: done, the keyboard goes
     input.current?.focus(); // phones keep the keyboard up for the next name
-    addTyped().catch((e: unknown) => setError(t(saveIssueKey(saveIssue(e)))));
+    addTyped().catch(() => undefined); // said under the field
   };
   return (
     <form onSubmit={(e) => (e.preventDefault(), submit())}>
-      <Field label={label} error={error}>
+      <Field label={label} error={failed.length ? t('people.notAdded', { names: failed.join('、') }) : null}>
         {(id) => (
           <div className="flex gap-2">
             <input ref={input} id={id} className={inputClass} value={name} maxLength={60} placeholder={t('people.namePlaceholder')} autoComplete="off" enterKeyHint="done" onChange={(e) => setName(e.target.value)} />

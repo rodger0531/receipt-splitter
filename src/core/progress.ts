@@ -39,10 +39,15 @@ export function unpaidFirst(s: Session, transfers: readonly Transfer[]): Transfe
   return [...transfers].sort((a, b) => Number(isTransferPaid(s, a)) - Number(isTransferPaid(s, b)));
 }
 
-/** Mark or unmark a transfer as paid; marks for transfers that no longer exist are dropped. */
+/**
+ * Mark or unmark a transfer as paid; marks for transfers that no longer exist are dropped. Once everyone has paid, nobody
+ * questions the receipts any more: those that add up count as reviewed (so their prices are kept).
+ */
 export function setTransferPaid(s: Session, current: readonly Transfer[], tr: Transfer, paid: boolean): void {
   const kept = (s.paidTransfers ?? []).filter((p) => current.some((c) => sameTransfer(c, p)) && !sameTransfer(p, tr));
   s.paidTransfers = paid ? [...kept, { from: tr.from, to: tr.to, amount: tr.amount }] : kept;
+  if (!current.every((c) => isTransferPaid(s, c))) return;
+  for (const r of s.receipts) if (!isBlank(r) && receiptStatus(r).canMarkReviewed) r.reviewed = true;
 }
 
 export function sessionProgress(s: Session): SessionProgress {

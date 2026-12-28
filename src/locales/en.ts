@@ -90,6 +90,7 @@ export const en = {
   'people.addSuggested': 'Add R, J, C and H (household)',
   'people.add': 'Add person',
   'people.namePlaceholder': 'Name',
+  'people.notAdded': 'Not saved: {names}. Try adding them again.',
   'people.initials': 'Initials',
   'people.initialsTaken': 'Someone else already uses these initials.',
   'people.initialsHelp': 'Unique, e.g. R, J or H',

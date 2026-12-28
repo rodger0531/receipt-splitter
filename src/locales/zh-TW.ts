@@ -91,6 +91,7 @@ export const zhTW: Record<MessageKey, string> = {
   'people.addSuggested': '新增 R、J、C 與 H（家用）',
   'people.add': '新增成員',
   'people.namePlaceholder': '名字',
+  'people.notAdded': '{names} 沒有儲存成功，請再加一次。',
   'people.initials': '代號',
   'people.initialsTaken': '已有其他人使用這個代號。',
   'people.initialsHelp': '不可重複，例如 R、J 或 H',

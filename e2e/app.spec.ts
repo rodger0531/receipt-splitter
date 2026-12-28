@@ -259,8 +259,9 @@ test('first trip, all from Home: names, a photo, who paid, everyone → share; t
   await expect(page.getByRole('heading', { name: '2 筆待付款' })).toBeVisible();
   await expect(page.locator('pre')).toContainText('👤 Ray｜應付 NT$765');
   await expect(page.locator('pre')).toContainText('・台灣松阪豬肉 1,211 ÷3');
-  await page.getByRole('button', { name: '標記 Ray → Rodger 已轉帳' }).click();
-  // Settled receipts count as checked, so their prices are kept.
+  for (const from of ['Ray', '陳美玲']) await page.getByRole('button', { name: `標記 ${from} → Rodger 已轉帳` }).click();
+  await expect(page.getByRole('heading', { name: '已全數付清' })).toBeVisible();
+  // Paid in full: its receipts count as checked, so their prices are kept.
   await page.goto('./#/settings');
   await expect(page.getByText('已確認收據中 4 個品項的價格')).toBeVisible();
 
@@ -314,9 +315,12 @@ test('a bill typed by its total alone, and several receipts paid by one person',
   const next = page.getByRole('button', { name: /^分配品項/ }).last();
   await next.click();
   await expect(assign).toBeVisible();
-  // Back on it, confirmed before: a line typed now no longer fits its total, so it does not go on past that.
+  // Back on it, confirmed before: a name alone asks for its amount, and with that the lines no longer fit the total, so
+  // it does not go on past that either.
   await page.goBack();
   await form.getByLabel('品名').fill('餅乾');
+  await next.click();
+  await expect(form.getByLabel('金額')).toBeFocused();
   await form.getByLabel('金額').fill('60');
   await next.click();
   await expect(page.getByRole('status').getByText('品項合計與收據總額相差 +NT$60')).toBeVisible();

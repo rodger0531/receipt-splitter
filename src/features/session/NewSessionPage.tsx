@@ -36,6 +36,7 @@ export function NewSessionPage() {
     if (!name) setName(p.name);
   };
   const toggle = (id: string) => {
+    added.current = added.current.filter((x) => x !== id);
     const next = memberIds.includes(id) ? memberIds.filter((m) => m !== id) : [...memberIds, id];
     setSelectedIds(next);
     if (!next.includes(defaultMemberId)) setPreferredId('');
@@ -43,16 +44,16 @@ export function NewSessionPage() {
 
   // One session per tap, however fast the second tap comes.
   const creating = useRef(false);
-  const addTypedRef = useRef<AddTyped>(async () => null);
+  const addTypedRef = useRef<AddTyped>(async () => undefined);
+  const added = useRef<string[]>([]); // people added here, known before the page shows them
   const [busy, setBusy] = useState<false | 'photos' | 'create'>(false);
   const create = async (files?: File[]) => {
     if (creating.current) return;
     creating.current = true;
     setBusy(files ? 'photos' : 'create');
     try {
-      // From the database: someone just added may not be in the list on this page yet.
-      const typed = await addTypedRef.current();
-      const chosen = (await db.people.bulkGet([...new Set([...selectedIds, ...(typed ? [typed.id] : [])])])).filter((p) => !!p && !p.archived) as Person[];
+      await addTypedRef.current();
+      const chosen = (await db.people.bulkGet([...new Set([...selectedIds, ...added.current])])).filter((p): p is Person => !!p && !p.archived);
       const s = await saveSession(db, newSession({ name: name.trim(), date: date || null, members: chosen.map(memberFromPerson), defaultMemberId: defaultMemberId || null }));
       const preset = presets?.find((p) => p.id === presetId);
       if (preset?.defaultPayerId && memberIds.includes(preset.defaultPayerId)) await setSuggestedPayer(db, s.id, preset.defaultPayerId);
@@ -86,7 +87,7 @@ export function NewSessionPage() {
             ))}
           </div>
         </fieldset>
-        <AddPerson label={t('session.addNew')} addTypedRef={addTypedRef} onAdded={(p) => setSelectedIds((ids) => [...new Set([...ids, p.id])])} />
+        <AddPerson label={t('session.addNew')} addTypedRef={addTypedRef} onAdded={(p) => (added.current.push(p.id), setSelectedIds((ids) => [...new Set([...ids, p.id])]))} />
       </Card>
       <Card className="flex flex-col gap-3">
         <Field label={t('session.name')} hint={t('session.namePlaceholder')}>

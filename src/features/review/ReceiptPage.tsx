@@ -25,7 +25,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
   const trail = useSessionTrail(session, t);
   const [flaggedFirst, setFlaggedFirst] = useState(true);
   const [open, setOpen] = useState<string | null>(() => target?.includes(':') ? target.slice(target.indexOf(':') + 1) : null);
-  const addTypedRef = useRef<() => void>(() => undefined); // see AddLine
+  const addTypedRef = useRef<() => boolean>(() => true); // see AddLine
   // Earlier prices of this receipt's items only (by key), not the whole history.
   const shown = session?.receipts.find((r) => r.id === receiptId);
   const keys = [...new Set(shown?.lines.flatMap((l) => (l.kind === 'item' ? [itemKey(l, shown.merchant)] : [])).filter((k): k is string => !!k) ?? [])].sort();
@@ -88,11 +88,12 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
 
   const addLine = (line: ReceiptLine) => void edit((r) => void r.lines.push(line));
   /** One line for what the receipt's total has over its lines: some that were missed, or a bill known by its total alone. */
-  const addDifference = () => {
+  const addDifference = (offered: number) => {
     addTypedRef.current(); // a line typed but not entered may be the one that was missing
     void edit((r) => {
-      const { difference } = receiptStatus(r); // as saved by now: a second tap finds none
-      if (!difference) return;
+      // As saved by now: a second tap finds none, and a line typed wrong must not be evened out the other way.
+      const { difference } = receiptStatus(r);
+      if (!difference || Math.sign(difference) !== Math.sign(offered)) return;
       const description = t(difference > 0 ? 'line.kind.discount' : isBlank(r) ? 'line.wholeBill' : 'line.otherItems');
       r.lines.push(newLine({ kind: difference < 0 ? 'item' : 'discount', description, amount: -difference, review: { flagged: false, issues: ['rest'], confirmed: false, alternatives: [] } }));
     });
@@ -110,11 +111,13 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
   const confirmAndGo = async () => {
     // What is being typed is saved first (a tap on a button need not leave the input).
     (document.activeElement as HTMLElement | null)?.blur();
-    addTypedRef.current();
-    // Saved after what was just typed, even when reviewed before: that may have left something to check here after all.
-    if (!(await edit((r) => void (r.reviewed = true)))) return; // not saved: stay
-    const saved = await db.sessions.get(id);
-    if (saved) navigate(tripStepRoute(id, sessionProgress(saved)));
+    if (!addTypedRef.current()) return;
+    // Read in turn after those saves ('rw'): what was typed may have left something to check here after all.
+    const saved = await db.transaction('rw', db.sessions, () => db.sessions.get(id));
+    const now = saved?.receipts.find((r) => r.id === receiptId);
+    if (!saved || !now) return;
+    if (!now.reviewed && receiptStatus(now).canMarkReviewed && !(await edit((r) => void (r.reviewed = true)))) return; // not saved: stay
+    navigate(tripStepRoute(id, sessionProgress(saved)));
   };
   // Named even while this receipt cannot be confirmed yet: what comes after it.
   const goLabel = progress.next !== 'review' ? nextLabel(progress, t) : t(session.receipts.some((r) => r.id !== receiptId && receiptNeedsCheck(r)) ? 'receipt.nextReceipt' : 'session.assign');
@@ -212,7 +215,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
               ) : (
                 <>
                   <span className="grow basis-40">{t('receipt.next.checkTotal')}</span>
-                  <Button className="shrink-0" onClick={addDifference}>
+                  <Button className="shrink-0" onClick={() => addDifference(action.difference)}>
                     {t(action.difference < 0 ? 'receipt.next.addRest' : 'receipt.next.addDiscount', { amount: formatMoney(Math.abs(action.difference)) })}
                   </Button>
                 </>
@@ -361,15 +364,16 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
 
 /**
  * A line typed in one go: name, amount, Enter, and the next. Either may be missing, to be filled in on the line.
- * `addTypedRef`: adds what is typed but not entered, before the page goes on (an amount that cannot be read is left to
- * fill in). Leaving the page does so too. (Not leaving the inputs, as elsewhere: the new row would move the button being
- * pressed from under the pointer.)
+ * `addTypedRef`: adds an amount typed but not entered, before the page goes on; false (and the amount asked for) when there
+ * is only a name, or an amount that cannot be read. Leaving the page adds an amount too. (Not leaving the inputs, as
+ * elsewhere: the new row would move the button being pressed from under the pointer.)
  */
-function AddLine({ count, onAdd, addTypedRef, t }: { count: number; onAdd: (line: ReceiptLine) => void; addTypedRef: RefObject<() => void>; t: T }) {
+function AddLine({ count, onAdd, addTypedRef, t }: { count: number; onAdd: (line: ReceiptLine) => void; addTypedRef: RefObject<() => boolean>; t: T }) {
   const [name, setName] = useState('');
   const [text, setText] = useState('');
   const form = useRef<HTMLFormElement>(null);
   const first = useRef<HTMLInputElement>(null);
+  const second = useRef<HTMLInputElement>(null);
   const amount = parseMoney(text);
   const bad = text.trim() !== '' && amount === null;
   // Each line added pushes this form down: while it is being typed in, keep it above the keyboard (which only the
@@ -387,9 +391,16 @@ function AddLine({ count, onAdd, addTypedRef, t }: { count: number; onAdd: (line
     setText('');
   };
   useEffect(() => {
-    addTypedRef.current = () => void ((name.trim() || amount !== null) && add());
+    addTypedRef.current = () => {
+      if (amount !== null) add();
+      else if (name.trim() || bad) {
+        second.current?.focus();
+        return false;
+      }
+      return true;
+    };
   });
-  useEffect(() => () => addTypedRef.current(), [addTypedRef]);
+  useEffect(() => () => void addTypedRef.current(), [addTypedRef]);
   return (
     <form
       ref={form}
@@ -404,7 +415,7 @@ function AddLine({ count, onAdd, addTypedRef, t }: { count: number; onAdd: (line
     >
       <Field label={t('line.description')}>{(id) => <input ref={first} id={id} className={inputClass} value={name} maxLength={200} autoComplete="off" onChange={(e) => setName(e.target.value)} />}</Field>
       <Field label={t('line.amount')}>
-        {(id) => <input id={id} className={`${inputClass} text-right tabular-nums ${bad ? 'border-danger-edge bg-danger-soft' : ''}`} inputMode="decimal" enterKeyHint="done" aria-invalid={bad} value={text} autoComplete="off" onChange={(e) => setText(e.target.value)} />}
+        {(id) => <input ref={second} id={id} className={`${inputClass} text-right tabular-nums ${bad ? 'border-danger-edge bg-danger-soft' : ''}`} inputMode="decimal" enterKeyHint="done" aria-invalid={bad} value={text} autoComplete="off" onChange={(e) => setText(e.target.value)} />}
       </Field>
       <IconButton type="submit" icon="plus" variant="secondary" small label={t('receipt.addLine')} disabled={bad || (!name.trim() && amount === null)} />
     </form>
