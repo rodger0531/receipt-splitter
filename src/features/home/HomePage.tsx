@@ -8,7 +8,7 @@ import { toastSaveError } from '../../app/data.ts';
 import { scanInto } from '../../app/scanFlow.ts';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { useLongPress } from '../../components/longPress.ts';
-import { AddPerson, PersonSheet } from '../people/PersonSheet.tsx';
+import { AddPerson, PersonSheet, type AddTyped } from '../people/PersonSheet.tsx';
 import { QuickExpense } from '../session/QuickExpense.tsx';
 import { SessionMenu } from '../session/SessionMenu.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -86,8 +86,8 @@ export function HomePage() {
   const done = all.filter(({ p }) => p.settled).sort((a, b) => Number(isDue(b)) - Number(isDue(a)));
   // Every trip someone still owes money for, and the latest others: hundreds of paid trips stay one tap away.
   const recent = allDone ? done : done.slice(0, Math.max(RECENT, done.filter(isDue).length));
-  // Nobody to split with, or no trip yet: Home walks through the first one.
-  const first = !!people && !!sessions && (!people.length || !sessions.length);
+  // No trip yet, or nobody left from the last one: Home walks through it, until a trip is started with the new names.
+  const first = !!people && !!sessions && start !== undefined && !start?.again;
 
   return (
     <Page
@@ -107,7 +107,7 @@ export function HomePage() {
         </>
       }
     >
-      {!people || !sessions ? null : first ? <FirstTrip people={people} busy={busy} onFiles={(f) => void quickScan(f)} t={t} /> : (
+      {!people || !sessions || start === undefined ? null : first ? <FirstTrip people={people} busy={busy} onFiles={(f) => void quickScan(f)} t={t} /> : (
         <section className="flex flex-col gap-4 rounded-card bg-accent p-5 text-on-fill">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-on-fill/15">
@@ -116,7 +116,7 @@ export function HomePage() {
             <div className="flex min-w-0 flex-col gap-1">
               <h2 className="text-xl font-bold">{busy ? t('home.preparing') : t('home.quickScan')}</h2>
               <span className="flex flex-wrap items-center gap-1.5 text-sm opacity-90">
-                {t(start?.again ? 'home.lastPeople' : 'session.members')}
+                {t('home.lastPeople')}
                 {/* A thin light ring keeps a teal (or dark) member colour visible on the teal card. */}
                 {start?.people.map((m) => (
                   <span key={m.id} className="inline-flex rounded-full ring-2 ring-on-fill/70">
@@ -212,6 +212,8 @@ export function HomePage() {
 /** The first trip, from an empty app to a scan without leaving Home: who is splitting, then the receipt. */
 function FirstTrip({ people, busy, onFiles, t }: { people: Person[]; busy: boolean; onFiles: (files: File[]) => void; t: T }) {
   const [editing, setEditing] = useState<Person | null>(null);
+  const addTypedRef = useRef<AddTyped>(async () => null);
+  const scan = (files: File[]) => void addTypedRef.current().then(() => onFiles(files), toastSaveError);
   const ready = people.length > 1;
   const number = (n: number, done: boolean) => (
     <span aria-hidden className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${done ? 'bg-accent text-on-fill' : 'bg-accent-tint text-accent-deep'}`}>
@@ -237,17 +239,17 @@ function FirstTrip({ people, busy, onFiles, t }: { people: Person[]; busy: boole
             ))}
           </div>
         )}
-        <AddPerson label={t('home.firstPeopleHelp')} />
+        <AddPerson label={t('home.firstPeopleHelp')} addTypedRef={addTypedRef} />
       </section>
       <section className="flex flex-col gap-3">
         <h3 className="flex items-center gap-2 font-semibold">{number(2, false)}{t('home.firstPhoto')}</h3>
         <p className="text-sm text-secondary">{busy ? t('home.preparing') : t(ready ? 'home.firstPhotoHelp' : 'home.firstNeedTwo')}</p>
         <div className="grid grid-cols-2 gap-2">
-          <PhotoPicker camera className="bg-accent text-on-fill" onFiles={onFiles} disabled={busy || !ready}>
+          <PhotoPicker camera className="bg-accent text-on-fill" onFiles={scan} disabled={busy || !ready}>
             <Icon name="camera" size={18} />
             {t('capture.camera')}
           </PhotoPicker>
-          <PhotoPicker className="bg-card ring-1 ring-line-strong" onFiles={onFiles} disabled={busy || !ready}>
+          <PhotoPicker className="bg-card ring-1 ring-line-strong" onFiles={scan} disabled={busy || !ready}>
             <Icon name="gallery" size={18} />
             {t('capture.gallery')}
           </PhotoPicker>

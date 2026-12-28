@@ -8,7 +8,7 @@ import type { Person, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { unscannedPhotos } from '../../storage/repo.ts';
 import { SaveErrors } from '../../app/SaveErrors.tsx';
-import { mutateSession, usePeople, useSession } from '../../app/data.ts';
+import { mutateSession, toastSaveError, usePeople, useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate, tripStepRoute } from '../../app/router.ts';
 import { addManualReceipt, scanInto, useAutoScan } from '../../app/scanFlow.ts';
@@ -16,7 +16,7 @@ import { Page } from '../../app/Shell.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { Button, Card, CommitInput, dateInputClass, Field, Icon, IconButton, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
 import { memberInUse, MissingSession, nextLabel, useSessionTrail, receiptTitle, sessionTotal, StatusBadge, tripName, TripSteps } from '../common.tsx';
-import { AddPerson } from '../people/PersonSheet.tsx';
+import { AddPerson, type AddTyped } from '../people/PersonSheet.tsx';
 import { WhoPays } from './WhoPays.tsx';
 import { SessionMenu } from './SessionMenu.tsx';
 import { PayerChips, setPayer } from './PayerChips.tsx';
@@ -195,6 +195,7 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
   const t = useT();
   const id = session.id;
   const others = usePeople()?.filter((p) => !p.archived && !session.members.some((m) => m.personId === p.id));
+  const addTypedRef = useRef<AddTyped>(async () => null);
   const addMember = (p: Person) =>
     void mutateSession(id, (s) => (s.members.some((m) => m.personId === p.id) ? false : void s.members.push(memberFromPerson(p))));
   const removeMember = (personId: string, name: string) => {
@@ -249,7 +250,7 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
           </div>
           {!!others?.length && <p className="mt-1 text-xs text-muted">{t('session.tapToAdd')}</p>}
         </div>
-        <AddPerson label={t('session.addNew')} onAdded={addMember} />
+        <AddPerson label={t('session.addNew')} onAdded={addMember} addTypedRef={addTypedRef} />
         <Field label={t('session.defaultMember')} hint={t('session.defaultMemberHelp')}>
           {(fid) => (
             <Select
@@ -260,7 +261,7 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
             />
           )}
         </Field>
-        <Button variant="primary" onClick={onClose}>
+        <Button variant="primary" onClick={() => void addTypedRef.current().then(onClose, toastSaveError)}>
           {t('common.done')}
         </Button>
       </div>

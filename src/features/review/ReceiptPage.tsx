@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { itemKey, unitPriceOf } from '../../core/items.ts';
-import { previousPrice, type PriceRecord } from '../../core/prices.ts';
+import { isRest, previousPrice, type PriceRecord } from '../../core/prices.ts';
 import { newId, newLine } from '../../core/factory.ts';
 import { formatMoney, parseMoney } from '../../core/money.ts';
 import { needsCheck as receiptNeedsCheck, sessionProgress } from '../../core/progress.ts';
@@ -87,6 +87,14 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
   };
 
   const addLine = (line: ReceiptLine) => void edit((r) => void r.lines.push(line));
+  /** One line for what the receipt's total has over its lines: some that were missed, or a bill known by its total alone. */
+  const addDifference = () =>
+    void edit((r) => {
+      const { difference } = receiptStatus(r); // as saved by now: a second tap finds none
+      if (!difference) return;
+      const description = t(difference > 0 ? 'line.kind.discount' : isBlank(r) ? 'line.wholeBill' : 'line.otherItems');
+      r.lines.push(newLine({ kind: difference < 0 ? 'item' : 'discount', description, amount: -difference, review: { flagged: false, issues: ['rest'], confirmed: false, alternatives: [] } }));
+    });
   const removeReceipt = async () => {
     if (!(await confirmDialog(t('receipt.deleteConfirm'), true))) return;
     if (!(await mutateSession(id, (s) => void (s.receipts = s.receipts.filter((r) => r.id !== receiptId))))) return; // not deleted: keep its photos
@@ -201,11 +209,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
               ) : (
                 <>
                   <span className="grow basis-40">{t('receipt.next.checkTotal')}</span>
-                  {/* A line that was missed, or a bill entered by its total alone: one line for the rest, to name or split as it is. */}
-                  <Button
-                    className="shrink-0"
-                    onClick={() => addLine(newLine({ kind: action.difference < 0 ? 'item' : 'discount', description: t(isBlank(receipt) ? 'line.wholeBill' : action.difference < 0 ? 'line.otherItems' : 'line.kind.discount'), amount: -action.difference }))}
-                  >
+                  <Button className="shrink-0" onClick={addDifference}>
                     {t(action.difference < 0 ? 'receipt.next.addRest' : 'receipt.next.addDiscount', { amount: formatMoney(Math.abs(action.difference)) })}
                   </Button>
                 </>
@@ -354,8 +358,9 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
 
 /**
  * A line typed in one go: name, amount, Enter, and the next. Either may be missing, to be filled in on the line.
- * `addTypedRef`: adds a line typed in full but not entered, before the page goes on. Leaving the page does so too. (Not
- * leaving the inputs, as elsewhere: the new row would move the button being pressed from under the pointer.)
+ * `addTypedRef`: adds what is typed but not entered, before the page goes on (an amount that cannot be read is left to
+ * fill in). Leaving the page does so too. (Not leaving the inputs, as elsewhere: the new row would move the button being
+ * pressed from under the pointer.)
  */
 function AddLine({ count, onAdd, addTypedRef, t }: { count: number; onAdd: (line: ReceiptLine) => void; addTypedRef: RefObject<() => void>; t: T }) {
   const [name, setName] = useState('');
@@ -379,7 +384,7 @@ function AddLine({ count, onAdd, addTypedRef, t }: { count: number; onAdd: (line
     setText('');
   };
   useEffect(() => {
-    addTypedRef.current = () => void (name.trim() && amount !== null && add());
+    addTypedRef.current = () => void ((name.trim() || amount !== null) && add());
   });
   useEffect(() => () => addTypedRef.current(), [addTypedRef]);
   return (
@@ -396,7 +401,7 @@ function AddLine({ count, onAdd, addTypedRef, t }: { count: number; onAdd: (line
     >
       <Field label={t('line.description')}>{(id) => <input ref={first} id={id} className={inputClass} value={name} maxLength={200} autoComplete="off" onChange={(e) => setName(e.target.value)} />}</Field>
       <Field label={t('line.amount')}>
-        {(id) => <input id={id} className={`${inputClass} text-right tabular-nums`} inputMode="decimal" enterKeyHint="done" aria-invalid={bad} value={text} autoComplete="off" onChange={(e) => setText(e.target.value)} />}
+        {(id) => <input id={id} className={`${inputClass} text-right tabular-nums ${bad ? 'border-danger-edge bg-danger-soft' : ''}`} inputMode="decimal" enterKeyHint="done" aria-invalid={bad} value={text} autoComplete="off" onChange={(e) => setText(e.target.value)} />}
       </Field>
       <IconButton type="submit" icon="plus" variant="secondary" small label={t('receipt.addLine')} disabled={bad || (!name.trim() && amount === null)} />
     </form>
@@ -572,7 +577,7 @@ function LineRow({ line, receipt, items, price, open, onToggle, editLine, canMov
                   if (line.sku && line.kind === 'item') void rememberSkuName(db, line.sku, v);
                   return editLine((l) => {
                     l.description = v.trim();
-                    l.review.issues = l.review.issues.filter((i) => i !== 'name_from_memory');
+                    l.review.issues = l.review.issues.filter((i) => i !== 'name_from_memory' && !isRest(i)); // now an item of its own
                   }, onRetrySaved);
                 }}
               />

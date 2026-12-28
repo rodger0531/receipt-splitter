@@ -211,22 +211,23 @@ test('first trip, all from Home: names, a photo, who paid, everyone → share; t
   const picker = page.locator('label', { hasText: '選擇照片' }).locator('input[type=file]');
   await expect(picker).toBeDisabled();
   const name = page.getByLabel('加入每個人，記得包含自己');
-  for (const person of ['Rodger', '陳美玲', 'Ray']) {
+  for (const person of ['Rodger', '陳美玲']) {
     await name.fill(person);
     await name.press('Enter');
     await expect(page.getByRole('button', { name: `編輯 ${person}` })).toBeVisible();
     await expect(name).toHaveValue('');
     await expect(name).toBeFocused();
   }
-  // Their initials come from the names; a second R gets a longer one.
-  await expect(page.getByRole('button', { name: '編輯 陳美玲' })).toContainText('玲');
-  await expect(page.getByRole('button', { name: '編輯 Ray' })).toContainText('RA');
+  await name.fill('Ray'); // never entered: still not left out
   // One tap on 選擇照片 opens the picker; choosing the photo starts everything else.
   await picker.setInputFiles(receiptImage);
   // A clean scan (total matches) is added at once; the page stays, with the session named after the receipt, until
   // 分配品項 is tapped.
   await expect(page.getByText('已加入 1 張收據')).toBeVisible({ timeout: 200_000 });
   await expect(page.getByLabel('名稱')).toHaveValue('Costco 10/07');
+  // Everyone's initials come from their names; a second R gets longer ones.
+  await expect(payer(page, '陳美玲')).toHaveText('玲');
+  await expect(payer(page, 'Ray')).toHaveText('RA');
   await payer(page, 'Rodger').click();
   // The main button is the trip's next step: a flagged reading first (whether there is one depends on the scan).
   const check = page.getByRole('button', { name: '確認賣場收據' });
@@ -289,7 +290,7 @@ test('a bill typed by its total alone, and several receipts paid by one person',
   await page.getByRole('button', { name: '繼續：新增品項' }).click();
   await page.getByLabel('收據總金額').fill('900');
   await page.getByLabel('收據總金額').blur();
-  await page.getByRole('button', { name: '補一個 NT$900 的品項' }).click();
+  await page.getByRole('button', { name: '補一個 NT$900 的品項' }).dblclick(); // once is enough
   await expect(page.getByRole('status').getByText('與總額相符')).toBeVisible();
   await expect(line(page, '整張收據')).toContainText('NT$900');
   await page.getByRole('button', { name: '返回' }).click();
@@ -306,8 +307,7 @@ test('a bill typed by its total alone, and several receipts paid by one person',
   await expect(page.getByRole('heading', { level: 1, name: '分配' })).toBeVisible();
   await expect(page.getByText('咖啡', { exact: true })).toBeVisible();
   await page.goBack();
-  await form.getByLabel('品名').fill('餅乾');
-  await form.getByLabel('金額').fill('60');
+  await form.getByLabel('金額').fill('60'); // even without a name
   await page.getByRole('button', { name: '返回' }).click();
   await expect(page.getByTestId('session-total')).toContainText('NT$1,260');
   await page.getByRole('button', { name: /^分配品項/ }).click();
@@ -348,7 +348,9 @@ test('the steps lead anywhere in a trip; someone new joins from the trip itself;
   await expect(details.getByRole('button', { name: '刪除 Zoe' })).toBeVisible();
   // A name already in People is that person, not a second one.
   await details.getByLabel('加入新的人').fill('c');
-  await details.getByRole('button', { name: '新增', exact: true }).click();
+  await details.getByRole('button', { name: '完成', exact: true }).click(); // (typed, not entered)
+  await expect(details).toHaveCount(0);
+  await page.getByRole('button', { name: '分帳資訊' }).click();
   await expect(details.getByRole('button', { name: '刪除 C' })).toBeVisible();
   await page.goto('./#/people');
   await expect(page.getByRole('listitem').filter({ hasText: 'Zoe' })).toHaveCount(1);
@@ -383,6 +385,16 @@ test('home with many trips: the unpaid one first, older ones folded, and a backu
   const [backup] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '立即備份' }).click()]);
   expect(JSON.parse(readFileSync(await backup.path(), 'utf8')).sessions).toHaveLength(13);
   await expect(page.getByRole('button', { name: '立即備份' })).toHaveCount(0);
+
+  // Nobody of those trips is in People: Home asks for names again, and goes on asking after the first ones. A name
+  // begun while the one before is being saved is kept.
+  const name = page.getByLabel('加入每個人，記得包含自己');
+  await name.fill('Rita');
+  await name.press('Enter');
+  await name.pressSequentially('Jun');
+  await name.press('Enter');
+  for (const person of ['Rita', 'Jun']) await expect(page.getByRole('button', { name: `編輯 ${person}` })).toBeVisible();
+  await expect(name).toBeVisible();
 });
 
 test('a HEIC photo (iPhone) is decoded where the browser cannot, from the app\'s own copy of libheif, and scanned', async ({ page }) => {

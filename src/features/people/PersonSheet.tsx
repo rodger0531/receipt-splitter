@@ -1,5 +1,5 @@
 // Adding and editing people, wherever the need comes up: by name alone, or every detail in a sheet.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { newId, suggestInitials } from '../../core/factory.ts';
 import type { Person } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
@@ -14,38 +14,46 @@ export function blankPerson(active: readonly Person[]): Person {
   return { id: newId(), name: '', initials: '', color, archived: false };
 }
 
+/** Adds the name typed but not entered yet, if any; throws when it cannot be saved. */
+export type AddTyped = () => Promise<Person | null>;
+
 /**
  * Type a name, Enter, type the next: initials and colour are picked for each (both can be changed in People). A name
- * someone active already has picks that person.
+ * someone active already has picks that person. `addTypedRef`: for a button that goes on, so that a name still in the
+ * field is not left out.
  */
-export function AddPerson({ label, onAdded }: { label: string; onAdded?: (person: Person) => void }) {
+export function AddPerson({ label, onAdded, addTypedRef }: { label: string; onAdded?: (person: Person) => void; addTypedRef?: RefObject<AddTyped> }) {
   const t = useT();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const saving = useRef(false);
-  const add = async () => {
+  // One at a time: two names entered in a moment must not get the same initials.
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const addTyped: AddTyped = () => {
     const typed = name.trim();
-    if (!typed) return input.current?.blur(); // Enter with nothing typed: done, the keyboard goes
-    input.current?.focus(); // before anything is awaited: phones keep the keyboard up for the next name
-    if (saving.current) return;
-    saving.current = true;
-    try {
-      // As saved by now: two names entered in a moment must not get the same initials.
+    if (!typed) return Promise.resolve(null);
+    setName(''); // now, not once saved: the next name may be half typed by then
+    setError(null);
+    const saved = last.current.then(async () => {
       const active = (await db.people.toArray()).filter((p) => !p.archived);
       const same = active.find((p) => p.name.toLowerCase() === typed.toLowerCase());
       const person = same ?? (await savePerson(db, { ...blankPerson(active), name: typed, initials: suggestInitials(typed, active.map((p) => p.initials)) }));
       onAdded?.(person);
-      setName('');
-      setError(null);
-    } catch (e) {
-      setError(t(saveIssueKey(saveIssue(e))));
-    } finally {
-      saving.current = false;
-    }
+      return person;
+    });
+    last.current = saved.catch(() => setName((next) => next || typed));
+    return saved;
+  };
+  useEffect(() => {
+    if (addTypedRef) addTypedRef.current = addTyped;
+  });
+  const submit = () => {
+    if (!name.trim()) return input.current?.blur(); // Enter with nothing typed: done, the keyboard goes
+    input.current?.focus(); // phones keep the keyboard up for the next name
+    addTyped().catch((e: unknown) => setError(t(saveIssueKey(saveIssue(e)))));
   };
   return (
-    <form onSubmit={(e) => (e.preventDefault(), void add())}>
+    <form onSubmit={(e) => (e.preventDefault(), submit())}>
       <Field label={label} error={error}>
         {(id) => (
           <div className="flex gap-2">

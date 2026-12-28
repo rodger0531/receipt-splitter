@@ -19,6 +19,9 @@ export type PriceRecord = {
   receiptId: string;
 };
 
+/** A line's note that it stands for whatever the receipt does not list (or for all of it), not for one item with a price. */
+export const isRest = (issue: string): boolean => issue === 'rest' || issue === 'qr_partial';
+
 /**
  * One record per item line of every receipt that is reviewed and still adds up (its numbers are trusted).
  * Returns are not prices: a return session gives none.
@@ -31,7 +34,7 @@ export function priceRecords(s: Session): PriceRecord[] {
     const date = r.date ?? sessionDay(s);
     const net = new Map(chargeables(r, null).map((c) => [c.id, c.net]));
     for (const l of r.lines) {
-      if (l.kind !== 'item' || l.amount === null || l.amount <= 0) continue;
+      if (l.kind !== 'item' || l.amount === null || l.amount <= 0 || l.review.issues.some(isRest)) continue;
       const key = itemKey(l, r.merchant);
       const unitPrice = unitPriceOf(l);
       if (!key || unitPrice === null) continue;

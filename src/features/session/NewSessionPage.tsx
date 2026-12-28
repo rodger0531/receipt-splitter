@@ -7,7 +7,7 @@ import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { scanInto } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
-import { AddPerson } from '../people/PersonSheet.tsx';
+import { AddPerson, type AddTyped } from '../people/PersonSheet.tsx';
 import { homeTrail } from '../common.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { Button, Card, dateInputClass, Field, Icon, inputClass, MemberChip, Select } from '../../components/ui.tsx';
@@ -42,14 +42,17 @@ export function NewSessionPage() {
 
   // One session per tap, however fast the second tap comes.
   const creating = useRef(false);
+  const addTypedRef = useRef<AddTyped>(async () => null);
   const [busy, setBusy] = useState<false | 'photos' | 'create'>(false);
   const create = async (files?: File[]) => {
     if (creating.current) return;
     creating.current = true;
     setBusy(files ? 'photos' : 'create');
     try {
-      const members = memberIds.map((id) => activeById.get(id)!).map(memberFromPerson);
-      const s = await saveSession(db, newSession({ name: name.trim(), date: date || null, members, defaultMemberId: defaultMemberId || null }));
+      const chosen = memberIds.map((id) => activeById.get(id)!);
+      const typed = await addTypedRef.current();
+      if (typed && !memberIds.includes(typed.id)) chosen.push(typed);
+      const s = await saveSession(db, newSession({ name: name.trim(), date: date || null, members: chosen.map(memberFromPerson), defaultMemberId: defaultMemberId || null }));
       const preset = presets?.find((p) => p.id === presetId);
       if (preset?.defaultPayerId && memberIds.includes(preset.defaultPayerId)) await setSuggestedPayer(db, s.id, preset.defaultPayerId);
       // In place of this page: going back never lands on a form already used.
@@ -82,7 +85,7 @@ export function NewSessionPage() {
             ))}
           </div>
         </fieldset>
-        <AddPerson label={t('session.addNew')} onAdded={(p) => setSelectedIds((ids) => [...new Set([...ids, p.id])])} />
+        <AddPerson label={t('session.addNew')} addTypedRef={addTypedRef} onAdded={(p) => setSelectedIds((ids) => [...new Set([...ids, p.id])])} />
       </Card>
       <Card className="flex flex-col gap-3">
         <Field label={t('session.name')} hint={t('session.namePlaceholder')}>

@@ -42,6 +42,9 @@ describe('price records', () => {
     broken.receipts[0]!.printedTotal = 1;
     expect(priceRecords(broken)).toEqual([]);
     expect(priceRecords({ ...trip('2026-11-02', 36900), returnOf: { sessionId: 'x', name: 'x' } })).toEqual([]);
+    const whole = trip('2026-11-02', 36900); // one line for the whole bill has no price of its own
+    whole.receipts[0]!.lines[0]!.review.issues = ['rest'];
+    expect(priceRecords(whole)).toEqual([]);
   });
   test('previous price, changes and history', () => {
     const records = [trip('2026-09-01', 34900), trip('2026-11-02', 36900), trip('2026-12-07', 39900)].flatMap(priceRecords);
