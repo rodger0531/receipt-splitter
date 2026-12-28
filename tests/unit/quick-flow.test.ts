@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { memberFromPerson, newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { db } from '../../src/storage/db.ts';
-import { addDraftPhoto, getSuggestedPayer, replaceDraftPhoto, saveSession, savePerson, startQuickSession } from '../../src/storage/repo.ts';
+import { addDraftPhoto, getSuggestedPayer, quickStart, replaceDraftPhoto, saveSession, savePerson, startQuickSession } from '../../src/storage/repo.ts';
 import { acceptReceipts } from '../../src/app/scanFlow.ts';
 import { suggestedSessionName } from '../../src/core/session.ts';
 import type { Person } from '../../src/core/types.ts';
@@ -10,7 +10,7 @@ import type { Person } from '../../src/core/types.ts';
 const person = (initials: string, extra: Partial<Person> = {}): Person => ({ id: `p-${initials}`, name: initials, initials, color: '#000', archived: false, ...extra });
 
 beforeEach(async () => {
-  await Promise.all([db.people.clear(), db.sessions.clear(), db.settings.clear(), db.draftPhotos.clear()]);
+  await Promise.all([db.people.clear(), db.sessions.clear(), db.overviews.clear(), db.settings.clear(), db.draftPhotos.clear()]);
 });
 
 describe('quick start', () => {
@@ -36,6 +36,15 @@ describe('quick start', () => {
     expect(s.defaultMemberId).toBe(r!.id);
     expect(await getSuggestedPayer(db, s.id)).toBe(j!.id);
   });
+});
+
+test('an older trip marked paid since does not decide who the next one starts with', async () => {
+  const [r, j, c] = await Promise.all(['R', 'J', 'C'].map((i) => savePerson(db, person(i))));
+  const old = await saveSession(db, newSession({ createdAt: '2026-11-01T00:00:00.000Z', members: [r!, c!].map(memberFromPerson) }));
+  await saveSession(db, newSession({ createdAt: '2026-12-01T00:00:00.000Z', members: [r!, j!].map(memberFromPerson) }));
+  await new Promise((res) => setTimeout(res, 5));
+  await saveSession(db, { ...old, paidTransfers: [] });
+  expect(await quickStart(db)).toMatchObject({ again: true, people: [{ id: 'p-R' }, { id: 'p-J' }] });
 });
 
 describe('accepting scanned receipts', () => {

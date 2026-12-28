@@ -11,6 +11,26 @@ export function localDate(d = new Date()): string {
 /** The day a session is about: its date, else the local day it was made (createdAt is UTC). */
 export const sessionDay = (s: Pick<Session, 'date' | 'createdAt'>): string => s.date ?? localDate(new Date(s.createdAt));
 
+/**
+ * Initials for a new person, from the name alone: the last character of a Chinese name (陳美玲 → 玲), else the first
+ * letter; longer when that is taken, then numbered (at most 4 characters, as stored).
+ */
+export function suggestInitials(name: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((i) => i.toUpperCase()));
+  const words = name.toUpperCase().split(/\s+/).filter(Boolean);
+  const chars = [...words.join('')];
+  if (!chars.length) return '';
+  const options = /\p{Script=Han}/u.test(name)
+    ? [1, 2, 3, 4].map((n) => chars.slice(-n).join(''))
+    : [chars[0]!, words.map((w) => [...w][0]).join(''), ...[2, 3, 4].map((n) => chars.slice(0, n).join(''))];
+  const free = options.find((o) => o.length <= 4 && !used.has(o));
+  if (free) return free;
+  for (let n = 2; ; n++) {
+    const numbered = `${options[0]!.slice(0, 4 - String(n).length)}${n}`;
+    if (!used.has(numbered)) return numbered;
+  }
+}
+
 export function newLine(p: Partial<ReceiptLine> = {}): ReceiptLine {
   return {
     id: newId(),

@@ -11,6 +11,7 @@ import { saveSession } from '../../storage/repo.ts';
 import { toastSaveError } from '../../app/data.ts';
 import type { T } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
+import { tripName } from '../common.tsx';
 import { Button, Card, Icon, MemberChip, MoneyInput, Sheet } from '../../components/ui.tsx';
 
 /** Returns made from this session (newest first). */
@@ -43,7 +44,7 @@ export function ReturnSheet({ session, onClose, t }: { session: Session; onClose
     setSaving(true);
     try {
       const picks = lines.filter((l) => picked.has(l.line.id)).map((l) => ({ receiptId: l.receiptId, lineId: l.line.id, amount: picked.get(l.line.id)! }));
-      const ret = buildReturnSession(session, picks, receiver, { name: t('return.name', { name: session.name || t('session.new') }), date: localDate(), earlier: returns ?? [] });
+      const ret = buildReturnSession(session, picks, receiver, { name: t('return.name', { name: tripName(session, t) }), date: localDate(), earlier: returns ?? [] });
       // The amounts are checked again as the return is saved (in the same transaction), against the returns saved by then.
       try {
         await saveSession(db, ret);

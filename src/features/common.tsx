@@ -4,11 +4,13 @@ export { sessionTotal } from '../core/session.ts';
 import type { Allocation, Member, Payment, Receipt, Session } from '../core/types.ts';
 import { allocationMembers } from '../core/allocation.ts';
 import { Badge, Button, Icon } from '../components/ui.tsx';
-import { navigate } from '../app/router.ts';
+import { navigate, routePath, tripStepRoute } from '../app/router.ts';
 import { Page, type Crumb } from '../app/Shell.tsx';
+import type { ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../storage/db.ts';
 import type { Step } from '../core/progress.ts';
+import { sessionProgress } from '../core/progress.ts';
 import type { ProgressView } from '../core/overview.ts';
 import type { T } from '../app/i18n.ts';
 
@@ -27,6 +29,9 @@ export const receiptTitle = (r: Receipt, index: number, t: T) => {
   const place = r.section === 'manual' && r.merchant.trim() && !/^costco$/i.test(r.merchant.trim()) ? r.merchant.trim() : t(`section.${r.section}`);
   return `${index + 1}. ${place}${r.date ? ` · ${r.date}` : ''}`;
 };
+
+/** What a trip is called: its name, else its day (its receipts name it once a scan adds them). */
+export const tripName = (s: Pick<Session, 'name' | 'date'>, t: T) => s.name || (s.date ? t('session.onDay', { date: s.date.slice(5).replace('-', '/') }) : t('session.unnamed'));
 
 /** Whether a member is referenced by any assignment or payment in the session. */
 export function memberInUse(s: Session, personId: string): boolean {
@@ -47,8 +52,8 @@ export function download(filename: string, content: string | Blob, type = 'appli
 /** What the session's main button does next, in words ("確認藥局收據"). */
 export function nextLabel(p: ProgressView, t: T): string {
   if (p.next === 'scan') return t('session.scan');
-  if (p.next === 'review' && p.toCheck) return t('next.review', { section: t(`section.${p.toCheck.section}`) });
-  if (p.next === 'assign') return t('next.assign', { n: p.unassigned });
+  if (p.next === 'review' && p.toCheck) return p.lines ? t('next.review', { section: t(`section.${p.toCheck.section}`) }) : t('receipt.addLine');
+  if (p.next === 'assign') return p.unassigned ? t('next.assign', { n: p.unassigned }) : t('session.assign');
   return t('session.settle');
 }
 
@@ -61,7 +66,7 @@ function stepViews(p: ProgressView): StepView[] {
   return [
     view('scan', has, null),
     view('review', has && p.checked === p.receipts, has ? `${p.checked}/${p.receipts}` : null),
-    view('assign', has && p.lines > 0 && p.unassigned === 0, p.lines ? `${p.lines - p.unassigned}/${p.lines}` : null),
+    view('assign', p.lines > 0 && p.unassigned === 0 && (p.picked > 0 || p.next === 'settle'), p.unassigned ? `${p.lines - p.unassigned}/${p.lines}` : null),
     view('settle', has && allPaid, p.settled && p.transfers.length ? `${p.paid}/${p.transfers.length}` : null),
   ];
 }
@@ -69,34 +74,44 @@ function stepViews(p: ProgressView): StepView[] {
 /**
  * The four steps of a session. `compact`: thin bars under each label (a home-screen card);
  * otherwise numbered dots (the session page), the current one showing how far along it is.
+ * `hrefOf`: makes a step a link. `at`: the step whose page this is, marked instead of the next one.
  */
-export function Steps({ progress, t, compact }: { progress: ProgressView; t: T; compact?: boolean }) {
+export function Steps({ progress, t, compact, hrefOf, at }: { progress: ProgressView; t: T; compact?: boolean; hrefOf?: (step: Step) => string | undefined; at?: Step }) {
   const steps = stepViews(progress);
+  const step = (s: StepView, className: string, children: ReactNode) => {
+    const href = hrefOf?.(s.key);
+    const here = at ? at === s.key : s.state === 'current';
+    return (
+      <li key={s.key} aria-current={here ? 'step' : undefined} className={here ? 'font-semibold text-ink' : 'text-secondary'}>
+        {href ? <a href={href} className={cx(className, 'rounded-control focus-visible:outline-2 focus-visible:outline-focus')}>{children}</a> : <span className={className}>{children}</span>}
+      </li>
+    );
+  };
   if (compact) {
     return (
       <ol className="grid grid-cols-4 gap-1.5" aria-label={t('step.progress')}>
         {steps.map((s) => {
-          const part = s.state === 'current' && s.detail ? s.detail.split('/').map(Number) : null;
+          const part = s.detail?.split('/').map(Number);
           const pct = s.state === 'done' ? 100 : part && part[1] ? (part[0]! / part[1]) * 100 : 0;
-          return (
-            <li key={s.key} className="flex flex-col gap-1.5" aria-current={s.state === 'current' ? 'step' : undefined}>
-              <span className="h-1.5 overflow-hidden rounded-full bg-line">
+          return step(s, cx('flex flex-col gap-1.5', at && 'min-h-11 pt-2'), (
+            <>
+              <span className={cx('h-1.5 overflow-hidden rounded-full', s.key === at ? 'bg-accent-line' : 'bg-line')}>
                 <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
               </span>
-              <span className={cx('text-xs', s.state === 'current' ? 'font-semibold text-ink' : 'text-secondary')}>
+              <span className="text-xs">
                 {t(`step.${s.key}`)}
                 {s.state === 'current' && s.detail ? ` ${s.detail}` : ''}
               </span>
-            </li>
-          );
+            </>
+          ));
         })}
       </ol>
     );
   }
   return (
     <ol className="grid grid-cols-4 gap-1 rounded-card bg-card p-3 ring-1 ring-line" aria-label={t('step.progress')}>
-      {steps.map((s, i) => (
-        <li key={s.key} className="flex flex-col items-center gap-1.5" aria-current={s.state === 'current' ? 'step' : undefined}>
+      {steps.map((s, i) => step(s, 'flex flex-col items-center gap-1.5', (
+        <>
           <span
             className={cx(
               'inline-flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums',
@@ -105,11 +120,25 @@ export function Steps({ progress, t, compact }: { progress: ProgressView; t: T; 
           >
             {s.state === 'done' ? <Icon name="check" size={14} /> : s.state === 'current' && s.detail ? s.detail : i + 1}
           </span>
-          <span className={cx('text-xs', s.state === 'current' ? 'font-semibold text-ink' : 'text-secondary')}>{t(`step.${s.key}`)}</span>
-        </li>
-      ))}
+          <span className="text-xs">{t(`step.${s.key}`)}</span>
+        </>
+      )))}
     </ol>
   );
+}
+
+/**
+ * The steps on a trip's own pages, each a link: where this page is, what is done, and any step one tap away. `at`: this
+ * page's step (none: the trip's page). `busy`: no links, as leaving would stop what runs here (a scan).
+ */
+export function TripSteps({ session, at, busy, t }: { session: Session; at?: Step; busy?: boolean; t: T }) {
+  const progress = sessionProgress(session);
+  const hrefOf = (step: Step) => {
+    if (busy || step === at || (step !== 'scan' && !progress.receipts)) return undefined; // nothing past Scan without a receipt
+    const to = tripStepRoute(session.id, progress, step);
+    return !at && to.name === 'session' ? undefined : routePath(to); // the trip's page does not link to itself
+  };
+  return <Steps progress={progress} t={t} compact={!!at} hrefOf={hrefOf} at={at} />;
 }
 
 /** A session that is not on this device (deleted, or a broken link): say so, with the way home. */
@@ -135,8 +164,8 @@ export function useSessionTrail(session: Session | null | undefined, t: T, withS
   const from = session?.returnOf;
   const original = useLiveQuery(async () => (from ? ((await db.sessions.get(from.sessionId)) ?? null) : null), [from?.sessionId]);
   const trail = homeTrail(t);
-  if (from) trail.push({ label: original?.name || from.name || t('session.new'), to: original ? { name: 'session', id: original.id } : undefined });
-  if (session && withSession) trail.push({ label: session.name || t('session.new'), to: { name: 'session', id: session.id } });
+  if (from) trail.push({ label: original ? tripName(original, t) : from.name || t('session.unnamed'), to: original ? { name: 'session', id: original.id } : undefined });
+  if (session && withSession) trail.push({ label: tripName(session, t), to: { name: 'session', id: session.id } });
   return trail;
 }
 

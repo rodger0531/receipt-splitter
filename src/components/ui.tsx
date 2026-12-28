@@ -260,7 +260,7 @@ export function ToastHost() {
     return () => el.hidePopover();
   }, [msg]);
   return (
-    <div ref={host} popover="manual" aria-live="polite" className="pointer-events-none fixed inset-x-0 top-auto bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex w-full justify-center overflow-visible bg-transparent px-4">
+    <div ref={host} popover="manual" aria-live="polite" className="pointer-events-none fixed inset-x-0 top-auto bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 flex w-full justify-center overflow-visible bg-transparent px-4">
       {msg && <div className="rounded-control bg-inverse px-4 py-3 text-sm text-on-fill shadow-lg">{msg.text}</div>}
     </div>
   );

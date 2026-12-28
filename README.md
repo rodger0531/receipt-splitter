@@ -8,12 +8,14 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
 
 ## Features
 
-- **People and presets.** A saved directory of people: unique initials, colours, and H (household) as an ordinary party. Presets are saved member lists with an optional default member and payer.
+- **First trip.** An empty app starts on Home: type the names (initials and colours are picked from them), then photograph the receipt. A new phone can restore a backup from there.
+- **People and presets.** People can be added by name wherever they are needed (Home, a new session, a trip's details). A saved directory of people: unique initials, colours, and H (household) as an ordinary party. Presets are saved member lists with an optional default member and payer.
 - **Splash.** OnlyFunds on a receipt, "沒有情色，只有金額。 No nudity. Just numbers.", when the site is opened, once per browser session: a rubber stamp lands (a different one each visit: 先欠著 IOU, 老闆請客 ON THE HOUSE, 免找了 KEEP THE CHANGE…), then the whole screen burns open and Home shows through the holes. A tap or any key skips it with a quicker burn, from where it was tapped; with reduced motion it just fades.
 - **Breadcrumbs.** Every page but Home shows where it is above its title (首頁 › Costco 12/6 ›), each level a link; a return sits under its trip. Long names are shortened, more than two levels fold into "…", and once the title scrolls away the bar keeps the back button and the title.
-- **Sessions.** Each session shows its four steps (scan, check, assign, settle) and a main button that names the next one. A session holds 1..n receipts, each with its own payer, and gives one combined settlement. Members can be added or removed per session. An optional default member covers two-person splits where only one side is marked.
+- **Sessions.** Every page of a session shows its four steps (scan, check, assign, settle), each a link, and one main button that names the next one: a receipt with something to check comes before assigning, and with a default member Assign still comes before Settle until someone picks a line. A scan from Home starts with the people and (to confirm) the payer of the last session made. Home lists unpaid sessions first and folds older ones away. A session holds 1..n receipts, each with its own payer, and gives one combined settlement. Members can be added or removed per session. An optional default member covers two-person splits where only one side is marked.
 - **Scan:**
   - Use the camera or the gallery; several photos per session.
+  - Who paid is asked as soon as the receipts are in: once for all of them, or for each.
   - A single photo may hold several receipts side by side.
   - A long receipt can be split over overlapping photos.
   - Receipt text is read by PaddleOCR (PP-OCRv6 small), which reads Traditional Chinese names well and sees past handwritten initials and ticks. Tesseract finds the receipts in the photo and reads the barcode digits.
@@ -29,11 +31,12 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
   - The total is checked against independent readings: the total box, payment minus change, and the barcode digits.
   - Coupon and item counts are checked against the printed counts.
   - A receipt cannot be marked reviewed while there is a mismatch or an unknown amount.
+  - By hand: name, amount, Enter, and the next. With only the receipt total typed, one tap adds the whole bill (or whatever is missing) as one line; nothing is ever balanced without that tap.
 - **Assign:**
   - Tap members to split a line (sole, or equal between the tapped members), or tap *Everyone*. Each line says who pays what (an equal split's amount each, a custom split's amount per person).
   - Or assign by person: pick someone, then tap all of their lines.
   - Custom splits: shares (1 : 2), percent, or fixed amounts plus an equal split of the rest.
-  - Bulk-assign several lines at once.
+  - Give everything left to one person or to everyone equally, or bulk-assign several lines at once; either can be undone.
   - Filter by unassigned lines or by person.
   - Suggested splits: an item split on an earlier trip (matched by product number, or by name without one) shows that split under its name, with its people's chips dashed. Accept one with a tap or all at once. Nothing counts until accepted.
 - **Settle:**
@@ -42,7 +45,8 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
   - Output: copy, Web Share, CSV (spreadsheet-safe) and JSON.
 - **Returns.** From a session's menu, tick the returned lines (the refund can be edited for a partial return) and who got the money back. The return is a small session of its own, split like the original lines, so the original trip and its paid transfers stay as they are. The two link to each other, and Assign marks returned lines.
 - **Insights.** Spending per month: the total against last month, the last six months, each person's share, and where it was spent (Costco sections and other shops). Only settled sessions count, and returns count against their own month. Items whose price changed since the trip before are listed, each with its full price history.
-- **Price history.** Each reviewed item's unit price is kept by product number (or name), in its own table that outlives deleted sessions and goes into backups. Review marks an item whose price differs from last time.
+- **Quick expense.** One amount, who paid and who shares it, filled in as last time, straight to its settlement.
+- **Price history.** Each reviewed item's unit price is kept (sharing a settlement, or marking it paid, counts its receipts as reviewed) by product number (or name), in its own table that outlives deleted sessions and goes into backups. Review marks an item whose price differs from last time.
 - **History and backup.**
   - Sessions autosave, and can be duplicated or deleted.
   - Versioned JSON backup and restore (merge or replace) with validation and a preview. Backups never include photos; they do include e-invoice numbers and shop tax IDs. A merge keeps the newer copy of a session, and only adds people, presets and rules that are missing.

@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { describeAllocation } from '../../core/allocationEdit.ts';
 import { toastSaveError, usePeople } from '../../app/data.ts';
-import { localDate, memberFromPerson, nowIso } from '../../core/factory.ts';
+import { memberFromPerson } from '../../core/factory.ts';
 import { db } from '../../storage/db.ts';
-import { exportBackup, previewBackup, restoreBackup, type BackupPreview } from '../../storage/backup.ts';
+import { previewBackup, restoreBackup, type BackupPreview } from '../../storage/backup.ts';
 import { clearPriceHistory, getSetting, rememberSkuName, setSetting } from '../../storage/repo.ts';
 import { useLang, useT, type Lang } from '../../app/i18n.ts';
 import { readPref, writePref } from '../../app/localPrefs.ts';
 import { useTheme, type ThemePref } from '../../app/theme.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, CommitInput, confirmDialog, Field, IconButton, Select, toast } from '../../components/ui.tsx';
-import { download, homeTrail } from '../common.tsx';
+import { homeTrail } from '../common.tsx';
+import { exportNow } from './exportNow.ts';
 import { cachePaddleAssets, lowMemory, paddleStatus } from '../../ocr-browser/warmup.ts';
 
 const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
@@ -56,10 +57,6 @@ export function SettingsPage() {
     })();
   }, []);
 
-  const exportNow = async () => {
-    download(`receipt-splitter-backup-${localDate()}.json`, JSON.stringify(await exportBackup(db), null, 2));
-    await setSetting(db, 'lastBackupAt', nowIso());
-  };
   const restore = async (mode: 'merge' | 'replace') => {
     if (!preview?.ok) return;
     if (mode === 'replace' && !(await confirmDialog(t('settings.replaceConfirm'), true))) return;

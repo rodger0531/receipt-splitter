@@ -327,27 +327,39 @@ export const setSuggestedPayer = (db: AppDB, sessionId: string, personId: string
   personId ? setSetting(db, `payerForSession:${sessionId}`, personId) : db.settings.delete(`payerForSession:${sessionId}`);
 
 /**
- * One-tap session: same people, default member and payer as the most recent
+ * Who a new trip starts with: the people, default member and payer of the most recent
  * session (current names/colours, archived people dropped); everyone active
  * when there is no earlier session. Null when no people exist yet.
  */
-export async function startQuickSession(db: AppDB, today = localDate()): Promise<Session | null> {
+export async function quickStart(db: AppDB): Promise<{ people: Person[]; again: boolean; defaultMemberId: string | null; payerId: string | null } | null> {
   const people = (await db.people.toArray()).filter((p) => !p.archived);
   if (!people.length) return null;
-  // The last trip, not a return made since (its payer is whoever got the refund).
-  const lastId = (await listOverviews(db)).find((o) => !o.isReturn)?.id;
+  // The last trip made, not a return since (its payer is whoever got the refund), nor an older trip marked paid since.
+  // (An overview from before `createdAt` has none, until the check at start.)
+  const lastId = (await listOverviews(db)).filter((o) => !o.isReturn).sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))[0]?.id;
   const last = lastId ? await db.sessions.get(lastId) : undefined;
   const byId = new Map(people.map((p) => [p.id, p]));
   const fromLast = last?.members.map((m) => byId.get(m.personId)).filter((p): p is Person => !!p) ?? [];
   const sorted = [...people].sort((a, b) => a.initials.localeCompare(b.initials));
-  const members = (fromLast.length ? fromLast : sorted).map(memberFromPerson);
-  const ids = new Set(members.map((m) => m.personId));
+  const chosen = fromLast.length ? fromLast : sorted;
+  const ids = new Set(chosen.map((p) => p.id));
   const defaultMemberId = last?.defaultMemberId && ids.has(last.defaultMemberId) ? last.defaultMemberId : null;
   const lastPayment = last?.receipts.map((r) => r.payment).find((p) => p?.kind === 'single');
-  const payer = lastPayment?.kind === 'single' && ids.has(lastPayment.memberId) ? lastPayment.memberId : null;
+  return {
+    people: chosen,
+    again: fromLast.length > 0,
+    defaultMemberId,
+    payerId: lastPayment?.kind === 'single' && ids.has(lastPayment.memberId) ? lastPayment.memberId : null,
+  };
+}
+
+/** One-tap session, as `quickStart` says. */
+export async function startQuickSession(db: AppDB, today = localDate()): Promise<Session | null> {
+  const start = await quickStart(db);
+  if (!start) return null;
   // Unnamed: the receipts name it once they are added (their shop and day; see acceptReceipts).
-  const session = await saveSession(db, newSession({ name: '', date: today, members, defaultMemberId }));
-  await setSuggestedPayer(db, session.id, payer);
+  const session = await saveSession(db, newSession({ name: '', date: today, members: start.people.map(memberFromPerson), defaultMemberId: start.defaultMemberId }));
+  await setSuggestedPayer(db, session.id, start.payerId);
   return session;
 }
 

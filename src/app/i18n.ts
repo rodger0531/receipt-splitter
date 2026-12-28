@@ -20,8 +20,7 @@ export const useLang = create<{ lang: Lang; setLang: (l: Lang) => void }>((set) 
 export type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
 export function translate(lang: Lang, key: MessageKey, vars?: Record<string, string | number>): string {
-  const count = key === 'assign.progress' ? vars?.total : vars?.n;
-  const singular = lang === 'en' && Number(count) === 1 ? enOne[key] : undefined;
+  const singular = lang === 'en' && Number(vars?.n) === 1 ? enOne[key] : undefined;
   const msg = singular ?? messages[lang][key] ?? en[key];
   return vars ? msg.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? `{${k}}`)) : msg;
 }

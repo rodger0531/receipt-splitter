@@ -5,15 +5,15 @@ import { db } from '../../storage/db.ts';
 import { getSetting, setSetting } from '../../storage/repo.ts';
 import type { Receipt } from '../../core/types.ts';
 import { toNumber } from '../../core/rational.ts';
-import { receiptStatus } from '../../core/session.ts';
+import { confirmReceipts, receiptStatus } from '../../core/session.ts';
 import { checkSettlement, settleSession } from '../../core/settle.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
-import { PayerChips } from '../session/PayerChips.tsx';
+import { WhoPaid } from '../session/PayerChips.tsx';
 import { useT } from '../../app/i18n.ts';
 import { navigate, type Route } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Button, Card, Icon, MemberChip, Sheet, toast, useHeight } from '../../components/ui.tsx';
-import { download, memberById, paymentStatus, receiptTitle, MissingSession, useSessionTrail } from '../common.tsx';
+import { download, memberById, paymentStatus, receiptTitle, MissingSession, TripSteps, useSessionTrail } from '../common.tsx';
 import { isTransferPaid, setTransferPaid, unpaidFirst } from '../../core/progress.ts';
 import { useEffect, useRef, useState } from 'react';
 import { PaidStamp } from '../../components/PaidStamp.tsx';
@@ -22,12 +22,12 @@ import { SETTLED } from '../../app/stamps.ts';
 
 type Problem = { chargeableId: string; message: string };
 type ReceiptOf = (chargeableId: string) => Receipt | undefined;
-/** Problems per receipt and kind, in receipt order, with the count and the first line's description. */
+/** Problems per receipt and kind, in receipt order, with the count and the first line's description. Unassigned lines count together: Assign lists every receipt's. */
 function groupProblems(problems: Problem[], receiptOf: ReceiptOf) {
   const groups = new Map<string, { r: Receipt | undefined; message: string; n: number; description: string; lineId: string }>();
   for (const p of problems) {
     const r = receiptOf(p.chargeableId);
-    const key = `${r?.id}|${p.message}`;
+    const key = p.message === 'unassigned' ? p.message : `${r?.id}|${p.message}`;
     const g = groups.get(key);
     if (g) g.n++;
     else groups.set(key, { r, message: p.message, n: 1, lineId: p.chargeableId, description: r?.lines.find((l) => l.id === p.chargeableId)?.description ?? '' });
@@ -79,11 +79,19 @@ export function SettlePage({ id }: { id: string }) {
   const allPaid = st.transfers.length > 0 && paidCount === st.transfers.length;
   const file = `${session.name || 'session'}-${session.date ?? ''}`.replace(/[^\p{L}\p{N}-]+/gu, '_');
 
+  const payerAsked = new Set(st.receiptIssues.filter((x) => x.kind === 'no_payer' || x.kind === 'payer_unconfirmed').map((x) => x.receiptId));
+  const askPayer = session.receipts.filter((r, i, all) => payerAsked.has(r.id) && all.findIndex((x) => x.id === r.id) === i);
+  const unpaidSplits = askPayer.filter((r) => r.payment?.kind === 'split');
+  const unpaid = askPayer.filter((r) => r.payment?.kind !== 'split');
+
   const canShare = typeof navigator.share === 'function';
+  // Sharing the result stands by it (see confirmReceipts); written only when that changes a receipt.
+  const standBy = () => session.receipts.some((r) => !r.reviewed) && void mutateSession(id, confirmReceipts);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(summary);
       toast(t('common.copied'));
+      standBy();
     } catch {
       setFallback('copy');
     }
@@ -91,6 +99,7 @@ export function SettlePage({ id }: { id: string }) {
   const share = async () => {
     try {
       await navigator.share({ title: session.name, text: summary });
+      standBy();
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
       setFallback('share');
@@ -99,15 +108,16 @@ export function SettlePage({ id }: { id: string }) {
 
   return (
     <Page title={t('settle.title')} trail={trail}>
+      <TripSteps session={session} at="settle" t={t} />
       {!st.ok && (
         <Card tone="warn">
           <h2 className="mb-2 font-semibold">{t('settle.blocked')}</h2>
           <ul className="flex flex-col gap-2 text-sm">
-            {/* One row per receipt and problem ("3 items unassigned"), not one per line. */}
+            {/* One row per problem ("3 items unassigned"), not one per line. */}
             {groupProblems(st.owedDetail.problems, receiptOf).map(({ r, message, n, description, lineId }) => (
               <li key={`${r?.id}-${message}`} className="flex items-center justify-between gap-2">
                 <span>
-                  {r ? receiptTitle(r, session.receipts.indexOf(r), t) : ''}:{' '}
+                  {r && message !== 'unassigned' ? `${receiptTitle(r, session.receipts.indexOf(r), t)}: ` : ''}
                   {message === 'unassigned' ? t('settle.unassignedCount', { n }) : message === 'unknown amount' ? (n === 1 ? `${description} — ${t('line.unknownAmount')}` : t('settle.unknownCount', { n })) : `${description || '—'}: ${t('assign.repairSplit')}`}
                 </span>
                 <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate(fixLine(r, lineId, message))}>
@@ -133,42 +143,16 @@ export function SettlePage({ id }: { id: string }) {
                   </li>
                 );
               })}
-            {st.receiptIssues
-              .filter((x) => x.kind === 'no_payer' || x.kind === 'payer_unconfirmed')
-              .map((x) => {
-                const i = session.receipts.findIndex((r) => r.id === x.receiptId);
-                const r = session.receipts[i]!;
-                return (
-                  <li key={`${r.id}-payer`} className="flex flex-col gap-1">
-                    {/* The chips say "choose the payer" themselves; only an unconfirmed pre-filled payer needs words. */}
-                    <span>
-                      {receiptTitle(r, i, t)}
-                      {x.kind === 'payer_unconfirmed' ? `: ${r.payment?.kind === 'split' ? t('settle.issue.split_unconfirmed') : t('settle.issue.payer_unconfirmed')}` : ''}
-                    </span>
-                    {/* Pick or confirm the payer right here; tapping the pre-filled chip confirms it. A split is confirmed on its receipt. */}
-                    {r.payment?.kind === 'split' ? (
-                      <Button className="self-start" onClick={() => navigate({ name: 'receipt', id, receiptId: r.id, focus: 'payer' })}>
-                        {t('settle.goFix')}
-                      </Button>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                      <PayerChips
-                        session={session}
-                        receipt={r}
-                        onPick={(memberId) =>
-                          void mutateSession(id, (s) => {
-                            const target = s.receipts.find((y) => y.id === r.id)!;
-                            target.payment = { kind: 'single', memberId };
-                            target.paymentAuto = false;
-                          })
-                        }
-                      />
-                      <Button onClick={() => navigate({ name: 'receipt', id, receiptId: r.id, focus: 'payer' })}>{t('settle.goFix')}</Button>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
+            {/* Who paid: answered right here (a tap confirms a pre-filled payer). A split payment is confirmed on its receipt. */}
+            {unpaidSplits.map((r) => (
+              <li key={`${r.id}-payer`} className="flex items-center justify-between gap-2">
+                <span>{receiptTitle(r, session.receipts.indexOf(r), t)}: {t('settle.issue.split_unconfirmed')}</span>
+                <Button className="shrink-0 whitespace-nowrap" onClick={() => navigate({ name: 'receipt', id, receiptId: r.id, focus: 'payer' })}>
+                  {t('settle.goFix')}
+                </Button>
+              </li>
+            ))}
+            {unpaid.length > 0 && <li><WhoPaid session={session} receipts={unpaid} /></li>}
             {st.blockers.some((b) => b.includes('does not add up')) && <li>{t('settle.checkFailed')}</li>}
             {session.members
               .filter((m, i) => session.members.findIndex((x) => x.personId === m.personId) !== i)
@@ -239,7 +223,10 @@ export function SettlePage({ id }: { id: string }) {
                         title={t('settle.markPaid', { from: name(tr.from), to: name(tr.to) })}
                         onClick={() => {
                           if (!paid && paidCount === st.transfers.length - 1) setJustSettled(true);
-                          void mutateSession(id, (s) => setTransferPaid(s, st.transfers, tr, !paid));
+                          void mutateSession(id, (s) => {
+                            setTransferPaid(s, st.transfers, tr, !paid);
+                            if (!paid) confirmReceipts(s);
+                          });
                         }}
                         className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-focus ${paid ? 'bg-accent text-on-fill' : 'bg-card text-faint ring-2 ring-line-strong'}`}
                       >

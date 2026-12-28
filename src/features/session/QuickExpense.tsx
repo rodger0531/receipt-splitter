@@ -2,19 +2,20 @@ import { useState, type FormEvent } from 'react';
 import { saveIssue, saveIssueKey } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
-import { Button, Field, inputClass, MemberChip, Select, Sheet } from '../../components/ui.tsx';
+import { Button, Field, inputClass, MemberChip, Sheet } from '../../components/ui.tsx';
 import { memberFromPerson, newLine, newReceipt, newSession } from '../../core/factory.ts';
 import { parseMoney } from '../../core/money.ts';
 import type { Person } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { saveSession } from '../../storage/repo.ts';
 
-export function QuickExpense({ people, onClose }: { people: Person[]; onClose: () => void }) {
+/** `last`: who paid and who shared last time, filled in to confirm or change. */
+export function QuickExpense({ people, last, onClose }: { people: Person[]; last?: { payerId: string | null; people: readonly Person[] } | null; onClose: () => void }) {
   const t = useT();
   const [name, setName] = useState('');
   const [amountText, setAmountText] = useState('');
-  const [payer, setPayer] = useState('');
-  const [split, setSplit] = useState<string[]>([]);
+  const [payer, setPayer] = useState(last?.payerId ?? '');
+  const [split, setSplit] = useState<string[]>(() => last?.people.map((p) => p.id) ?? []);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ReturnType<typeof saveIssue> | null>(null);
   const amount = parseMoney(amountText);
@@ -63,9 +64,10 @@ export function QuickExpense({ people, onClose }: { people: Person[]; onClose: (
         <form className="grid gap-3" onSubmit={(event) => void submit(event)}>
           <Field label={t('expense.label')}>{(id) => <input id={id} className={inputClass} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
           <Field label={t('expense.amount')}>{(id) => <input id={id} className={inputClass} inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} />}</Field>
-          <Field label={t('expense.payer')}>{(id) => (
-            <Select id={id} value={payer} onChange={setPayer} options={[{ value: '', label: '—' }, ...people.map((p) => ({ value: p.id, label: `${p.name} (${p.initials})` }))]} />
-          )}</Field>
+          <fieldset className="flex flex-wrap gap-2">
+            <legend className="mb-2 text-sm font-medium">{t('expense.payer')}</legend>
+            {people.map((p) => <MemberChip showName key={p.id} member={p} active={payer === p.id} onClick={() => setPayer(p.id)} />)}
+          </fieldset>
           <fieldset className="flex flex-wrap gap-2">
             <legend className="mb-2 text-sm font-medium">{t('expense.split')}</legend>
             {people.map((p) => <MemberChip showName key={p.id} member={p} active={split.includes(p.id)} onClick={() => setSplit((ids) => ids.includes(p.id) ? ids.filter((id) => id !== p.id) : [...ids, p.id])} />)}

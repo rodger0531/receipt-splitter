@@ -76,8 +76,17 @@ export function receiptStatus(r: Receipt): ReceiptStatus {
   };
 }
 
+/** Nothing entered yet: a manual receipt just made. */
+export const isBlank = (r: Receipt): boolean => r.lines.length === 0 && r.adjustments.length === 0;
+
+/** Sharing a settlement, or marking it paid, stands by its receipts: those that add up count as reviewed (their prices are kept). */
+export function confirmReceipts(s: Session): void {
+  for (const r of s.receipts) if (!isBlank(r) && receiptStatus(r).canMarkReviewed) r.reviewed = true;
+}
+
 /** The one thing to do next on a receipt, in order of what blocks it most. Null once reviewed (unless it no longer adds up). */
 export type ReviewAction =
+  | { kind: 'empty' }
   | { kind: 'unknown'; lineId: string; count: number }
   | { kind: 'check'; lineId: string; count: number; suspect: { lineId: string; amount: number } | null }
   /** `suspect`: a line whose alternative reading closes the difference exactly. */
@@ -86,6 +95,7 @@ export type ReviewAction =
   | { kind: 'done' };
 
 export function nextReviewAction(r: Receipt, lineOrder: readonly string[] = r.lines.map((l) => l.id)): ReviewAction | null {
+  if (isBlank(r) && r.printedTotal === null) return { kind: 'empty' };
   const st = receiptStatus(r);
   // Reviewed and still sound: nothing to do. A receipt marked reviewed that no longer adds up (an old backup) still says what to fix.
   if (r.reviewed && st.canMarkReviewed) return null;

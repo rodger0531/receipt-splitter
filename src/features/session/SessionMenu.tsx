@@ -7,6 +7,7 @@ import { toastSaveError } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
 import { Button, confirmDialog, Icon, Sheet } from '../../components/ui.tsx';
+import { tripName } from '../common.tsx';
 import { ReturnSheet } from './Returns.tsx';
 
 /** A session's actions (its page's ⋯ menu, a long press on it on the home screen): duplicate, return items, delete. */
@@ -15,7 +16,7 @@ export function SessionMenu({ session, open, onClose, onOpen, onDeleted }: { ses
   const [returning, setReturning] = useState(false);
   return (
     <>
-      <Sheet open={open} onClose={onClose} title={session.name || session.date || ''}>
+      <Sheet open={open} onClose={onClose} title={tripName(session, t)}>
         <div className="flex flex-col gap-2">
           {onOpen && (
             <Button variant="primary" onClick={() => (onClose(), onOpen())}>

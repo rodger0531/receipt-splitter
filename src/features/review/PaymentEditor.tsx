@@ -82,7 +82,7 @@ export function PaymentEditor({ session, receipt, onChange }: { session: Session
           )}
         </>
       ) : (
-        <PayerChips session={session} receipt={receipt} onPick={(memberId) => onChange({ kind: 'single', memberId }, true)} />
+        <PayerChips session={session} receipts={[receipt]} onPick={(memberId) => onChange({ kind: 'single', memberId }, true)} />
       )}
     </Card>
   );

@@ -1,5 +1,5 @@
 // Where a session stands: the four steps (scan → check → assign → settle), what to do next, and which transfers are paid.
-import { chargeables, receiptStatus } from './session.ts';
+import { chargeables, isBlank, receiptStatus } from './session.ts';
 import { settleSession, type Transfer } from './settle.ts';
 import type { Receipt, Session } from './types.ts';
 
@@ -46,7 +46,8 @@ export function setTransferPaid(s: Session, current: readonly Transfer[], tr: Tr
 }
 
 export function sessionProgress(s: Session): SessionProgress {
-  const toCheck = s.receipts.filter(needsCheck);
+  // Only blank receipts: nothing to split yet, so they come first. (One left blank beside real ones changes nothing.)
+  const toCheck = s.receipts.every(isBlank) ? s.receipts : s.receipts.filter(needsCheck);
   const cs = s.receipts.flatMap((r) => chargeables(r, s.defaultMemberId)).filter((c) => c.net !== 0);
   const picked = cs.filter((c) => c.origin === 'manual').length;
   // Every owed problem but an unknown amount (fixed on the receipt) is fixed on Assign: no one on the line, or a split that
@@ -54,7 +55,9 @@ export function sessionProgress(s: Session): SessionProgress {
   const st = settleSession(s);
   const unassigned = st.owedDetail.problems.filter((p) => p.message !== 'unknown amount').length;
   const transfers = st.ok ? unpaidFirst(s, st.transfers) : [];
-  const next: Step = s.receipts.length === 0 ? 'scan' : toCheck.length ? 'review' : unassigned ? 'assign' : 'settle';
+  // A default member covers every line, but nobody has picked one yet: Assign first, or it would be skipped unseen.
+  const untouched = picked === 0 && cs.length > 0 && s.members.length > 1 && !s.paidTransfers?.length;
+  const next: Step = s.receipts.length === 0 ? 'scan' : toCheck.length ? 'review' : unassigned || untouched ? 'assign' : 'settle';
   return {
     receipts: s.receipts.length,
     checked: s.receipts.length - toCheck.length,
@@ -63,7 +66,7 @@ export function sessionProgress(s: Session): SessionProgress {
     picked,
     unassigned,
     next,
-    settled: s.receipts.length > 0 && st.ok, // an empty session settles to nothing, but is not done
+    settled: s.receipts.length > 0 && !toCheck.length && st.ok, // an empty session settles to nothing, but is not done
     transfers,
     paid: transfers.filter((tr) => isTransferPaid(s, tr)).length,
   };

@@ -5,19 +5,19 @@ import { saveSession, setSuggestedPayer } from '../../storage/repo.ts';
 import { toastSaveError, usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
+import { scanInto } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
-import { blankPerson, PersonSheet } from '../people/PeoplePage.tsx';
+import { AddPerson } from '../people/PersonSheet.tsx';
 import { homeTrail } from '../common.tsx';
-import { Button, Card, dateInputClass, Field, inputClass, MemberChip, Select } from '../../components/ui.tsx';
+import { PhotoPicker } from '../../components/PhotoPicker.tsx';
+import { Button, Card, dateInputClass, Field, Icon, inputClass, MemberChip, Select } from '../../components/ui.tsx';
 
 export function NewSessionPage() {
   const t = useT();
   const people = usePeople()?.filter((p) => !p.archived);
   const presets = usePresets();
-  const today = localDate();
-  const [adding, setAdding] = useState<ReturnType<typeof blankPerson> | null>(null);
   const [name, setName] = useState('');
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(() => localDate());
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [preferredId, setPreferredId] = useState('');
   const activeById = new Map(people?.map((p) => [p.id, p]));
@@ -42,55 +42,74 @@ export function NewSessionPage() {
 
   // One session per tap, however fast the second tap comes.
   const creating = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const create = async () => {
+  const [busy, setBusy] = useState<false | 'photos' | 'create'>(false);
+  const create = async (files?: File[]) => {
     if (creating.current) return;
     creating.current = true;
-    setBusy(true);
-    const members = memberIds.map((id) => activeById.get(id)!).map(memberFromPerson);
-    const s = await saveSession(db, newSession({ name: name.trim(), date: date || null, members, defaultMemberId: defaultMemberId || null }));
-    const preset = presets?.find((p) => p.id === presetId);
-    if (preset?.defaultPayerId && memberIds.includes(preset.defaultPayerId)) await setSuggestedPayer(db, s.id, preset.defaultPayerId);
-    navigate({ name: 'session', id: s.id }, { replace: true });
+    setBusy(files ? 'photos' : 'create');
+    try {
+      const members = memberIds.map((id) => activeById.get(id)!).map(memberFromPerson);
+      const s = await saveSession(db, newSession({ name: name.trim(), date: date || null, members, defaultMemberId: defaultMemberId || null }));
+      const preset = presets?.find((p) => p.id === presetId);
+      if (preset?.defaultPayerId && memberIds.includes(preset.defaultPayerId)) await setSuggestedPayer(db, s.id, preset.defaultPayerId);
+      // In place of this page: going back never lands on a form already used.
+      if (files) await scanInto(s.id, files, { replace: true });
+      else navigate({ name: 'session', id: s.id }, { replace: true });
+    } catch (e) {
+      toastSaveError(e);
+    } finally {
+      creating.current = false;
+      setBusy(false);
+    }
   };
+  const ready = memberIds.length > 0 && !busy;
 
   return (
     <Page title={t('session.new')} trail={homeTrail(t)}>
+      {/* Who first: the one thing a session needs. Everything else has a sensible value already. */}
       <Card className="flex flex-col gap-3">
         {!!presets?.length && (
           <Field label={t('session.preset')}>
             {(id) => <Select id={id} value={presetId} onChange={applyPreset} options={[{ value: '', label: t('common.none') }, ...presets.map((p) => ({ value: p.id, label: p.name }))]} />}
           </Field>
         )}
-        <Field label={t('session.name')} hint={t('session.namePlaceholder')}>
-          {(id) => <input id={id} className={inputClass} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}
-        </Field>
-        <Field label={t('common.date')}>{(id) => <input id={id} type="date" className={dateInputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
         <fieldset>
-          <legend className="mb-1 text-sm font-medium text-label">{t('session.members')}</legend>
+          <legend className="text-sm font-medium text-label">{t('session.members')}</legend>
+          <p className="mb-2 text-[13px] text-secondary">{t('session.membersHelp')}</p>
           <div className="flex flex-wrap gap-2">
             {people?.map((p) => (
               <MemberChip showName key={p.id} member={p} active={memberIds.includes(p.id)} onClick={() => toggle(p.id)} />
             ))}
-            <Button variant={people?.length ? 'ghost' : 'primary'} onClick={() => setAdding(blankPerson(people?.length ?? 0))}>
-              {t('people.add')}
-            </Button>
           </div>
         </fieldset>
-        {adding && <PersonSheet person={adding} onClose={() => setAdding(null)} onSaved={(p) => setSelectedIds((ids) => [...new Set([...ids, p.id])])} />}
-        <Field label={t('session.defaultMember')} hint={t('session.defaultMemberHelp')}>
-          {(id) => (
-            <Select
-              id={id}
-              value={defaultMemberId}
-              onChange={setPreferredId}
-              options={[{ value: '', label: t('common.none') }, ...memberIds.map((m) => ({ value: m, label: activeById.get(m)!.name }))]}
-            />
-          )}
-        </Field>
+        <AddPerson label={t('session.addNew')} onAdded={(p) => setSelectedIds((ids) => [...new Set([...ids, p.id])])} />
       </Card>
-      <Button variant="primary" disabled={!memberIds.length || busy} onClick={() => void create().catch(toastSaveError).finally(() => ((creating.current = false), setBusy(false)))}>
-        {memberIds.length ? t('session.create') : t('session.needMembers')}
+      <Card className="flex flex-col gap-3">
+        <Field label={t('session.name')} hint={t('session.namePlaceholder')}>
+          {(id) => <input id={id} className={inputClass} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}
+        </Field>
+        <Field label={t('common.date')}>{(id) => <input id={id} type="date" className={dateInputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
+        <details>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-link">{t('session.defaultMember')}{defaultMemberId && `: ${activeById.get(defaultMemberId)!.name}`}</summary>
+          <Field label={t('session.defaultMember')} hint={t('session.defaultMemberHelp')}>
+            {(id) => (
+              <Select
+                id={id}
+                value={defaultMemberId}
+                onChange={setPreferredId}
+                options={[{ value: '', label: t('common.none') }, ...memberIds.map((m) => ({ value: m, label: activeById.get(m)!.name }))]}
+              />
+            )}
+          </Field>
+        </details>
+      </Card>
+      {!memberIds.length && <p className="px-1 text-center text-sm text-secondary">{t('session.needMembers')}</p>}
+      <PhotoPicker className="min-h-14 bg-accent text-lg text-on-fill" disabled={!ready} onFiles={(files) => void create(files)}>
+        <Icon name="camera" size={20} />
+        {t(busy === 'photos' ? 'home.preparing' : 'session.scan')}
+      </PhotoPicker>
+      <Button size="lg" disabled={!ready} onClick={() => void create()}>
+        {t('session.create')}
       </Button>
     </Page>
   );

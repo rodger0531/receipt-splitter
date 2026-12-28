@@ -1,24 +1,25 @@
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { memberFromPerson, newReceipt } from '../../core/factory.ts';
+import { memberFromPerson } from '../../core/factory.ts';
 import { formatMoney } from '../../core/money.ts';
 import { needsCheck, sessionProgress } from '../../core/progress.ts';
-import { nextReviewAction, receiptStatus } from '../../core/session.ts';
-import type { Session } from '../../core/types.ts';
+import { isBlank, nextReviewAction, receiptStatus } from '../../core/session.ts';
+import type { Person, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { unscannedPhotos } from '../../storage/repo.ts';
 import { SaveErrors } from '../../app/SaveErrors.tsx';
 import { mutateSession, usePeople, useSession } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate, tripStepRoute } from '../../app/router.ts';
-import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
+import { addManualReceipt, scanInto, useAutoScan } from '../../app/scanFlow.ts';
 import { Page } from '../../app/Shell.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { Button, Card, CommitInput, dateInputClass, Field, Icon, IconButton, MemberChip, Select, Sheet, toast } from '../../components/ui.tsx';
-import { memberInUse, MissingSession, nextLabel, useSessionTrail, receiptTitle, sessionTotal, StatusBadge, Steps } from '../common.tsx';
+import { memberInUse, MissingSession, nextLabel, useSessionTrail, receiptTitle, sessionTotal, StatusBadge, tripName, TripSteps } from '../common.tsx';
+import { AddPerson } from '../people/PersonSheet.tsx';
 import { WhoPays } from './WhoPays.tsx';
 import { SessionMenu } from './SessionMenu.tsx';
-import { PayerChips } from './PayerChips.tsx';
+import { PayerChips, setPayer } from './PayerChips.tsx';
 import { ReturnsCard } from './Returns.tsx';
 
 export function SessionPage({ id }: { id: string }) {
@@ -27,7 +28,6 @@ export function SessionPage({ id }: { id: string }) {
   const trail = useSessionTrail(session, t, false);
   const [details, setDetails] = useState(false);
   const [menu, setMenu] = useState(false);
-  const adding = useRef(false);
   // A long press on the total: who pays today (a roulette, for fun).
   const [whoPays, setWhoPays] = useState(false);
   const press = useRef<number | undefined>(undefined);
@@ -44,26 +44,6 @@ export function SessionPage({ id }: { id: string }) {
   const total = sessionTotal(session);
   const progress = sessionProgress(session);
 
-  const scanPhotos = async (files: File[]) => {
-    for (const f of await addPhotos(id, files)) toast(t(f.key, { name: f.name }));
-    useAutoScan.getState().set(id);
-    navigate({ name: 'capture', id });
-  };
-  const addManual = async () => {
-    // One receipt per tap: a second tap while the first is saved does nothing.
-    if (adding.current) return;
-    adding.current = true;
-    try {
-      await addManualReceipt();
-    } finally {
-      adding.current = false;
-    }
-  };
-  const addManualReceipt = async () => {
-    const r = newReceipt({ section: 'manual', date: session.date });
-    if (!(await mutateSession(id, (s) => void s.receipts.push(r)))) return;
-    navigate({ name: 'receipt', id, receiptId: r.id });
-  };
   // One obvious next step, named on the main button: scan → check a receipt → assign → settle.
   const next = progress.next;
   const goNext = () =>
@@ -71,7 +51,7 @@ export function SessionPage({ id }: { id: string }) {
 
   return (
     <Page
-      title={session.name || t('session.new')}
+      title={tripName(session, t)}
       titleAction={<IconButton icon="edit" label={t('session.details')} onClick={() => setDetails(true)} />}
       back={{ name: 'home' }}
       trail={trail}
@@ -89,7 +69,7 @@ export function SessionPage({ id }: { id: string }) {
         </span>
       </div>
 
-      {session.receipts.length > 0 && <Steps progress={progress} t={t} />}
+      <TripSteps session={session} t={t} />
 
       <div className="flex items-baseline justify-between px-1 pt-1">
         <h2 className="text-sm font-semibold text-muted">{t('session.receipts')}</h2>
@@ -108,7 +88,7 @@ export function SessionPage({ id }: { id: string }) {
       {session.receipts.length === 0 && <p className="px-1 text-sm text-muted">{t('session.noReceipts')}</p>}
       {session.receipts.map((r, i) => {
         const st = receiptStatus(r);
-        const check = needsCheck(r) ? nextReviewAction(r) : null;
+        const check = needsCheck(r) || isBlank(r) ? nextReviewAction(r) : null;
         return (
           <Card key={r.id} tone={check ? 'warn' : 'plain'} className="flex flex-col gap-2">
             <button className="flex items-center justify-between gap-2 text-left" onClick={() => navigate({ name: 'receipt', id, receiptId: r.id })}>
@@ -128,11 +108,13 @@ export function SessionPage({ id }: { id: string }) {
                 onClick={() => navigate({ name: 'receipt', id, receiptId: r.id })}
               >
                 <span>
-                  {check.kind === 'unknown'
-                    ? t('receipt.next.unknown', { n: check.count })
-                    : check.kind === 'check'
-                      ? t('receipt.next.check', { n: check.count })
-                      : t('receipt.next.difference', { amount: formatMoney(check.difference, { sign: true }) })}
+                  {check.kind === 'empty'
+                    ? t('receipt.next.empty')
+                    : check.kind === 'unknown'
+                      ? t('receipt.next.unknown', { n: check.count })
+                      : check.kind === 'check'
+                        ? t('receipt.next.check', { n: check.count })
+                        : t('receipt.next.difference', { amount: formatMoney(check.difference, { sign: true }) })}
                 </span>
                 <Icon name="next" size={14} />
               </button>
@@ -142,17 +124,7 @@ export function SessionPage({ id }: { id: string }) {
                 {t('session.payer')}: {r.payment.parts.filter((p) => p.amount !== 0).map((p) => `${session.members.find((m) => m.personId === p.memberId)?.initials ?? '?'} ${formatMoney(p.amount)}`).join(' + ')}
               </div>
             ) : (
-              <PayerChips
-                session={session}
-                receipt={r}
-                onPick={(memberId) =>
-                  void mutateSession(id, (s) => {
-                    const target = s.receipts.find((x) => x.id === r.id)!;
-                    target.payment = { kind: 'single', memberId };
-                    target.paymentAuto = false;
-                  })
-                }
-              />
+              <PayerChips session={session} receipts={[r]} onPick={(memberId) => void setPayer(id, [r.id], memberId)} />
             )}
           </Card>
         );
@@ -178,12 +150,12 @@ export function SessionPage({ id }: { id: string }) {
 
       <div className="flex flex-wrap justify-center gap-1">
         {next !== 'scan' && (
-          <PhotoPicker className="min-h-11 px-3 text-sm text-link" onFiles={(f) => void scanPhotos(f)}>
+          <PhotoPicker className="min-h-11 px-3 text-sm text-link" onFiles={(f) => void scanInto(id, f)}>
             <Icon name="camera" size={16} />
             {t('session.addReceipt')}
           </PhotoPicker>
         )}
-        <Button variant="ghost" onClick={() => void addManual()}>
+        <Button variant="ghost" onClick={() => void addManualReceipt(session)}>
           {t('session.addManual')}
         </Button>
       </div>
@@ -191,14 +163,14 @@ export function SessionPage({ id }: { id: string }) {
       {/* The next step stays in reach at the bottom, however long the receipt list. */}
       <div className="sticky bottom-0 z-10 -mx-3 mt-auto flex flex-col gap-2 bg-page/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
         {next === 'scan' ? (
-          <PhotoPicker className="min-h-14 w-full bg-accent text-lg text-on-fill" onFiles={(f) => void scanPhotos(f)}>
+          <PhotoPicker className="min-h-14 w-full bg-accent text-lg text-on-fill" onFiles={(f) => void scanInto(id, f)}>
             <Icon name="camera" size={20} />
             {t('session.scan')}
           </PhotoPicker>
         ) : (
           <>
             {/* Lines can be assigned before every receipt is checked, and changed once ready to settle. */}
-            {next !== 'assign' && (
+            {next !== 'assign' && progress.lines > 0 && (
               <Button variant="secondary" size="lg" className="w-full" onClick={() => navigate({ name: 'assign', id })}>
                 {t('session.assign')}
               </Button>
@@ -223,6 +195,8 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
   const t = useT();
   const id = session.id;
   const others = usePeople()?.filter((p) => !p.archived && !session.members.some((m) => m.personId === p.id));
+  const addMember = (p: Person) =>
+    void mutateSession(id, (s) => (s.members.some((m) => m.personId === p.id) ? false : void s.members.push(memberFromPerson(p))));
   const removeMember = (personId: string, name: string) => {
     // Listed twice (an old backup): drop the extra copy only, even when the member is in use.
     if (session.members.filter((m) => m.personId === personId).length > 1) {
@@ -270,11 +244,12 @@ function DetailsSheet({ session, onClose }: { session: Session; onClose: () => v
               </span>
             ))}
             {others?.map((p) => (
-              <MemberChip key={p.id} member={p} dashed onClick={() => void mutateSession(id, (s) => void s.members.push(memberFromPerson(p)))} />
+              <MemberChip key={p.id} member={p} dashed onClick={() => addMember(p)} />
             ))}
           </div>
-          <p className="mt-1 text-xs text-muted">{t('session.addMember')}: {t('session.tapToAdd')}</p>
+          {!!others?.length && <p className="mt-1 text-xs text-muted">{t('session.tapToAdd')}</p>}
         </div>
+        <AddPerson label={t('session.addNew')} onAdded={addMember} />
         <Field label={t('session.defaultMember')} hint={t('session.defaultMemberHelp')}>
           {(fid) => (
             <Select

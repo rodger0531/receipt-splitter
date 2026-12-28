@@ -1,20 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { itemKey, unitPriceOf } from '../../core/items.ts';
 import { previousPrice, type PriceRecord } from '../../core/prices.ts';
 import { newId, newLine } from '../../core/factory.ts';
-import { formatMoney } from '../../core/money.ts';
-import { nextReviewAction, receiptStatus, suggestedSessionName } from '../../core/session.ts';
+import { formatMoney, parseMoney } from '../../core/money.ts';
+import { needsCheck as receiptNeedsCheck, sessionProgress } from '../../core/progress.ts';
+import { isBlank, nextReviewAction, receiptStatus, suggestedSessionName } from '../../core/session.ts';
 import type { LineKind, Receipt, ReceiptLine } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { rememberSkuName } from '../../storage/repo.ts';
 import { useFixFocus } from '../../app/fixFocus.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { useT, type T } from '../../app/i18n.ts';
-import { navigate } from '../../app/router.ts';
+import { navigate, tripStepRoute } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
-import { Badge, Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, MoneyInput, Select } from '../../components/ui.tsx';
-import { receiptTitle, StatusBadge, MissingSession, useSessionTrail } from '../common.tsx';
+import { Badge, Button, Card, CommitInput, confirmDialog, dateInputClass, Field, Icon, IconButton, inputClass, MoneyInput, Select } from '../../components/ui.tsx';
+import { nextLabel, receiptTitle, StatusBadge, MissingSession, TripSteps, useSessionTrail } from '../common.tsx';
 import { LineCrop } from './LineCrop.tsx';
 import { PaymentEditor } from './PaymentEditor.tsx';
 
@@ -24,6 +25,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
   const trail = useSessionTrail(session, t);
   const [flaggedFirst, setFlaggedFirst] = useState(true);
   const [open, setOpen] = useState<string | null>(() => target?.includes(':') ? target.slice(target.indexOf(':') + 1) : null);
+  const addTypedRef = useRef<() => void>(() => undefined); // see AddLine
   // Earlier prices of this receipt's items only (by key), not the whole history.
   const shown = session?.receipts.find((r) => r.id === receiptId);
   const keys = [...new Set(shown?.lines.flatMap((l) => (l.kind === 'item' ? [itemKey(l, shown.merchant)] : [])).filter((k): k is string => !!k) ?? [])].sort();
@@ -33,11 +35,17 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
   if (!session) return null;
   const index = session.receipts.findIndex((r) => r.id === receiptId);
   const receipt = session.receipts[index];
-  if (!receipt) return <Page title="—" trail={trail}>{null}</Page>;
+  if (!receipt) return (
+    <Page title="—" trail={trail}>
+      <p className="px-1 text-sm text-secondary">{t('receipt.missing')}</p>
+      <Button variant="primary" onClick={() => navigate({ name: 'session', id })}>{t('assign.backTrip')}</Button>
+    </Page>
+  );
   const st = receiptStatus(receipt);
   const edit = (recipe: (r: Receipt) => void, onRetrySaved?: () => void) =>
     mutateSession(id, (s) => {
-      const r = s.receipts.find((x) => x.id === receiptId)!;
+      const r = s.receipts.find((x) => x.id === receiptId);
+      if (!r) return false; // deleted meanwhile
       recipe(r);
       // An edit that breaks reconciliation (or adds an unconfirmed flag) reopens the receipt.
       if (r.reviewed && !receiptStatus(r).canMarkReviewed) r.reviewed = false;
@@ -65,6 +73,8 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
       if (s.name === before) s.name = suggestedSessionName(s) ?? s.name;
     }, { onRetrySaved });
 
+  // Sorting matters (and is offered) only while a line is flagged.
+  const anyFlagged = st.unconfirmedLines.length > 0;
   const lines = flaggedFirst ? [...receipt.lines].sort((a, b) => Number(b.review.flagged && !b.review.confirmed) - Number(a.review.flagged && !a.review.confirmed)) : receipt.lines;
   const items = receipt.lines.filter((l) => l.kind === 'item');
   // An item's price against the last trip it was bought on (a day before this receipt).
@@ -76,11 +86,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
     return previous && now !== null && now !== previous.unitPrice ? { previous, change: now - previous.unitPrice } : undefined;
   };
 
-  const addLine = () => {
-    const l = newLine({ description: '' });
-    void edit((r) => void r.lines.push(l));
-    setOpen(l.id);
-  };
+  const addLine = (line: ReceiptLine) => void edit((r) => void r.lines.push(line));
   const removeReceipt = async () => {
     if (!(await confirmDialog(t('receipt.deleteConfirm'), true))) return;
     if (!(await mutateSession(id, (s) => void (s.receipts = s.receipts.filter((r) => r.id !== receiptId))))) return; // not deleted: keep its photos
@@ -88,13 +94,19 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
     navigate({ name: 'session', id }, { replace: true });
   };
 
-  // Confirming a receipt goes on to the next one still to confirm, or to assigning once none is left.
-  const nextToReview = session.receipts.find((r) => r.id !== receiptId && !r.reviewed);
+  // Confirming a receipt goes on to the trip's next step: the next receipt with something to check, assigning, settling.
+  const canConfirm = st.canMarkReviewed && !isBlank(receipt);
+  const progress = sessionProgress(session);
   const confirmAndGo = async () => {
+    // What is being typed is saved first (a tap on a button need not leave the input).
+    (document.activeElement as HTMLElement | null)?.blur();
+    addTypedRef.current();
     if (!receipt.reviewed && !(await edit((r) => void (r.reviewed = true)))) return; // not saved: stay
-    navigate(nextToReview ? { name: 'receipt', id, receiptId: nextToReview.id } : { name: 'assign', id });
+    const saved = await db.sessions.get(id); // what was just typed may have left something to check here after all
+    if (saved) navigate(tripStepRoute(id, sessionProgress(saved)));
   };
-  const goLabel = nextToReview ? t('receipt.nextReceipt') : t('session.assign');
+  // Named even while this receipt cannot be confirmed yet: what comes after it.
+  const goLabel = progress.next !== 'review' ? nextLabel(progress, t) : t(session.receipts.some((r) => r.id !== receiptId && receiptNeedsCheck(r)) ? 'receipt.nextReceipt' : 'session.assign');
 
   const scrollTo = (elementId: string, focus = false) =>
     setTimeout(() => {
@@ -113,6 +125,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
 
   return (
     <Page title={receiptTitle(receipt, index, t)} trail={trail}>
+      <TripSteps session={session} at="review" t={t} />
       {/* A flagged reading is settled right here, one line at a time: its slice of the photo and the readings side by side. */}
       {focus && (action?.kind === 'check' || action?.kind === 'unknown') && (
         <FocusCheck
@@ -132,13 +145,15 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
         <Card tone={action.kind === 'done' ? 'done' : 'warn'} className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2" role="status">
             <span className={`text-sm font-medium ${action.kind === 'done' ? 'text-accent-deep' : 'text-warn-deep'}`}>
-              {action.kind === 'unknown'
-                ? t('receipt.next.unknown', { n: action.count })
-                : action.kind === 'difference'
-                  ? t('receipt.next.difference', { amount: formatMoney(action.difference, { sign: true }) })
-                  : action.kind === 'payer'
-                    ? t('receipt.next.payer')
-                    : t('receipt.next.done')}
+              {action.kind === 'empty'
+                ? t('receipt.next.emptyHelp')
+                : action.kind === 'unknown'
+                  ? t('receipt.next.unknown', { n: action.count })
+                  : action.kind === 'difference'
+                    ? t('receipt.next.difference', { amount: formatMoney(action.difference, { sign: true }) })
+                    : action.kind === 'payer'
+                      ? t('receipt.next.payer')
+                      : t('receipt.next.done')}
             </span>
             {action.kind === 'done' ? (
               <Button variant="primary" className="shrink-0" onClick={() => void confirmAndGo()}>
@@ -149,24 +164,26 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
               <Button
                 className="shrink-0"
                 onClick={() =>
-                  action.kind === 'unknown'
-                    ? goToLine(action.lineId)
-                    : action.kind === 'difference'
-                      ? action.suspect
-                        ? goToLine(action.suspect.lineId)
-                        : scrollTo('fix-total', true)
-                      : scrollTo('fix-payer')
+                  action.kind === 'empty'
+                    ? scrollTo('add-line', true)
+                    : action.kind === 'unknown'
+                      ? goToLine(action.lineId)
+                      : action.kind === 'difference'
+                        ? action.suspect
+                          ? goToLine(action.suspect.lineId)
+                          : scrollTo('fix-total', true)
+                        : scrollTo('fix-payer')
                 }
               >
-                {t('settle.goFix')}
+                {action.kind === 'empty' ? t('receipt.addLine') : t('settle.goFix')}
               </Button>
             )}
           </div>
           {action.kind === 'difference' && (
-            <div className="flex items-center justify-between gap-2 text-sm text-warn-deep">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-warn-deep">
               {action.suspect ? (
                 <>
-                  <span>
+                  <span className="grow basis-40">
                     {t('receipt.next.suspect', {
                       name: receipt.lines.find((l) => l.id === action.suspect!.lineId)?.description || '—',
                       amount: formatMoney(action.suspect.amount),
@@ -182,7 +199,16 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
                   </Button>
                 </>
               ) : (
-                <span>{t('receipt.next.checkTotal')}</span>
+                <>
+                  <span className="grow basis-40">{t('receipt.next.checkTotal')}</span>
+                  {/* A line that was missed, or a bill entered by its total alone: one line for the rest, to name or split as it is. */}
+                  <Button
+                    className="shrink-0"
+                    onClick={() => addLine(newLine({ kind: action.difference < 0 ? 'item' : 'discount', description: t(isBlank(receipt) ? 'line.wholeBill' : action.difference < 0 ? 'line.otherItems' : 'line.kind.discount'), amount: -action.difference }))}
+                  >
+                    {t(action.difference < 0 ? 'receipt.next.addRest' : 'receipt.next.addDiscount', { amount: formatMoney(Math.abs(action.difference)) })}
+                  </Button>
+                </>
               )}
             </div>
           )}
@@ -240,10 +266,12 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
         <ReconcileBanner receipt={receipt} t={t} />
       </Card>
 
-      <label className="flex items-center gap-2 px-1 text-sm">
-        <input type="checkbox" className="h-5 w-5" checked={flaggedFirst} onChange={(e) => setFlaggedFirst(e.target.checked)} />
-        {t('receipt.flaggedFirst')}
-      </label>
+      {anyFlagged && (
+        <label className="flex items-center gap-2 px-1 text-sm">
+          <input type="checkbox" className="h-5 w-5" checked={flaggedFirst} onChange={(e) => setFlaggedFirst(e.target.checked)} />
+          {t('receipt.flaggedFirst')}
+        </label>
+      )}
 
       <ul className="flex flex-col gap-2">
         {lines.map((l) => (
@@ -256,7 +284,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
               open={open === l.id}
               onToggle={() => setOpen(open === l.id ? null : l.id)}
               editLine={(recipe, onRetrySaved) => editLine(l.id, recipe, onRetrySaved)}
-              canMove={!flaggedFirst}
+              canMove={!flaggedFirst || !anyFlagged}
               onMove={(dir) =>
                 void edit((r) => {
                   const i = r.lines.findIndex((x) => x.id === l.id);
@@ -277,10 +305,9 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
           </li>
         ))}
       </ul>
-      <Button onClick={addLine}><Icon name="plus" size={16} />
-        {t('receipt.addLine')}</Button>
+      <AddLine count={receipt.lines.length} onAdd={addLine} addTypedRef={addTypedRef} t={t} />
 
-      <Card className="flex flex-col gap-2">
+      {receipt.adjustments.length > 0 && <Card className="flex flex-col gap-2">
         <h2 className="font-semibold">{t('receipt.adjustments')}</h2>
         {receipt.adjustments.map((a) => (
           <div key={a.id} className="grid grid-cols-[1fr_7rem_auto] items-end gap-2">
@@ -289,11 +316,11 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
             <IconButton icon="close" label={t('common.delete')} onClick={() => void edit((r) => void (r.adjustments = r.adjustments.filter((x) => x.id !== a.id)))} />
           </div>
         ))}
-        <Button variant="ghost" onClick={() => void edit((r) => void r.adjustments.push({ id: newId(), label: t('receipt.adjustments'), amount: 0, assignment: null }))}>
-          <Icon name="plus" size={16} />
-          {t('receipt.addAdjustment')}
-        </Button>
-      </Card>
+      </Card>}
+      <Button variant="ghost" className="self-center" onClick={() => void edit((r) => void r.adjustments.push({ id: newId(), label: t('receipt.adjustments'), amount: 0, assignment: null }))}>
+        <Icon name="plus" size={16} />
+        {t('receipt.addAdjustment')}
+      </Button>
 
       <div id="fix-payer" className="scroll-mt-20">
       <PaymentEditor
@@ -311,17 +338,68 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
       />
       </div>
 
-      {/* Confirms the receipt (when it can be) and goes on: to the next receipt to confirm, else to assigning. */}
-      <Button variant="primary" disabled={!receipt.reviewed && !st.canMarkReviewed} onClick={() => void confirmAndGo()}>
+      {/* Confirms the receipt (when it can be) and goes on to the trip's next step. */}
+      <Button variant="primary" size="lg" disabled={!canConfirm} onClick={() => void confirmAndGo()}>
         <Icon name="check" size={16} />
         {goLabel}
       </Button>
-      {!receipt.reviewed && !st.canMarkReviewed && <p className="px-1 text-[13px] text-secondary">{t('receipt.reviewBlocked')}</p>}
+      {!canConfirm && !isBlank(receipt) && <p className="px-1 text-[13px] text-secondary">{t('receipt.reviewBlocked')}</p>}
       {receipt.reviewed && <Button onClick={() => void edit((r) => void (r.reviewed = false))}>{t('receipt.reopen')}</Button>}
       <Button variant="danger" onClick={() => void removeReceipt()}>
         {t('common.delete')}
       </Button>
     </Page>
+  );
+}
+
+/**
+ * A line typed in one go: name, amount, Enter, and the next. Either may be missing, to be filled in on the line.
+ * `addTypedRef`: adds a line typed in full but not entered, before the page goes on. Leaving the page does so too. (Not
+ * leaving the inputs, as elsewhere: the new row would move the button being pressed from under the pointer.)
+ */
+function AddLine({ count, onAdd, addTypedRef, t }: { count: number; onAdd: (line: ReceiptLine) => void; addTypedRef: RefObject<() => void>; t: T }) {
+  const [name, setName] = useState('');
+  const [text, setText] = useState('');
+  const form = useRef<HTMLFormElement>(null);
+  const first = useRef<HTMLInputElement>(null);
+  const amount = parseMoney(text);
+  const bad = text.trim() !== '' && amount === null;
+  // Each line added pushes this form down: while it is being typed in, keep it above the keyboard (which only the
+  // visual viewport knows about on an iPhone).
+  useEffect(() => {
+    const el = form.current;
+    if (!el?.contains(document.activeElement)) return;
+    const view = window.visualViewport;
+    const hidden = el.getBoundingClientRect().bottom + 16 - (view ? view.offsetTop + view.height : window.innerHeight);
+    if (hidden > 0) window.scrollBy(0, hidden);
+  }, [count]);
+  const add = () => {
+    onAdd(newLine({ kind: amount !== null && amount < 0 ? 'discount' : 'item', description: name.trim(), amount }));
+    setName('');
+    setText('');
+  };
+  useEffect(() => {
+    addTypedRef.current = () => void (name.trim() && amount !== null && add());
+  });
+  useEffect(() => () => addTypedRef.current(), [addTypedRef]);
+  return (
+    <form
+      ref={form}
+      id="add-line"
+      aria-label={t('receipt.addLine')}
+      className="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-end gap-2 rounded-card bg-card p-3 ring-1 ring-line"
+      onSubmit={(e) => {
+        e.preventDefault();
+        first.current?.focus(); // phones keep the keyboard up for the next line
+        if (!bad && (name.trim() || amount !== null)) add();
+      }}
+    >
+      <Field label={t('line.description')}>{(id) => <input ref={first} id={id} className={inputClass} value={name} maxLength={200} autoComplete="off" onChange={(e) => setName(e.target.value)} />}</Field>
+      <Field label={t('line.amount')}>
+        {(id) => <input id={id} className={`${inputClass} text-right tabular-nums`} inputMode="decimal" enterKeyHint="done" aria-invalid={bad} value={text} autoComplete="off" onChange={(e) => setText(e.target.value)} />}
+      </Field>
+      <IconButton type="submit" icon="plus" variant="secondary" small label={t('receipt.addLine')} disabled={bad || (!name.trim() && amount === null)} />
+    </form>
   );
 }
 

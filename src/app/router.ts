@@ -1,5 +1,6 @@
 // Minimal hash router (GitHub Pages has no server-side routing).
 import type { ProgressView } from '../core/overview.ts';
+import type { Step } from '../core/progress.ts';
 import { useSyncExternalStore } from 'react';
 
 export type Route =
@@ -14,10 +15,11 @@ export type Route =
   | { name: 'assign'; id: string; focus?: string }
   | { name: 'settle'; id: string };
 
-export function tripStepRoute(id: string, progress: Pick<ProgressView, 'next' | 'toCheck'>): Route {
-  if (progress.next === 'scan') return { name: 'capture', id };
-  if (progress.next === 'review' && progress.toCheck) return { name: 'receipt', id, receiptId: progress.toCheck.id };
-  return { name: progress.next === 'assign' ? 'assign' : 'settle', id };
+/** Where a trip's step is done; by default its next one. With nothing to check, that is the trip's page (its receipts). */
+export function tripStepRoute(id: string, progress: Pick<ProgressView, 'next' | 'toCheck'>, step: Step = progress.next): Route {
+  if (step === 'scan') return { name: 'capture', id };
+  if (step === 'review') return progress.toCheck ? { name: 'receipt', id, receiptId: progress.toCheck.id } : { name: 'session', id };
+  return { name: step, id };
 }
 
 export function parseRoute(hash: string): Route {

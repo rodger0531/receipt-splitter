@@ -25,21 +25,35 @@ async function seedPeopleAndSession(page: Page, opts: { defaultR?: boolean; memb
   await expect(page.getByText('家用', { exact: true })).toBeVisible();
   await page.goto('./#/new');
   for (const name of opts.members ?? ['R', 'J']) await page.getByRole('button', { name, exact: true }).click();
-  if (opts.defaultR) await page.getByLabel('預設成員').selectOption({ label: 'R' });
+  if (opts.defaultR) {
+    await page.locator('summary', { hasText: '預設成員' }).click();
+    await page.getByLabel('預設成員').selectOption({ label: 'R' });
+  }
   await page.getByLabel('名稱').fill('E2E trip');
   await page.getByRole('button', { name: '建立' }).click();
   await expect(page.getByRole('heading', { name: 'E2E trip' })).toBeVisible();
 }
 
+/** Name, amount, Enter: the form empties for the next line. */
 async function addLine(page: Page, description: string, amount: string) {
-  await page.getByRole('button', { name: '新增品項' }).click();
-  const card = page.locator('li').filter({ has: page.getByLabel('品名') }).last();
-  await card.getByLabel('品名').fill(description);
-  await card.getByLabel('品名').blur();
-  await card.getByLabel('金額', { exact: true }).fill(amount);
-  await card.getByLabel('金額', { exact: true }).blur();
-  await expect(page.getByText(description, { exact: true }).first()).toBeVisible();
+  const form = page.getByRole('form', { name: '新增品項' });
+  await form.getByLabel('品名').fill(description);
+  await form.getByLabel('金額').fill(amount);
+  await form.getByLabel('金額').press('Enter');
+  await expect(form.getByLabel('品名')).toHaveValue('');
+  await expect(form.getByLabel('品名')).toBeFocused();
+  await expect(line(page, description)).toBeVisible();
 }
+
+/** A line's row on its receipt; opened, its fields are inside it. */
+const line = (page: Page, description: string) => page.locator('li[id^="line-"]').filter({ hasText: description });
+const openLine = (page: Page, description: string) => line(page, description).getByRole('button', { name: description }).first().click();
+
+/** The four steps on top of a trip's pages. */
+const steps = (page: Page) => page.getByRole('list', { name: '進度' });
+
+/** The payer of a receipt (or of several at once), where it is asked. */
+const payer = (page: Page, name: string) => page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name, exact: true });
 
 test('manual receipt: enter, review, assign, settle, survive reload, no network', async ({ page }) => {
   const noExternal = guardNetwork(page);
@@ -126,7 +140,7 @@ test('manual receipt: enter, review, assign, settle, survive reload, no network'
   await expect(j).toHaveAccessibleDescription('1/1');
   // 衛生紙 → J; 櫻桃 stays with the default member R.
   await expect(page.getByText('預設給 R')).toBeVisible();
-  await expect(page.getByRole('button', { name: /其餘給/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /其餘.*項給/ })).toHaveCount(0);
   await page.getByRole('button', { name: '分配合計' }).click();
   await expect(page.getByRole('dialog')).toContainText('NT$399');
   await page.keyboard.press('Escape');
@@ -187,46 +201,188 @@ test('home: the backup reminder sits below the sessions', async ({ page }) => {
   expect((await reminder.boundingBox())!.y).toBeGreaterThan((await session.boundingBox())!.y);
 });
 
-test('quick start: photo from the home screen → scanned, added, assign → share', async ({ page }) => {
+test('first trip, all from Home: names, a photo, who paid, everyone → share; the next one starts from there', async ({ page }) => {
   test.setTimeout(240_000);
   const noExternal = guardNetwork(page);
   const logs: string[] = [];
   page.on('console', (m) => logs.push(m.text()));
-  await page.goto('./#/people');
-  await page.getByRole('button', { name: /新增 R、J、C/ }).click();
-  await expect(page.getByText('家用', { exact: true })).toBeVisible();
   await page.goto('./');
-  // One tap on 選擇照片 in the 拍照分帳 card opens the picker; choosing the photo starts everything else.
-  await page.locator('label', { hasText: '選擇照片' }).locator('input[type=file]').setInputFiles(receiptImage);
+  // An empty app asks for names first, and only then for a photo.
+  const picker = page.locator('label', { hasText: '選擇照片' }).locator('input[type=file]');
+  await expect(picker).toBeDisabled();
+  const name = page.getByLabel('加入每個人，記得包含自己');
+  for (const person of ['Rodger', '陳美玲', 'Ray']) {
+    await name.fill(person);
+    await name.press('Enter');
+    await expect(page.getByRole('button', { name: `編輯 ${person}` })).toBeVisible();
+    await expect(name).toHaveValue('');
+    await expect(name).toBeFocused();
+  }
+  // Their initials come from the names; a second R gets a longer one.
+  await expect(page.getByRole('button', { name: '編輯 陳美玲' })).toContainText('玲');
+  await expect(page.getByRole('button', { name: '編輯 Ray' })).toContainText('RA');
+  // One tap on 選擇照片 opens the picker; choosing the photo starts everything else.
+  await picker.setInputFiles(receiptImage);
   // A clean scan (total matches) is added at once; the page stays, with the session named after the receipt, until
   // 分配品項 is tapped.
   await expect(page.getByText('已加入 1 張收據')).toBeVisible({ timeout: 200_000 });
   await expect(page.getByLabel('名稱')).toHaveValue('Costco 10/07');
-  await page.getByRole('button', { name: '分配品項' }).click();
+  await payer(page, 'Rodger').click();
+  // The main button is the trip's next step: a flagged reading first (whether there is one depends on the scan).
+  const check = page.getByRole('button', { name: '確認賣場收據' });
+  if (await check.isVisible()) {
+    await check.click();
+    for (const b of await page.getByRole('button', { name: /^正確:/ }).all()) await b.click();
+  }
+  await page.getByRole('button', { name: /^分配品項/ }).last().click();
   await expect(page.getByRole('heading', { name: '分配' })).toBeVisible();
   await expect(page.getByText('超能量電池').first()).toBeVisible();
   // PaddleOCR read the text (not the Tesseract fallback).
   expect(logs.filter((l) => l.startsWith('PaddleOCR'))).toEqual([expect.stringMatching(/^PaddleOCR ready/)]);
-  // Everything to J, then settle.
-  await page.getByRole('button', { name: /其餘給/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'J', exact: true }).click();
-  await expect(page.getByText(/4 項 → J/)).toBeVisible();
+  // Everything between everyone, in two taps; undone in one, and done again.
+  await expect(page.getByText('點選每一項是誰的')).toBeVisible();
+  const everyone = async () => {
+    await page.getByRole('button', { name: /其餘 4 項給/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '全部人平分' }).click();
+    await expect(page.getByText('已變更 4 筆分配')).toBeVisible();
+  };
+  await everyone();
+  await page.getByRole('button', { name: '復原', exact: true }).click();
+  await expect(steps(page)).toContainText('分配 0/4');
+  await everyone();
+  // Nothing left to ask: Settle shows the result at once.
   await page.getByRole('button', { name: '結算', exact: true }).click();
-  // First session ever: no payer to reuse, so it is asked for right here.
-  await page.getByRole('radiogroup', { name: '付款人' }).getByRole('button', { name: 'R', exact: true }).click();
-  // Unconfirmed OCR readings block sharing: confirm the flagged line, then come back.
-  // (Whether the scan flags a line depends on the OCR reading; confirm any that are.)
-  const toCheck = page.getByText(/還有 \d+ 個品項待確認/);
-  if (await toCheck.isVisible().catch(() => false)) {
-    await page.getByRole('button', { name: '前往' }).click();
-    for (const b of await page.getByRole('button', { name: /^正確:/ }).all()) await b.click();
-    await page.getByRole('button', { name: '返回' }).click();
-    await page.getByRole('button', { name: /結算/ }).click();
-  }
-  await expect(page.locator('pre')).toContainText('👤 J｜應付 NT$2,296');
-  await expect(page.locator('pre')).toContainText('・台灣松阪豬肉 1,211');
-  await expect(page.getByRole('button', { name: '複製摘要' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '2 筆待付款' })).toBeVisible();
+  await expect(page.locator('pre')).toContainText('👤 Ray｜應付 NT$765');
+  await expect(page.locator('pre')).toContainText('・台灣松阪豬肉 1,211 ÷3');
+  await page.getByRole('button', { name: '標記 Ray → Rodger 已轉帳' }).click();
+  // Settled receipts count as checked, so their prices are kept.
+  await page.goto('./#/settings');
+  await expect(page.getByText('已確認收據中 4 個品項的價格')).toBeVisible();
+
+  // The next trip: same people, one tap; the same receipt again is asked about; last time's payer needs only a confirmation.
+  // (On a fresh page: WebKit's WASM compiler can crash when the OCR engine is loaded twice in one.)
+  await page.goto('./');
+  await page.reload();
+  await expect(page.getByText('沿用上次的成員')).toBeVisible();
+  await picker.setInputFiles(receiptImage);
+  await page.getByRole('checkbox', { name: '仍要加入這張收據' }).check({ timeout: 100_000 });
+  await page.getByRole('button', { name: '加入分帳' }).click();
+  await expect(page.getByText('已加入 1 張收據')).toBeVisible();
+  await expect(page.getByText('建議', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '確認', exact: true }).click();
+  await expect(page.getByText('建議', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: /^分配品項/ }).click();
+  await expect(page.getByText('點選每一項是誰的')).toHaveCount(0); // known by now
+  await page.getByRole('button', { name: '全部套用' }).click();
+  await page.getByRole('button', { name: '結算', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '2 筆待付款' })).toBeVisible();
   noExternal();
+});
+
+test('a bill typed by its total alone, and several receipts paid by one person', async ({ page }) => {
+  await seedPeopleAndSession(page, { members: ['R', 'J', 'C'] });
+  // A receipt with nothing on it says so, here and on Home, instead of passing for a finished trip.
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await expect(page.getByText('請輸入品項，或只填收據總金額')).toBeVisible();
+  await page.goto('./#/');
+  await page.getByRole('button', { name: '繼續：新增品項' }).click();
+  await page.getByLabel('收據總金額').fill('900');
+  await page.getByLabel('收據總金額').blur();
+  await page.getByRole('button', { name: '補一個 NT$900 的品項' }).click();
+  await expect(page.getByRole('status').getByText('與總額相符')).toBeVisible();
+  await expect(line(page, '整張收據')).toContainText('NT$900');
+  await page.getByRole('button', { name: '返回' }).click();
+  // The second one, line by line: a minus is a discount, and a line typed but not entered counts when the page goes on,
+  // or is left.
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await addLine(page, '蛋糕', '330');
+  await addLine(page, '折抵', '-60');
+  await expect(line(page, '折抵')).toContainText('折扣');
+  const form = page.getByRole('form', { name: '新增品項' });
+  await form.getByLabel('品名').fill('咖啡');
+  await form.getByLabel('金額').fill('30');
+  await page.getByRole('button', { name: /^分配品項/ }).last().click();
+  await expect(page.getByRole('heading', { level: 1, name: '分配' })).toBeVisible();
+  await expect(page.getByText('咖啡', { exact: true })).toBeVisible();
+  await page.goBack();
+  await form.getByLabel('品名').fill('餅乾');
+  await form.getByLabel('金額').fill('60');
+  await page.getByRole('button', { name: '返回' }).click();
+  await expect(page.getByTestId('session-total')).toContainText('NT$1,260');
+  await page.getByRole('button', { name: /^分配品項/ }).click();
+  await page.getByRole('button', { name: /其餘 5 項給/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '全部人平分' }).click();
+  await page.getByRole('button', { name: '結算', exact: true }).click();
+  // One question for both receipts; or one for each.
+  await expect(page.getByText('這 2 張收據由同一人付款嗎？')).toBeVisible();
+  await page.getByRole('button', { name: '不是，由不同人付款' }).click();
+  await expect(page.getByRole('radiogroup', { name: '付款人' })).toHaveCount(2);
+  await page.reload();
+  await payer(page, 'J').click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'R → J' })).toContainText('NT$420');
+  await expect(page.getByRole('listitem').filter({ hasText: 'C → J' })).toContainText('NT$420');
+});
+
+test('the steps lead anywhere in a trip; someone new joins from the trip itself; a receipt that is gone says so', async ({ page }) => {
+  await seedPeopleAndSession(page);
+  const tripUrl = page.url();
+  // Before the first receipt, only scanning.
+  await expect(steps(page).getByRole('link')).toHaveText(['1拍照']);
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  await addLine(page, '鮮奶', '100');
+  await expect(steps(page).getByRole('listitem').filter({ hasText: '確認' })).toHaveAttribute('aria-current', 'step');
+  await steps(page).getByRole('link', { name: '結算' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '結算' })).toBeVisible();
+  await steps(page).getByRole('link', { name: /分配/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '分配' })).toBeVisible();
+  await steps(page).getByRole('link', { name: '拍照' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '拍照辨識' })).toBeVisible();
+  await steps(page).getByRole('link', { name: '確認' }).click(); // nothing to check: the trip, with its receipts
+  await expect(page.getByRole('heading', { level: 1, name: 'E2E trip' })).toBeVisible();
+
+  await page.getByRole('button', { name: '分帳資訊' }).click();
+  const details = page.getByRole('dialog', { name: '分帳資訊' });
+  await details.getByLabel('加入新的人').fill('Zoe');
+  await details.getByLabel('加入新的人').press('Enter');
+  await expect(details.getByRole('button', { name: '刪除 Zoe' })).toBeVisible();
+  // A name already in People is that person, not a second one.
+  await details.getByLabel('加入新的人').fill('c');
+  await details.getByRole('button', { name: '新增', exact: true }).click();
+  await expect(details.getByRole('button', { name: '刪除 C' })).toBeVisible();
+  await page.goto('./#/people');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Zoe' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '編輯', exact: true })).toHaveCount(5);
+
+  await page.goto(`${tripUrl}/r/gone`);
+  await expect(page.getByText('這張收據已經不在這筆分帳裡。')).toBeVisible();
+  await page.getByRole('button', { name: '回到分帳' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'E2E trip' })).toBeVisible();
+});
+
+test('home with many trips: the unpaid one first, older ones folded, and a backup in one tap', async ({ page }) => {
+  const members = ['R', 'J'].map((id) => ({ personId: id, name: id, initials: id, color: '#0f766e' }));
+  const sessions = Array.from({ length: 13 }, (_, i) => {
+    const at = `2026-11-${String(i + 10)}T00:00:00.000Z`;
+    const line = { id: `l${i}`, kind: 'item', description: '鮮奶', sku: null, quantity: 1, unitPrice: null, amount: 10000, appliesTo: null, review: { flagged: false, issues: [], confirmed: false, alternatives: [] }, source: null, assignment: { origin: 'manual', allocation: { kind: 'sole', memberId: 'J' } } };
+    const receipt = { id: `r${i}`, section: 'manual', merchant: 'Costco', date: null, lines: [line], adjustments: [], payment: { kind: 'single', memberId: 'R' }, printedTotal: 10000, totalEvidence: [], checks: [], warnings: [], photos: [], reviewed: true };
+    // All paid but the oldest.
+    return { id: `s${i}`, schemaVersion: 1, createdAt: at, updatedAt: at, name: `Trip ${i}`, date: at.slice(0, 10), currency: 'TWD', members, defaultMemberId: null, receipts: [receipt], ...(i ? { paidTransfers: [{ from: 'J', to: 'R', amount: 10000 }] } : {}) };
+  });
+  await page.goto('./#/settings');
+  await page.locator('input[type=file][accept*=json]').setInputFiles({ name: 'many.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'receipt-splitter-backup', version: 1, exportedAt: 'x', people: [], presets: [], sessions, skuNames: [] })) });
+  await page.getByRole('button', { name: '合併' }).click();
+  await expect(page.getByText('已還原。')).toBeVisible();
+  await page.goto('./#/');
+  const trips = page.getByRole('main').getByRole('listitem').filter({ hasText: /^Trip/ });
+  await expect(trips).toHaveCount(10);
+  await expect(trips.first()).toContainText('Trip 0J → R NT$1001 筆待付款');
+  await expect(trips.nth(1)).toContainText('Trip 12');
+  await page.getByRole('button', { name: '顯示其他 3 筆' }).click();
+  await expect(trips).toHaveCount(13);
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '立即備份' }).click()]);
+  expect(JSON.parse(readFileSync(await backup.path(), 'utf8')).sessions).toHaveLength(13);
+  await expect(page.getByRole('button', { name: '立即備份' })).toHaveCount(0);
 });
 
 test('a HEIC photo (iPhone) is decoded where the browser cannot, from the app\'s own copy of libheif, and scanned', async ({ page }) => {
@@ -318,7 +474,7 @@ test('works offline after the first load', async ({ page, context }) => {
   await expect.poll(() => page.evaluate(async () => (await (await caches.open('ocr-paddle')).keys()).length), { timeout: 60_000 }).toBe(paddleFiles.length);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByRole('button', { name: /新增分帳/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '開始分帳' })).toBeVisible();
   await seedPeopleAndSession(page);
   await expect(page.getByText('離線中')).toBeVisible();
   // The lazily loaded capture page and the OCR assets are precached.
@@ -386,9 +542,10 @@ test('e-invoice QR codes: another shop\'s invoice becomes the receipt', async ({
   await page.getByLabel('商店').blur();
   await expect(page.getByRole('heading', { name: /巷口超市/ })).toBeVisible();
   // In a new session the same invoice needs an explicit override before it can be added.
+  // (Straight from the new session's own photo button: the session is made on the way. On a fresh page, as above.)
   await page.goto('./#/new');
+  await page.reload();
   await page.getByRole('button', { name: 'R', exact: true }).click();
-  await page.getByRole('button', { name: '建立' }).click();
   await page.locator('label', { hasText: '拍照辨識' }).locator('input[type=file]').setInputFiles(invoiceImage);
   await expect(page.getByText(/可能與.*重複/)).toBeVisible({ timeout: 45_000 });
   await expect(page.getByRole('button', { name: '加入分帳' })).toBeDisabled();
@@ -413,14 +570,13 @@ test('assign: reset all; home: a long press on a session opens its menu without 
   await expect(page.getByRole('button', { name: '全部重設' })).toHaveCount(0); // nothing to reset yet
   await row('衛生紙').getByRole('button', { name: 'J', exact: true }).click();
   await row('櫻桃').getByRole('button', { name: 'R', exact: true }).click();
-  await expect(page.getByText('已分配 2 / 2 項')).toBeVisible();
   await page.getByLabel('篩選品項').selectOption('unassigned');
   await expect(page.getByText('全部分配完成')).toBeVisible();
   await page.getByRole('button', { name: '查看全部' }).click();
   await page.getByRole('button', { name: '更多' }).click();
   await page.getByRole('button', { name: '全部重設' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '確認' }).click();
-  await expect(page.getByText('已分配 0 / 2 項')).toBeVisible();
+  await expect(steps(page)).toContainText('分配 0/2');
   await expect(row('衛生紙').getByRole('button', { name: 'J', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
   await page.evaluate(() => scrollTo(0, 0)); // on a short screen (iPhone) the bar shows the title until the top
@@ -488,8 +644,8 @@ test('across trips: suggested splits, price changes, a return, and monthly spend
   await expect(page.getByText('2 項可依過去的分法套用')).toBeVisible();
   await expect(row('鮮奶')).toContainText('建議：J（上次）');
   await page.getByRole('button', { name: '全部套用' }).click();
-  await expect(page.getByText('已分配 2 / 2 項')).toBeVisible();
   await expect(row('鮮奶')).toContainText('歸 J');
+  await expect(page.getByText('已變更 2 筆分配')).toBeVisible();
 
   // Return the shared 洗衣精 from Trip 2: R got the refund and passes on J's half.
   await page.getByRole('button', { name: '返回' }).click();
@@ -719,7 +875,7 @@ test('a page whose code failed to load shows the error, and loads once left and 
 
   blocked = false;
   await page.getByRole('alert').getByRole('button', { name: '首頁' }).click();
-  await expect(page.getByRole('button', { name: '新增分帳（自選成員）' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '開始分帳' })).toBeVisible();
   await page.getByRole('button', { name: '設定' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
 });
@@ -728,7 +884,7 @@ test('home: resume goes straight to capture, trip menus open by keyboard, and qu
   await seedPeopleAndSession(page);
   await page.goto('./#/');
   const item = page.getByRole('listitem').filter({ hasText: 'E2E trip' });
-  await item.getByRole('button', { name: /的行程選單/ }).press('Enter');
+  await item.getByRole('button', { name: /的更多操作/ }).press('Enter');
   const menu = page.getByRole('dialog', { name: 'E2E trip' });
   await expect(menu.getByRole('button', { name: '複製一份' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -740,8 +896,12 @@ test('home: resume goes straight to capture, trip menus open by keyboard, and qu
   const form = page.getByRole('dialog', { name: '快速記帳' });
   await form.getByLabel('支出名稱').fill('停車');
   await form.getByLabel('金額').fill('100');
-  await form.getByLabel('誰先付？').selectOption({ label: 'R (R)' });
-  for (const person of ['J', 'C']) await form.getByRole('button', { name: person, exact: true }).click();
+  // The last trip's people share it to begin with (R, J): here J and C do, and R paid.
+  const share = form.getByRole('group', { name: '分攤成員' });
+  await expect(share.getByRole('button', { pressed: true })).toHaveText(['JJ', 'RR']);
+  for (const person of ['R', 'C']) await share.getByRole('button', { name: person, exact: true }).click();
+  await expect(form.getByRole('button', { name: '儲存並結算' })).toBeDisabled(); // nobody paid yet
+  await form.getByRole('group', { name: '誰先付？' }).getByRole('button', { name: 'R', exact: true }).click();
   await form.getByRole('button', { name: '儲存並結算' }).click();
   await expect(page.getByRole('heading', { name: '2 筆待付款' })).toBeVisible();
   await expect(page.getByText('NT$50', { exact: true }).first()).toBeVisible();
@@ -766,14 +926,13 @@ test('settlement blockers focus the missing amount, then its assignment', async 
   await seedPeopleAndSession(page);
   const tripUrl = page.url();
   await page.getByRole('button', { name: '手動新增收據' }).click();
-  await page.getByRole('button', { name: '新增品項' }).click();
-  const description = page.getByLabel('品名');
-  await description.fill('測試品項');
-  await description.blur();
+  const form = page.getByRole('form', { name: '新增品項' });
+  await form.getByLabel('品名').fill('測試品項'); // the amount later
+  await form.getByRole('button', { name: '新增品項' }).click();
   await expect(page.getByRole('button', { name: /測試品項.*金額未知/ })).toBeVisible();
   await page.goto(`${tripUrl}/settle`);
   await page.getByRole('button', { name: '前往', exact: true }).click();
-  const amount = page.getByLabel('金額', { exact: true });
+  const amount = line(page, '測試品項').getByLabel('金額', { exact: true });
   await expect(amount).toBeFocused();
   await amount.fill('60');
   await amount.blur();
@@ -788,6 +947,7 @@ test('assign: quantity splits, saved rules, and undoing a bulk assignment', asyn
   await page.getByRole('button', { name: '手動新增收據' }).click();
   await addLine(page, '瓶裝飲料', '60');
   const receiptUrl = page.url();
+  await openLine(page, '瓶裝飲料');
   await page.getByLabel('數量', { exact: true }).fill('6');
   await page.getByLabel('數量', { exact: true }).blur();
   await page.getByLabel('商品編號', { exact: true }).fill('1234');
@@ -830,7 +990,7 @@ test('assign: quantity splits, saved rules, and undoing a bulk assignment', asyn
   await expect(quantity).toHaveValue('5');
   await page.goto(assignUrl);
   await page.getByLabel('篩選品項').selectOption('unassigned');
-  await expect(page.getByText('已分配 0 / 2 項')).toBeVisible();
+  await expect(steps(page)).toContainText('分配 0/2');
   await expect(drinks).toContainText('請修正此品項的分配方式');
   await page.getByRole('button', { name: '分配合計', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('合計不含無效分配');
@@ -903,9 +1063,11 @@ test('trip details: retry a failed save inside the modal and show the saved name
 test('receipt amount: keep a failed draft and show the saved sign after retry', async ({ page }) => {
   await seedPeopleAndSession(page);
   await page.getByRole('button', { name: '手動新增收據' }).click();
-  await page.getByRole('button', { name: '新增品項' }).click();
+  await addLine(page, '折價券', '10');
+  await openLine(page, '折價券');
   await page.getByLabel('類別').selectOption('coupon');
-  const amount = page.getByLabel('金額', { exact: true });
+  const amount = line(page, '折價券').getByLabel('金額', { exact: true });
+  await expect(amount).toHaveValue('-10');
   await failNextTripSave(page);
   await amount.fill('20');
   await amount.blur();
@@ -935,7 +1097,8 @@ test('receipt: Back saves the amount being typed, a full-width quantity counts, 
   const receiptUrl = page.url();
   await addLine(page, '鮮奶', '100');
   await expect(page.getByRole('button', { name: /鮮奶.*NT\$100/ })).toBeVisible(); // saved
-  await page.getByLabel('金額', { exact: true }).fill('250');
+  await openLine(page, '鮮奶');
+  await line(page, '鮮奶').getByLabel('金額', { exact: true }).fill('250');
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'E2E trip' })).toBeVisible();
   await expect(page.getByTestId('session-total')).toContainText('NT$250');
@@ -983,15 +1146,11 @@ test('a session that cannot be saved says so, and a message shows above an open 
 });
 
 test('first session keeps the name and date while adding a person inline', async ({ page }) => {
-  await page.goto('./');
-  await page.getByRole('button', { name: /新增分帳/ }).click();
+  await page.goto('./#/new');
   await page.getByLabel('名稱').fill('Lunch');
   await page.getByLabel('日期').fill('2026-11-08');
-  await page.getByRole('button', { name: '新增成員' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('名稱').fill('Mei');
-  await dialog.getByLabel('代號').fill('M');
-  await dialog.getByRole('button', { name: '儲存' }).click();
+  await page.getByLabel('加入新的人').fill('Mei');
+  await page.getByRole('button', { name: '新增', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Mei' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('名稱')).toHaveValue('Lunch');
   await expect(page.getByLabel('日期')).toHaveValue('2026-11-08');
@@ -1061,6 +1220,7 @@ test('new session keeps active selections when another tab archives the default 
   await page.goto('./#/new');
   await page.getByLabel('名稱').fill('Draft trip');
   for (const name of ['R', 'J']) await page.getByRole('button', { name, exact: true }).click();
+  await page.locator('summary', { hasText: '預設成員' }).click();
   await page.getByLabel('預設成員').selectOption({ label: 'R' });
 
   const other = await context.newPage();

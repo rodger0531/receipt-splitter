@@ -2,6 +2,8 @@
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { isTransferPaid, sessionProgress, setTransferPaid, unpaidFirst } from '../../src/core/progress.ts';
+import { confirmReceipts } from '../../src/core/session.ts';
+import { tripStepRoute } from '../../src/app/router.ts';
 import { settleSession } from '../../src/core/settle.ts';
 import type { Member } from '../../src/core/types.ts';
 import { sessionSchema } from '../../src/storage/schemas.ts';
@@ -29,6 +31,48 @@ describe('next step', () => {
     const withDefault = sessionProgress(newSession({ members, defaultMemberId: 'R', receipts: [r] }));
     expect(withDefault).toMatchObject({ next: 'settle', unassigned: 0, picked: 1, lines: 2, settled: true });
   });
+});
+
+describe('a receipt with nothing on it yet', () => {
+  const real = () => newReceipt({ printedTotal: 5000, lines: [newLine({ amount: 5000, assignment: sole('J') })], payment: { kind: 'single', memberId: 'R' } });
+  test('alone, it is what to do next, not a finished trip', () => {
+    const blank = newReceipt();
+    const p = sessionProgress(newSession({ members, receipts: [blank] }));
+    expect(p).toMatchObject({ next: 'review', checked: 0, settled: false });
+    expect(tripStepRoute('s', p)).toEqual({ name: 'receipt', id: 's', receiptId: blank.id });
+  });
+  test('left blank beside a real one, it holds nothing up', () => {
+    expect(sessionProgress(newSession({ members, receipts: [newReceipt(), real()] }))).toMatchObject({ next: 'settle', toCheck: null, settled: true });
+  });
+});
+
+describe('a default member covering every line', () => {
+  const trip = (payment: { kind: 'single'; memberId: string } | null = null) =>
+    newSession({ members, defaultMemberId: 'R', receipts: [newReceipt({ printedTotal: 5000, lines: [newLine({ amount: 3000 }), newLine({ amount: 2000 })], payment })] });
+  test('leads to Assign until someone picks a line, and never blocks settling', () => {
+    const s = trip({ kind: 'single', memberId: 'J' });
+    expect(sessionProgress(s)).toMatchObject({ next: 'assign', unassigned: 0, settled: true });
+    s.receipts[0]!.lines[0]!.assignment = sole('J');
+    expect(sessionProgress(s).next).toBe('settle');
+  });
+  test('a trip already paid, or with one member, goes to Settle', () => {
+    const s = trip({ kind: 'single', memberId: 'J' });
+    const { transfers } = settleSession(s);
+    setTransferPaid(s, transfers, transfers[0]!, true);
+    expect(sessionProgress(s).next).toBe('settle');
+    expect(sessionProgress({ ...trip(), members: [member('R')] }).next).toBe('settle');
+  });
+});
+
+test('every step has a page; Check without anything to check is the trip itself', () => {
+  const p = { next: 'settle' as const, toCheck: null };
+  expect((['scan', 'review', 'assign', 'settle'] as const).map((step) => tripStepRoute('s', p, step).name)).toEqual(['capture', 'session', 'assign', 'settle']);
+});
+
+test('standing by a settlement reviews the receipts that add up, and only those', () => {
+  const s = newSession({ receipts: [newReceipt({ printedTotal: 100, lines: [newLine({ amount: 100 })] }), newReceipt({ printedTotal: 100, lines: [newLine({ amount: 90 })] }), newReceipt()] });
+  confirmReceipts(s);
+  expect(s.receipts.map((x) => x.reviewed)).toEqual([true, false, false]);
 });
 
 describe('transfers marked as paid', () => {

@@ -1,13 +1,15 @@
 // Shared steps of the photo → receipts flow (home quick start and capture page).
 import { create } from 'zustand';
 import { suggestedSessionName } from '../core/session.ts';
-import type { Receipt } from '../core/types.ts';
+import type { Receipt, Session } from '../core/types.ts';
+import { newReceipt } from '../core/factory.ts';
 import { normalisePhoto } from '../ocr-browser/photos.ts';
 import { db, type PhotoRevision } from '../storage/db.ts';
 import { addDraftPhoto, getSuggestedPayer } from '../storage/repo.ts';
 import { toast } from '../components/ui.tsx';
 import { translate, useLang } from './i18n.ts';
 import { mutateSession } from './data.ts';
+import { navigate } from './router.ts';
 
 /** Session whose capture page should start scanning as soon as it opens. */
 export const useAutoScan = create<{ sessionId: string | null; set: (id: string | null) => void }>((set) => ({ sessionId: null, set: (sessionId) => set({ sessionId }) }));
@@ -33,6 +35,26 @@ export async function addPhotos(sessionId: string, files: FileList | File[]): Pr
     }
   }
   return failed;
+}
+
+/** Photos picked for a trip: store them, and scan them on its capture page. */
+export async function scanInto(sessionId: string, files: File[], opts?: { replace?: boolean }): Promise<void> {
+  for (const f of await addPhotos(sessionId, files)) toast(translate(useLang.getState().lang, f.key, { name: f.name }));
+  useAutoScan.getState().set(sessionId);
+  navigate({ name: 'capture', id: sessionId }, opts);
+}
+
+let addingManual = false;
+/** A receipt entered by hand, opened to fill in. One per tap: a second tap while the first is saved does nothing. */
+export async function addManualReceipt({ id, date }: Pick<Session, 'id' | 'date'>): Promise<void> {
+  if (addingManual) return;
+  addingManual = true;
+  try {
+    const r = newReceipt({ section: 'manual', date });
+    if (await mutateSession(id, (s) => void s.receipts.push(r))) navigate({ name: 'receipt', id, receiptId: r.id });
+  } finally {
+    addingManual = false;
+  }
 }
 
 export type ScanAcceptance = string[] | 'stale' | null;

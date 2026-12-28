@@ -9,7 +9,7 @@ import { db } from '../../storage/db.ts';
 import { returnedLines } from '../../core/returns.ts';
 import { useReturnsOf } from '../session/Returns.tsx';
 import { allocate, allocationMembers, allocationRatios, validateAllocation } from '../../core/allocation.ts';
-import { customEditorValues, describeAllocation, clearsCustomSplit, hasEveryone, percentToShares, quantityFromInput, sharesFromInput, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
+import { customEditorValues, describeAllocation, clearsCustomSplit, everyone, hasEveryone, percentToShares, quantityFromInput, sharesFromInput, sharesToPercent, toggleEveryone, toggleMember } from '../../core/allocationEdit.ts';
 import { formatMoney } from '../../core/money.ts';
 import { assignmentPreview } from '../../core/settle.ts';
 import { chargeables, type Chargeable } from '../../core/session.ts';
@@ -23,7 +23,7 @@ import { useFixFocus } from '../../app/fixFocus.ts';
 import { navigate } from '../../app/router.ts';
 import { Page } from '../../app/Shell.tsx';
 import { Badge, Button, Card, confirmDialog, Icon, IconButton, Select, MemberChip, MoneyInput, type ChipShare, Sheet, toast, useHeight } from '../../components/ui.tsx';
-import { receiptTitle, MissingSession, useSessionTrail } from '../common.tsx';
+import { receiptTitle, MissingSession, TripSteps, useSessionTrail } from '../common.tsx';
 import { readPref, writePref } from '../../app/localPrefs.ts';
 
 type AssignMode = 'line' | 'person';
@@ -57,6 +57,8 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
     setSelected(new Set());
   };
   const [brushPick, setBrush] = useState<string | null>(null);
+  // How to split a line, until one has been split on this device (it stays until the page is left: no jump on that tap).
+  const [showHint] = useState(() => readPref('assignHint') !== 'off');
   const day = session ? sessionDay(session) : '';
   const keys = new Set<string>();
   const skus = new Set<string>();
@@ -82,7 +84,10 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
   const returned = returnedLines(session, returns ?? []);
   const brush = session.members.find((m) => m.personId === brushPick) ?? session.members[0];
   const order = session.members.map((m) => m.personId);
-  const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => mutateSession(id, (s) => setAssignment(s, c, a), { edit: 'assignments' });
+  const assign = (c: Chargeable, a: Allocation | null | ((current: Allocation | null) => Allocation | null)) => {
+    if (showHint) writePref('assignHint', 'off');
+    return mutateSession(id, (s) => setAssignment(s, c, a), { edit: 'assignments' });
+  };
 
   /** 全: everyone, or nobody when everyone is on already. Clearing a custom split loses its numbers, so that asks first. */
   const tapAll = async (c: Chargeable) => {
@@ -104,16 +109,16 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
     const sg = suggestionOf(c);
     return sg ? [[c.id, { c, sg }] as const] : [];
   })));
+  /** With `remember`, the bar at the bottom says how many lines changed and offers to undo it. */
   const applyChanges = async (edits: Parameters<typeof bulkAssignments>[1], remember = true) => {
-    if (savingBulk.current) return null;
+    if (savingBulk.current) return false;
     savingBulk.current = true;
     setBulkBusy(true);
     let changes: AssignmentChange[] = [];
     try {
       const saved = await mutateSession(id, (s) => { changes = bulkAssignments(s, edits); }, { edit: 'assignments', retain: false });
-      if (!saved) return null;
-      if (remember && changes.length) setLastBulk(changes);
-      return changes.length;
+      if (saved && remember && changes.length) setLastBulk(changes);
+      return saved;
     } finally {
       savingBulk.current = false;
       setBulkBusy(false);
@@ -139,8 +144,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
       const hit = suggestions.get(cid);
       return hit ? [{ target: hit.c, allocation: hit.sg.allocation, onlyUnassigned: true }] : [];
     });
-    const n = await applyChanges(edits, remember);
-    if (n && remember) toast(t('assign.suggest.applied', { n }));
+    await applyChanges(edits, remember);
   };
   const ruleCount = [...suggestions.values()].filter(({ sg }) => sg.rule).length;
   const { owed, invalid } = assignmentPreview(session);
@@ -157,8 +161,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
   const toCheck = session.receipts.flatMap((r) => r.lines.filter((l) => l.review.flagged && !l.review.confirmed).map(() => r.id));
   const countable = all.flatMap(({ cs }) => cs).filter((c) => c.net !== 0);
   const automatic = countable.filter((c) => c.origin === 'default').length;
-  const done = countable.length - open.length - invalid.size;
-  const progress = t('assign.progress', { done, total: countable.length });
+  const defaultMember = session.members.find((m) => m.personId === session.defaultMemberId);
 
   /**
    * By person: put the picked person on the line, or take them off. A custom split (1 : 2, fixed + rest) would lose its
@@ -170,10 +173,10 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
     assign(c, (current) => toggleMember(current, memberId, order));
   };
 
-  /** Give all genuinely unassigned lines to one person. */
-  const restTo = async (memberId: string, name: string) => {
-    const n = await applyChanges(open.map((target) => ({ target, allocation: { kind: 'sole', memberId }, onlyUnassigned: true })));
-    if (n) toast(t('assign.restDone', { n, name }));
+  /** Give all genuinely unassigned lines to one person, or to everyone equally. */
+  const restTo = (allocation: Allocation | null) => {
+    setPanel(null);
+    void applyChanges(open.map((target) => ({ target, allocation, onlyUnassigned: true })));
   };
 
   const assigned = session.receipts.flatMap((r) => [...r.lines, ...r.adjustments]
@@ -181,15 +184,13 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
   const assignedCount = assigned.length;
   const resetAll = async () => {
     if (!(await confirmDialog(t('assign.resetConfirm', { n: assignedCount }), true))) return;
-    const n = await applyChanges(assigned.map((target) => ({ target, allocation: null })));
-    if (n) toast(t('assign.resetDone', { n }));
+    await applyChanges(assigned.map((target) => ({ target, allocation: null })));
   };
 
   const applyBulk = async () => {
     const people = order.filter((m) => bulkMembers.includes(m));
     const allocation: Allocation | null = people.length === 0 ? null : people.length === 1 ? { kind: 'sole', memberId: people[0]! } : { kind: 'equal', memberIds: people };
-    const n = await applyChanges(all.flatMap(({ cs }) => cs.filter((c) => selected.has(c.id)).map((target) => ({ target, allocation }))));
-    if (n === null) return;
+    if (!(await applyChanges(all.flatMap(({ cs }) => cs.filter((c) => selected.has(c.id)).map((target) => ({ target, allocation })))))) return;
     setBulkMembers([]);
     setSelecting(false);
     setSelected(new Set());
@@ -207,6 +208,7 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
         )
       }
     >
+      <TripSteps session={session} at="assign" t={t} />
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <div role="tablist" aria-label={t('assign.mode')} className="flex shrink-0 rounded-control bg-subtle p-0.5">
@@ -225,15 +227,8 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
           ]} />
           <IconButton icon="more" label={t('common.more')} onClick={() => setPanel('more')} />
         </div>
-        {countable.length > 0 && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 pt-1 text-sm font-medium tabular-nums">
-            <span>{progress}</span>
-            {automatic > 0 && <span className="text-secondary">{t('assign.autoCount', { n: automatic })}</span>}
-            <div role="progressbar" aria-label={progress} aria-valuemin={0} aria-valuemax={countable.length} aria-valuenow={done} className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-line">
-              <div className="h-full rounded-full bg-positive transition-[width] motion-reduce:transition-none" style={{ width: `${(done / countable.length) * 100}%` }} />
-            </div>
-          </div>
-        )}
+        {/* How far along is on the steps above; here, only what nobody picked. */}
+        {automatic > 0 && defaultMember && <p className="px-1 pt-1 text-sm text-secondary">{t('assign.autoLine', { n: automatic, name: defaultMember.name })}</p>}
       </div>
       {warning}
       {panel === 'more' && (
@@ -263,8 +258,11 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
       {panel === 'rest' && (
         <Sheet open title={t('assign.chooseRest')} onClose={() => setPanel(null)}>
           <p className="mb-3 text-sm text-secondary">{t('assign.unassigned')} · {open.length} · {openTotal}</p>
+          {session.members.length > 1 && (
+            <Button variant="primary" size="lg" className="mb-3 w-full" onClick={() => restTo(everyone(order))}>{t('assign.restEveryone')}</Button>
+          )}
           <div className="flex flex-wrap gap-3">
-            {session.members.map((m) => <MemberChip showName key={m.personId} member={m} onClick={() => { setPanel(null); void restTo(m.personId, m.name); }} />)}
+            {session.members.map((m) => <MemberChip showName key={m.personId} member={m} onClick={() => restTo({ kind: 'sole', memberId: m.personId })} />)}
           </div>
         </Sheet>
       )}
@@ -285,6 +283,9 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
             {t('assign.suggest.applyAll')}
           </Button>}
         </div>
+      )}
+      {mode === 'line' && showHint && countable.length > 0 && !selecting && (
+        <p className="rounded-control bg-accent-soft px-3 py-2 text-sm text-accent-deep">{t('assign.lineHint')}</p>
       )}
       {mode === 'person' && brush && (
         <>
@@ -404,11 +405,12 @@ export function AssignPage({ id, target }: { id: string; target?: string }) {
               </button>
               {open.length > 0 && (
                 <button type="button" className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-control bg-warn-soft px-1 text-sm font-semibold text-warn-deep" aria-haspopup="dialog" onClick={() => setPanel('rest')}>
-                  <span className="text-[13px]">{t('assign.restTo')}</span>
+                  <span className="text-[13px]">{t('assign.restTo', { n: open.length })}</span>
                   <span className="break-all tabular-nums" aria-live="polite">{openTotal}</span>
                 </button>
               )}
-              <Button variant="primary" size="narrow" pill className="shrink-0" onClick={() => navigate({ name: 'settle', id })}>
+              {/* The main thing to do only once every line has someone. */}
+              <Button variant={open.length || invalid.size ? 'secondary' : 'primary'} size="narrow" pill className="shrink-0" onClick={() => navigate({ name: 'settle', id })}>
                 {t('assign.toSettle')}
                 <Icon name="next" size={14} />
               </Button>
@@ -506,6 +508,7 @@ function ChargeRow({ c, session, t, suggestion, returned, onAccept, selecting, s
   const owner = allocation?.kind === 'sole' ? session.members.find((m) => m.personId === allocation.memberId) : undefined;
   const tint = owner ? { backgroundColor: `color-mix(in srgb, ${owner.color} 9%, var(--color-card))` } : undefined;
   const suggestedIds = new Set(suggestion ? allocationMembers(suggestion.allocation) : []);
+  const Row = selecting ? 'label' : 'div'; // selecting: the whole row ticks the box
   return (
     <Card
       compact
@@ -514,7 +517,7 @@ function ChargeRow({ c, session, t, suggestion, returned, onAccept, selecting, s
       style={tint}
       className={`flex flex-col gap-1 ${needsMember ? 'outline-2 -outline-offset-2 outline-warn outline-dashed' : ''}`}
     >
-      <div className="flex items-start gap-2">
+      <Row className={`flex items-start gap-2 ${selecting ? 'min-h-11' : ''}`}>
         {selecting && <input type="checkbox" className="h-6 w-6" checked={selected} onChange={onSelect} aria-label={c.label} />}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -529,7 +532,7 @@ function ChargeRow({ c, session, t, suggestion, returned, onAccept, selecting, s
           {suggestion && !selecting && <SuggestionText suggestion={suggestion} session={session} t={t} onAccept={onAccept} />}
         </div>
         <span className="text-[15px] font-medium tabular-nums">{c.net === null ? '?' : formatMoney(c.net)}</span>
-      </div>
+      </Row>
       {!selecting && !voided && (
         <div id={`fix-assignment:${c.id}`} className="flex flex-wrap items-center gap-2">
           {session.members.map((m) => (

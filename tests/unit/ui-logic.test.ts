@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { newLine, newReceipt } from '../../src/core/factory.ts';
+import { newLine, newReceipt, suggestInitials } from '../../src/core/factory.ts';
 import { nextReviewAction } from '../../src/core/session.ts';
 import type { Allocation, ReceiptLine } from '../../src/core/types.ts';
 import { clearsCustomSplit, customEditorValues, describeAllocation, everyone, hasEveryone, percentToShares, sharesToPercent, toggleEveryone, toggleMember } from '../../src/core/allocationEdit.ts';
@@ -77,7 +77,6 @@ describe('i18n', () => {
     }
     expect(translate('en', 'home.receipts', { n: 1 })).toBe('1 receipt');
     expect(translate('en', 'receipt.lines', { n: 1 })).toBe('1 line');
-    expect(translate('en', 'assign.progress', { done: 0, total: 1 })).toBe('0 of 1 line assigned');
     expect(translate('en', 'home.receipts', { n: 3 })).toBe('3 receipts');
   });
 });
@@ -112,6 +111,30 @@ describe('receipt review: one next action', () => {
   test('the first line in the order shown', () => {
     const a = line(100, { review: flagged() }), b = line(200, { review: flagged() });
     expect(nextReviewAction(newReceipt({ lines: [a, b] }), [b.id, a.id])).toMatchObject({ lineId: b.id, count: 2 });
+  });
+});
+
+test('a blank receipt asks for its items; with only a total typed, for the difference', () => {
+  expect(nextReviewAction(newReceipt())).toEqual({ kind: 'empty' });
+  expect(nextReviewAction(newReceipt({ printedTotal: 120000 }))).toEqual({ kind: 'difference', difference: -120000, suspect: null });
+});
+
+describe('initials from a name', () => {
+  test('the first letter, or the last character of a Chinese name', () => {
+    expect(suggestInitials(' rodger ', [])).toBe('R');
+    expect(suggestInitials('陳美玲', [])).toBe('玲');
+    expect(suggestInitials('  ', [])).toBe('');
+  });
+  test('taken (in any case): longer, then numbered; never over 4 characters', () => {
+    expect(suggestInitials('Ray', ['r'])).toBe('RA');
+    expect(suggestInitials('Ray Lin', ['R'])).toBe('RL');
+    expect(suggestInitials('王美玲', ['玲'])).toBe('美玲');
+    expect(suggestInitials('R', ['R', 'R2'])).toBe('R3');
+    expect(suggestInitials('Rodger', ['R', 'RO', 'ROD', 'RODG'])).toBe('R2');
+    const taken: string[] = [];
+    for (let i = 0; i < 150; i++) taken.push(suggestInitials('👨‍👩‍👧 Family', taken));
+    expect(new Set(taken).size).toBe(150);
+    expect(taken.every((x) => x.length > 0 && x.length <= 4)).toBe(true);
   });
 });
 

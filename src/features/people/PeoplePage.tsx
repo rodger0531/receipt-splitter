@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { newId } from '../../core/factory.ts';
 import type { Person, Preset } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
-import { removePerson, RepoError, savePerson, savePreset } from '../../storage/repo.ts';
-import { saveIssue, saveIssueKey, toastSaveError, usePeople, usePresets } from '../../app/data.ts';
+import { savePerson, savePreset } from '../../storage/repo.ts';
+import { toastSaveError, usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { Page } from '../../app/Shell.tsx';
 import { homeTrail } from '../common.tsx';
+import { blankPerson, PersonSheet } from './PersonSheet.tsx';
 import { Badge, Button, Card, confirmDialog, Field, Icon, inputClass, MemberChip, PALETTE, Select, Sheet } from '../../components/ui.tsx';
 
 export function PeoplePage() {
@@ -41,7 +42,7 @@ export function PeoplePage() {
             </li>
           ))}
         </ul>
-        <Button variant="primary" className="mt-2 w-full" onClick={() => setEditing(blankPerson(people?.length ?? 0))}>
+        <Button variant="primary" className="mt-2 w-full" onClick={() => setEditing(blankPerson(active))}>
           <Icon name="plus" size={16} />
           {t('people.add')}
         </Button>
@@ -76,70 +77,6 @@ export function PeoplePage() {
       {editing && <PersonSheet person={editing} onClose={() => setEditing(null)} />}
       {editingPreset && <PresetSheet preset={editingPreset} people={active} onClose={() => setEditingPreset(null)} />}
     </Page>
-  );
-}
-
-export function blankPerson(index: number): Person {
-  return { id: newId(), name: '', initials: '', color: PALETTE[index % PALETTE.length]!, archived: false };
-}
-
-export function PersonSheet({ person, onClose, onSaved }: { person: Person; onClose: () => void; onSaved?: (person: Person) => void }) {
-  const t = useT();
-  const [p, setP] = useState(person);
-  const [error, setError] = useState<string | null>(null);
-  const isNew = !person.name;
-  const save = async () => {
-    try {
-      const saved = await savePerson(db, p);
-      onSaved?.(saved);
-      onClose();
-    } catch (e) {
-      setError(t(e instanceof RepoError ? 'people.initialsTaken' : saveIssueKey(saveIssue(e))));
-    }
-  };
-  const remove = async () => {
-    if (!(await confirmDialog(t('people.removeConfirm', { name: person.name }), true))) return;
-    try {
-      await removePerson(db, person.id);
-      onClose();
-    } catch (e) {
-      toastSaveError(e);
-    }
-  };
-  return (
-    <Sheet open onClose={onClose} title={isNew ? t('people.add') : person.name}>
-      <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), void save())}>
-        <Field label={t('common.name')}>{(id) => <input id={id} className={inputClass} value={p.name} required maxLength={60} onChange={(e) => setP({ ...p, name: e.target.value })} />}</Field>
-        <Field label={t('people.initials')} hint={t('people.initialsHelp')} error={error}>
-          {(id) => <input id={id} className={inputClass} value={p.initials} required maxLength={4} autoCapitalize="characters" onChange={(e) => setP({ ...p, initials: e.target.value })} />}
-        </Field>
-        <fieldset>
-          <legend className="mb-1 text-sm font-medium text-label">{t('people.color')}</legend>
-          <div className="flex flex-wrap gap-2">
-            {PALETTE.map((c) => (
-              <button key={c} type="button" aria-label={c} aria-pressed={p.color === c} onClick={() => setP({ ...p, color: c })} className="h-11 w-11 rounded-full ring-offset-2" style={{ backgroundColor: c, boxShadow: p.color === c ? `0 0 0 3px white, 0 0 0 5px ${c}` : undefined }} />
-            ))}
-          </div>
-        </fieldset>
-        {person.archived && (
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" className="h-5 w-5" checked={p.archived} onChange={(e) => setP({ ...p, archived: e.target.checked })} /> {t('people.archived')}
-          </label>
-        )}
-        <div className="flex justify-between gap-2 pt-2">
-          {!isNew ? (
-            <Button variant="danger" onClick={() => void remove()}>
-              {t('common.delete')}
-            </Button>
-          ) : (
-            <span />
-          )}
-          <Button variant="primary" type="submit">
-            {t('common.save')}
-          </Button>
-        </div>
-      </form>
-    </Sheet>
   );
 }
 

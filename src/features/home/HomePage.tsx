@@ -3,20 +3,24 @@ import { formatMoney } from '../../core/money.ts';
 import type { SessionOverview } from '../../core/overview.ts';
 import type { Person, Session } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
-import { getSetting, listOverviews, startQuickSession } from '../../storage/repo.ts';
+import { getSetting, listOverviews, quickStart, startQuickSession } from '../../storage/repo.ts';
 import { toastSaveError } from '../../app/data.ts';
-import { addPhotos, useAutoScan } from '../../app/scanFlow.ts';
+import { scanInto } from '../../app/scanFlow.ts';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { useLongPress } from '../../components/longPress.ts';
+import { AddPerson, PersonSheet } from '../people/PersonSheet.tsx';
 import { QuickExpense } from '../session/QuickExpense.tsx';
 import { SessionMenu } from '../session/SessionMenu.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate, tripStepRoute } from '../../app/router.ts';
 import { Page, Wordmark } from '../../app/Shell.tsx';
-import { Badge, Button, Icon, IconButton, MemberChip, toast } from '../../components/ui.tsx';
+import { Badge, Button, Card, Icon, IconButton, MemberChip, toast } from '../../components/ui.tsx';
 import { allSlogansSeen, pickSlogan, rememberSlogan, seenSlogans, SLOGANS } from '../../app/slogans.ts';
-import { nextLabel, paymentStatus, Steps } from '../common.tsx';
+import { nextLabel, paymentStatus, Steps, tripName } from '../common.tsx';
+
+/** Finished trips listed before the rest is folded away. */
+const RECENT = 10;
 
 export function HomePage() {
   const t = useT();
@@ -35,14 +39,16 @@ export function HomePage() {
   };
   // Overviews, not sessions: Home lists every trip, and an overview is all it shows (see core/overview.ts).
   const sessions = useLiveQuery(() => listOverviews(db), []);
-  const people = useLiveQuery(() => db.people.toArray(), []);
-  const hasPeople = people?.some((p) => !p.archived);
+  const people = useLiveQuery(async () => (await db.people.orderBy('name').toArray()).filter((p) => !p.archived), []);
+  // Who a quick scan (or expense) starts with.
+  const start = useLiveQuery(() => quickStart(db), []);
   const [busy, setBusy] = useState(false);
   // The session a long press opened the menu for. It stays mounted once closed: an action it starts (a return) shows
   // its own sheet from there.
   const [menuFor, setMenuFor] = useState<Session | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [expense, setExpense] = useState(false);
+  const [allDone, setAllDone] = useState(false);
   // The session is read when pressed: only the latest press opens its menu (two quick presses, reads finishing out of
   // order), and not once Home is gone.
   const pressed = useRef<string | null>(null);
@@ -61,9 +67,7 @@ export function HomePage() {
     try {
       const s = await startQuickSession(db);
       if (!s) return navigate({ name: 'people' });
-      for (const f of await addPhotos(s.id, files)) toast(t(f.key, { name: f.name }));
-      useAutoScan.getState().set(s.id);
-      navigate({ name: 'capture', id: s.id });
+      await scanInto(s.id, files);
     } catch (e) {
       toastSaveError(e);
     } finally {
@@ -78,10 +82,12 @@ export function HomePage() {
   // Sessions with something left to do come first; settled ones are history.
   const all = sessions?.map((s) => ({ s, p: s.progress })) ?? [];
   const open = all.filter(({ p }) => !p.settled);
-  const done = all.filter(({ p }) => p.settled);
-  // The people a quick scan will use, as startQuickSession picks them: last session's, with current names and colours,
-  // archived ones dropped.
-  const lastPeople = (sessions?.find((s) => !s.isReturn)?.members ?? []).map((m) => people?.find((p) => p.id === m.personId)).filter((p): p is Person => !!p && !p.archived);
+  const isDue = ({ p }: (typeof all)[number]) => p.paid < p.transfers.length;
+  const done = all.filter(({ p }) => p.settled).sort((a, b) => Number(isDue(b)) - Number(isDue(a)));
+  // Every trip someone still owes money for, and the latest others: hundreds of paid trips stay one tap away.
+  const recent = allDone ? done : done.slice(0, Math.max(RECENT, done.filter(isDue).length));
+  // Nobody to split with, or no trip yet: Home walks through the first one.
+  const first = !!people && !!sessions && (!people.length || !sessions.length);
 
   return (
     <Page
@@ -101,14 +107,7 @@ export function HomePage() {
         </>
       }
     >
-      {hasPeople === undefined ? null : !hasPeople ? (
-        <section className="flex flex-col gap-3 rounded-card bg-card p-5 ring-1 ring-line">
-          <Icon name="camera" size={28} className="text-accent" />
-          <h2 className="text-xl font-bold">{t('home.welcome')}</h2>
-          <p className="text-sm text-secondary">{t('home.startHelp')}</p>
-          <Button variant="primary" size="lg" aria-label={t('home.manualSession')} onClick={() => navigate({ name: 'newSession' })}>{t('home.newSession')}</Button>
-        </section>
-      ) : (
+      {!people || !sessions ? null : first ? <FirstTrip people={people} busy={busy} onFiles={(f) => void quickScan(f)} t={t} /> : (
         <section className="flex flex-col gap-4 rounded-card bg-accent p-5 text-on-fill">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-on-fill/15">
@@ -116,19 +115,15 @@ export function HomePage() {
             </span>
             <div className="flex min-w-0 flex-col gap-1">
               <h2 className="text-xl font-bold">{busy ? t('home.preparing') : t('home.quickScan')}</h2>
-              {lastPeople.length ? (
-                <span className="flex flex-wrap items-center gap-1.5 text-sm opacity-90">
-                  {t('home.lastPeople')}
-                  {/* A thin light ring keeps a teal (or dark) member colour visible on the teal card. */}
-                  {lastPeople.map((m) => (
-                    <span key={m.id} className="inline-flex rounded-full ring-2 ring-on-fill/70">
-                      <MemberChip member={m} size="sm" active />
-                    </span>
-                  ))}
-                </span>
-              ) : (
-                <span className="text-sm opacity-90">{t('home.quickScanHelp')}</span>
-              )}
+              <span className="flex flex-wrap items-center gap-1.5 text-sm opacity-90">
+                {t(start?.again ? 'home.lastPeople' : 'session.members')}
+                {/* A thin light ring keeps a teal (or dark) member colour visible on the teal card. */}
+                {start?.people.map((m) => (
+                  <span key={m.id} className="inline-flex rounded-full ring-2 ring-on-fill/70">
+                    <MemberChip member={m} size="sm" active />
+                  </span>
+                ))}
+              </span>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -141,7 +136,7 @@ export function HomePage() {
           </div>
         </section>
       )}
-      {hasPeople && <div className="grid grid-cols-2 gap-2">
+      {!!sessions && !!people?.length && <div className="grid grid-cols-2 gap-2">
         <Button size="narrow" aria-label={t('home.manualSession')} onClick={() => navigate({ name: 'newSession' })}>
           <Icon name="plus" size={16} />
           {t('home.newSession')}
@@ -150,9 +145,9 @@ export function HomePage() {
           {t('expense.title')}
         </Button>
       </div>}
-      {expense && <QuickExpense people={(people ?? []).filter((person) => !person.archived)} onClose={() => setExpense(false)} />}
-
-      {hasPeople && sessions?.length === 0 && <p className="px-1 text-sm text-muted">{t('home.ready')}</p>}
+      {expense && <QuickExpense people={people ?? []} last={start} onClose={() => setExpense(false)} />}
+      {/* A new phone: the data lives on the old one, or in a backup of it. */}
+      {first && !sessions.length && <Button variant="ghost" className="self-center" onClick={() => navigate({ name: 'settings' })}>{t('home.restore')}</Button>}
 
       {open.length > 0 && (
         <>
@@ -176,14 +171,14 @@ export function HomePage() {
         <>
           <h2 className="px-1 pt-2 text-sm font-semibold text-muted">{t('home.sessions')}</h2>
           <ul className="flex flex-col overflow-hidden rounded-card bg-card shadow-sm ring-1 ring-line">
-            {done.map(({ s, p }) => {
+            {recent.map(({ s, p }) => {
               const unpaid = p.transfers.length - p.paid;
               const name = (id: string) => s.members.find((m) => m.personId === id)?.initials ?? '?';
               return (
                 <LongPressItem key={s.id} onLongPress={() => void openMenu(s.id)} className="flex items-center gap-1 border-b border-line-soft pr-2 last:border-b-0">
                   <button className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-3 pl-4 text-left" onClick={() => navigate({ name: 'settle', id: s.id })}>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium">{s.name || s.date}</div>
+                      <div className="truncate font-medium">{tripName(s, t)}</div>
                       <div className="truncate text-xs text-muted tabular-nums">
                         {p.transfers.length
                           ? p.transfers.map((tr) => `${name(tr.from)} → ${name(tr.to)} ${formatMoney(tr.amount)}`).join(' · ')
@@ -192,11 +187,12 @@ export function HomePage() {
                     </div>
                     <Badge tone={unpaid > 0 ? 'amber' : 'green'}>{paymentStatus(t, p.transfers.length, p.paid)}</Badge>
                   </button>
-                  <IconButton icon="more" label={t('home.tripMenu', { name: s.name || s.date || '' })} onClick={() => void openMenu(s.id)} />
+                  <IconButton icon="more" label={t('home.tripMenu', { name: tripName(s, t) })} onClick={() => void openMenu(s.id)} />
                 </LongPressItem>
               );
             })}
           </ul>
+          {recent.length < done.length && <Button variant="ghost" className="self-center" onClick={() => setAllDone(true)}>{t('home.showOlder', { n: done.length - recent.length })}</Button>}
         </>
       )}
 
@@ -206,10 +202,59 @@ export function HomePage() {
       {needsBackup && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-control bg-warn-soft p-3 text-sm text-warn-deep ring-1 ring-warn-line">
           <span>{t('home.backupReminder')}</span>
-          <Button onClick={() => navigate({ name: 'settings' })}>{t('home.backupNow')}</Button>
+          <Button className="shrink-0" onClick={() => void import('../settings/exportNow.ts').then((m) => m.exportNow()).catch(toastSaveError)}>{t('home.backupNow')}</Button>
         </div>
       )}
     </Page>
+  );
+}
+
+/** The first trip, from an empty app to a scan without leaving Home: who is splitting, then the receipt. */
+function FirstTrip({ people, busy, onFiles, t }: { people: Person[]; busy: boolean; onFiles: (files: File[]) => void; t: T }) {
+  const [editing, setEditing] = useState<Person | null>(null);
+  const ready = people.length > 1;
+  const number = (n: number, done: boolean) => (
+    <span aria-hidden className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${done ? 'bg-accent text-on-fill' : 'bg-accent-tint text-accent-deep'}`}>
+      {done ? <Icon name="check" size={13} /> : n}
+    </span>
+  );
+  return (
+    <Card className="flex flex-col gap-5">
+      <div>
+        <h2 className="text-xl font-bold">{t('home.welcome')}</h2>
+        <p className="mt-1 text-sm text-secondary">{t('home.startHelp')}</p>
+      </div>
+      <section className="flex flex-col gap-3">
+        <h3 className="flex items-center gap-2 font-semibold">{number(1, ready)}{t('home.firstPeople')}</h3>
+        {people.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {people.map((p) => (
+              <button key={p.id} type="button" onClick={() => setEditing(p)} aria-label={`${t('common.edit')} ${p.name}`} className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full bg-accent-soft px-2.5 text-sm font-medium text-accent-deep ring-1 ring-accent-line focus-visible:outline-2 focus-visible:outline-focus">
+                <MemberChip member={p} size="sm" active />
+                <span className="min-w-0 truncate">{p.name}</span>
+                <Icon name="edit" size={12} />
+              </button>
+            ))}
+          </div>
+        )}
+        <AddPerson label={t('home.firstPeopleHelp')} />
+      </section>
+      <section className="flex flex-col gap-3">
+        <h3 className="flex items-center gap-2 font-semibold">{number(2, false)}{t('home.firstPhoto')}</h3>
+        <p className="text-sm text-secondary">{busy ? t('home.preparing') : t(ready ? 'home.firstPhotoHelp' : 'home.firstNeedTwo')}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <PhotoPicker camera className="bg-accent text-on-fill" onFiles={onFiles} disabled={busy || !ready}>
+            <Icon name="camera" size={18} />
+            {t('capture.camera')}
+          </PhotoPicker>
+          <PhotoPicker className="bg-card ring-1 ring-line-strong" onFiles={onFiles} disabled={busy || !ready}>
+            <Icon name="gallery" size={18} />
+            {t('capture.gallery')}
+          </PhotoPicker>
+        </div>
+      </section>
+      {editing && <PersonSheet person={editing} onClose={() => setEditing(null)} />}
+    </Card>
   );
 }
 
@@ -223,7 +268,7 @@ function SessionHeading({ s, t, onOpen, onMenu }: { s: SessionOverview; t: T; on
           onClick={onOpen}
           className="block min-h-11 max-w-full truncate rounded-control text-left font-semibold focus-visible:outline-2 focus-visible:outline-focus"
         >
-          {s.name || s.date}
+          {tripName(s, t)}
         </button>
         <div className="text-xs text-muted">
           {s.date} · {t('home.receipts', { n: s.receipts })} · {s.members.map((m) => m.initials).join(' ')}
@@ -231,7 +276,7 @@ function SessionHeading({ s, t, onOpen, onMenu }: { s: SessionOverview; t: T; on
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {s.receipts > 0 && <span className="font-semibold tabular-nums">{total === null ? '—' : formatMoney(total)}</span>}
-        <IconButton icon="more" label={t('home.tripMenu', { name: s.name || s.date || '' })} onClick={onMenu} />
+        <IconButton icon="more" label={t('home.tripMenu', { name: tripName(s, t) })} onClick={onMenu} />
       </div>
     </div>
   );
