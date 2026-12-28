@@ -2,7 +2,6 @@
 import { describe, expect, test } from 'vitest';
 import { newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { isTransferPaid, sessionProgress, setTransferPaid, unpaidFirst } from '../../src/core/progress.ts';
-import { confirmReceipts } from '../../src/core/session.ts';
 import { tripStepRoute } from '../../src/app/router.ts';
 import { settleSession } from '../../src/core/settle.ts';
 import type { Member } from '../../src/core/types.ts';
@@ -67,12 +66,6 @@ describe('a default member covering every line', () => {
 test('every step has a page; Check without anything to check is the trip itself', () => {
   const p = { next: 'settle' as const, toCheck: null };
   expect((['scan', 'review', 'assign', 'settle'] as const).map((step) => tripStepRoute('s', p, step).name)).toEqual(['capture', 'session', 'assign', 'settle']);
-});
-
-test('standing by a settlement reviews the receipts that add up, and only those', () => {
-  const s = newSession({ receipts: [newReceipt({ printedTotal: 100, lines: [newLine({ amount: 100 })] }), newReceipt({ printedTotal: 100, lines: [newLine({ amount: 90 })] }), newReceipt()] });
-  confirmReceipts(s);
-  expect(s.receipts.map((x) => x.reviewed)).toEqual([true, false, false]);
 });
 
 describe('transfers marked as paid', () => {

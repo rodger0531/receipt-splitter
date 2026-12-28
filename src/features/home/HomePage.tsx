@@ -81,9 +81,11 @@ export function HomePage() {
 
   // Sessions with something left to do come first; settled ones are history.
   const all = sessions?.map((s) => ({ s, p: s.progress })) ?? [];
-  const open = all.filter(({ p }) => !p.settled);
+  // (One where the default member would owe for every line, and nobody has picked any yet, is not done either.)
+  const isOpen = ({ p }: (typeof all)[number]) => !p.settled || (p.next === 'assign' && p.transfers.length > 0);
+  const open = all.filter(isOpen);
   const isDue = ({ p }: (typeof all)[number]) => p.paid < p.transfers.length;
-  const done = all.filter(({ p }) => p.settled).sort((a, b) => Number(isDue(b)) - Number(isDue(a)));
+  const done = all.filter((x) => !isOpen(x)).sort((a, b) => Number(isDue(b)) - Number(isDue(a)));
   // Every trip someone still owes money for, and the latest others: hundreds of paid trips stay one tap away.
   const recent = allDone ? done : done.slice(0, Math.max(RECENT, done.filter(isDue).length));
   // No trip yet, or nobody left from the last one: Home walks through it, until a trip is started with the new names.
@@ -176,7 +178,7 @@ export function HomePage() {
               const name = (id: string) => s.members.find((m) => m.personId === id)?.initials ?? '?';
               return (
                 <LongPressItem key={s.id} onLongPress={() => void openMenu(s.id)} className="flex items-center gap-1 border-b border-line-soft pr-2 last:border-b-0">
-                  <button className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-3 pl-4 text-left" onClick={() => navigate({ name: 'settle', id: s.id })}>
+                  <button className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-3 pl-4 text-left" onClick={() => navigate(tripStepRoute(s.id, p))}>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{tripName(s, t)}</div>
                       <div className="truncate text-xs text-muted tabular-nums">

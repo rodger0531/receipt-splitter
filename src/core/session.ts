@@ -79,11 +79,6 @@ export function receiptStatus(r: Receipt): ReceiptStatus {
 /** Nothing entered yet: a manual receipt just made. */
 export const isBlank = (r: Receipt): boolean => r.lines.length === 0 && r.adjustments.length === 0;
 
-/** Sharing a settlement, or marking it paid, stands by its receipts: those that add up count as reviewed (their prices are kept). */
-export function confirmReceipts(s: Session): void {
-  for (const r of s.receipts) if (!isBlank(r) && receiptStatus(r).canMarkReviewed) r.reviewed = true;
-}
-
 /** The one thing to do next on a receipt, in order of what blocks it most. Null once reviewed (unless it no longer adds up). */
 export type ReviewAction =
   | { kind: 'empty' }

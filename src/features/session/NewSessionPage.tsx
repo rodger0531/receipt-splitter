@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { localDate, memberFromPerson, newSession } from '../../core/factory.ts';
+import type { Person } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { saveSession, setSuggestedPayer } from '../../storage/repo.ts';
 import { toastSaveError, usePeople, usePresets } from '../../app/data.ts';
@@ -49,9 +50,9 @@ export function NewSessionPage() {
     creating.current = true;
     setBusy(files ? 'photos' : 'create');
     try {
-      const chosen = memberIds.map((id) => activeById.get(id)!);
+      // From the database: someone just added may not be in the list on this page yet.
       const typed = await addTypedRef.current();
-      if (typed && !memberIds.includes(typed.id)) chosen.push(typed);
+      const chosen = (await db.people.bulkGet([...new Set([...selectedIds, ...(typed ? [typed.id] : [])])])).filter((p) => !!p && !p.archived) as Person[];
       const s = await saveSession(db, newSession({ name: name.trim(), date: date || null, members: chosen.map(memberFromPerson), defaultMemberId: defaultMemberId || null }));
       const preset = presets?.find((p) => p.id === presetId);
       if (preset?.defaultPayerId && memberIds.includes(preset.defaultPayerId)) await setSuggestedPayer(db, s.id, preset.defaultPayerId);

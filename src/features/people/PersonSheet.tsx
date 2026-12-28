@@ -14,7 +14,7 @@ export function blankPerson(active: readonly Person[]): Person {
   return { id: newId(), name: '', initials: '', color, archived: false };
 }
 
-/** Adds the name typed but not entered yet, if any; throws when it cannot be saved. */
+/** Adds the name typed but not entered yet (or waits for one still being saved), if any; throws when it cannot be saved. */
 export type AddTyped = () => Promise<Person | null>;
 
 /**
@@ -28,20 +28,24 @@ export function AddPerson({ label, onAdded, addTypedRef }: { label: string; onAd
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   // One at a time: two names entered in a moment must not get the same initials.
-  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const adding = useRef<Promise<Person | null>>(Promise.resolve(null));
   const addTyped: AddTyped = () => {
     const typed = name.trim();
-    if (!typed) return Promise.resolve(null);
+    if (!typed) return adding.current;
     setName(''); // now, not once saved: the next name may be half typed by then
     setError(null);
-    const saved = last.current.then(async () => {
+    const saved = adding.current.then(async () => {
       const active = (await db.people.toArray()).filter((p) => !p.archived);
       const same = active.find((p) => p.name.toLowerCase() === typed.toLowerCase());
       const person = same ?? (await savePerson(db, { ...blankPerson(active), name: typed, initials: suggestInitials(typed, active.map((p) => p.initials)) }));
       onAdded?.(person);
       return person;
     });
-    last.current = saved.catch(() => setName((next) => next || typed));
+    const settled = saved.catch(() => (setName((next) => next || typed), null));
+    adding.current = settled;
+    void settled.then(() => {
+      if (adding.current === settled) adding.current = Promise.resolve(null);
+    });
     return saved;
   };
   useEffect(() => {

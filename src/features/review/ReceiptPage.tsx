@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { itemKey, unitPriceOf } from '../../core/items.ts';
-import { isRest, previousPrice, type PriceRecord } from '../../core/prices.ts';
+import { isRest, itemKey, unitPriceOf } from '../../core/items.ts';
+import { previousPrice, type PriceRecord } from '../../core/prices.ts';
 import { newId, newLine } from '../../core/factory.ts';
 import { formatMoney, parseMoney } from '../../core/money.ts';
 import { needsCheck as receiptNeedsCheck, sessionProgress } from '../../core/progress.ts';
@@ -88,13 +88,15 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
 
   const addLine = (line: ReceiptLine) => void edit((r) => void r.lines.push(line));
   /** One line for what the receipt's total has over its lines: some that were missed, or a bill known by its total alone. */
-  const addDifference = () =>
+  const addDifference = () => {
+    addTypedRef.current(); // a line typed but not entered may be the one that was missing
     void edit((r) => {
       const { difference } = receiptStatus(r); // as saved by now: a second tap finds none
       if (!difference) return;
       const description = t(difference > 0 ? 'line.kind.discount' : isBlank(r) ? 'line.wholeBill' : 'line.otherItems');
       r.lines.push(newLine({ kind: difference < 0 ? 'item' : 'discount', description, amount: -difference, review: { flagged: false, issues: ['rest'], confirmed: false, alternatives: [] } }));
     });
+  };
   const removeReceipt = async () => {
     if (!(await confirmDialog(t('receipt.deleteConfirm'), true))) return;
     if (!(await mutateSession(id, (s) => void (s.receipts = s.receipts.filter((r) => r.id !== receiptId))))) return; // not deleted: keep its photos
@@ -109,8 +111,9 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
     // What is being typed is saved first (a tap on a button need not leave the input).
     (document.activeElement as HTMLElement | null)?.blur();
     addTypedRef.current();
-    if (!receipt.reviewed && !(await edit((r) => void (r.reviewed = true)))) return; // not saved: stay
-    const saved = await db.sessions.get(id); // what was just typed may have left something to check here after all
+    // Saved after what was just typed, even when reviewed before: that may have left something to check here after all.
+    if (!(await edit((r) => void (r.reviewed = true)))) return; // not saved: stay
+    const saved = await db.sessions.get(id);
     if (saved) navigate(tripStepRoute(id, sessionProgress(saved)));
   };
   // Named even while this receipt cannot be confirmed yet: what comes after it.

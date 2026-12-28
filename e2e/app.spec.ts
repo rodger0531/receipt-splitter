@@ -172,8 +172,11 @@ test('assign: each receipt folds away on its own', async ({ page }) => {
     await page.getByRole('button', { name: '手動新增收據' }).click();
     await addLine(page, name!, amount!);
     await page.getByRole('button', { name: '返回' }).click();
+    await page.getByRole('radiogroup', { name: '付款人' }).last().getByRole('button', { name: 'J', exact: true }).click();
   }
-  await page.getByRole('button', { name: '分配品項' }).click();
+  // It could settle as it is, with R (the default member) owing J for everything: not done while nobody has picked a line.
+  await page.goto('./#/');
+  await page.getByRole('button', { name: '繼續：分配品項' }).click();
 
   const first = page.getByRole('button', { name: /^1\. 手動/ });
   const second = page.getByRole('button', { name: /^2\. 手動/ });
@@ -294,34 +297,46 @@ test('a bill typed by its total alone, and several receipts paid by one person',
   await expect(page.getByRole('status').getByText('與總額相符')).toBeVisible();
   await expect(line(page, '整張收據')).toContainText('NT$900');
   await page.getByRole('button', { name: '返回' }).click();
-  // The second one, line by line: a minus is a discount, and a line typed but not entered counts when the page goes on,
-  // or is left.
+  // The second one, line by line: a minus is a discount. A line typed but not entered counts, also towards what is missing.
   await page.getByRole('button', { name: '手動新增收據' }).click();
   await addLine(page, '蛋糕', '330');
   await addLine(page, '折抵', '-60');
   await expect(line(page, '折抵')).toContainText('折扣');
+  await page.getByLabel('收據總金額').fill('500');
+  await page.getByLabel('收據總金額').blur();
   const form = page.getByRole('form', { name: '新增品項' });
   await form.getByLabel('品名').fill('咖啡');
   await form.getByLabel('金額').fill('30');
-  await page.getByRole('button', { name: /^分配品項/ }).last().click();
-  await expect(page.getByRole('heading', { level: 1, name: '分配' })).toBeVisible();
-  await expect(page.getByText('咖啡', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '補一個 NT$230 的品項' }).click();
+  await expect(line(page, '咖啡')).toContainText('NT$30');
+  await expect(line(page, '其他品項')).toContainText('NT$200');
+  const assign = page.getByRole('heading', { level: 1, name: '分配' });
+  const next = page.getByRole('button', { name: /^分配品項/ }).last();
+  await next.click();
+  await expect(assign).toBeVisible();
+  // Back on it, confirmed before: a line typed now no longer fits its total, so it does not go on past that.
   await page.goBack();
-  await form.getByLabel('金額').fill('60'); // even without a name
-  await page.getByRole('button', { name: '返回' }).click();
-  await expect(page.getByTestId('session-total')).toContainText('NT$1,260');
-  await page.getByRole('button', { name: /^分配品項/ }).click();
-  await page.getByRole('button', { name: /其餘 5 項給/ }).click();
+  await form.getByLabel('品名').fill('餅乾');
+  await form.getByLabel('金額').fill('60');
+  await next.click();
+  await expect(page.getByRole('status').getByText('品項合計與收據總額相差 +NT$60')).toBeVisible();
+  await expect(assign).toHaveCount(0);
+  await page.getByLabel('收據總金額').fill('560');
+  await page.getByLabel('收據總金額').blur();
+  await next.click();
+  await page.getByRole('button', { name: /其餘 6 項給/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: '全部人平分' }).click();
   await page.getByRole('button', { name: '結算', exact: true }).click();
-  // One question for both receipts; or one for each.
+  // One question for both receipts; or one for each, which says whose it is, also when it is the last one left.
   await expect(page.getByText('這 2 張收據由同一人付款嗎？')).toBeVisible();
   await page.getByRole('button', { name: '不是，由不同人付款' }).click();
   await expect(page.getByRole('radiogroup', { name: '付款人' })).toHaveCount(2);
-  await page.reload();
+  await page.getByRole('radiogroup', { name: '付款人' }).first().getByRole('button', { name: 'J', exact: true }).click();
+  await expect(page.getByRole('radiogroup', { name: '付款人' })).toHaveCount(1);
+  await expect(page.getByText(/^2\. 手動/)).toBeVisible();
   await payer(page, 'J').click();
-  await expect(page.getByRole('listitem').filter({ hasText: 'R → J' })).toContainText('NT$420');
-  await expect(page.getByRole('listitem').filter({ hasText: 'C → J' })).toContainText('NT$420');
+  await expect(page.getByRole('listitem').filter({ hasText: 'R → J' })).toContainText('NT$487');
+  await expect(page.getByRole('listitem').filter({ hasText: 'C → J' })).toContainText('NT$486');
 });
 
 test('the steps lead anywhere in a trip; someone new joins from the trip itself; a receipt that is gone says so', async ({ page }) => {
@@ -332,8 +347,10 @@ test('the steps lead anywhere in a trip; someone new joins from the trip itself;
   await page.getByRole('button', { name: '手動新增收據' }).click();
   await addLine(page, '鮮奶', '100');
   await expect(steps(page).getByRole('listitem').filter({ hasText: '確認' })).toHaveAttribute('aria-current', 'step');
+  await page.getByRole('form', { name: '新增品項' }).getByLabel('金額').fill('60'); // leaving adds it, even without a name
   await steps(page).getByRole('link', { name: '結算' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '結算' })).toBeVisible();
+  await expect(page.getByText('2 個品項未分配')).toBeVisible();
   await steps(page).getByRole('link', { name: /分配/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: '分配' })).toBeVisible();
   await steps(page).getByRole('link', { name: '拍照' }).click();
@@ -1166,8 +1183,12 @@ test('first session keeps the name and date while adding a person inline', async
   await expect(page.getByRole('button', { name: 'Mei' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('名稱')).toHaveValue('Lunch');
   await expect(page.getByLabel('日期')).toHaveValue('2026-11-08');
+  await page.getByLabel('加入新的人').fill('Zoe');
+  await page.getByLabel('加入新的人').press('Enter'); // and straight on, while she is still being saved
   await page.getByRole('button', { name: '建立' }).click();
   await expect(page.getByRole('heading', { name: 'Lunch' })).toBeVisible();
+  await page.getByRole('button', { name: '分帳資訊' }).click();
+  for (const name of ['Mei', 'Zoe']) await expect(page.getByRole('button', { name: `刪除 ${name}` })).toBeVisible();
 });
 
 test('returning from receipt details restores the trip scroll position', async ({ page }) => {

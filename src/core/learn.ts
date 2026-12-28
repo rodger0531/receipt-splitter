@@ -2,7 +2,7 @@
 import { validateAllocation } from './allocation.ts';
 import { sessionDay } from './factory.ts';
 import { itemKey } from './items.ts';
-import type { Allocation, ItemRule, ReceiptLine, Session } from './types.ts';
+import type { Allocation, ItemRule, Session } from './types.ts';
 
 /** Per item, its last few manual splits, newest first. */
 export type SplitHistory = Map<string, Allocation[]>;
@@ -70,7 +70,7 @@ export type Suggestion = { allocation: Allocation; rule?: true; /** How many of 
  * The most recent split of this item, when it still applies: everyone in it is in this session, and it is not a
  * fixed amount (that was for a different total).
  */
-export function suggestFor(history: SplitHistory, line: Pick<ReceiptLine, 'sku' | 'description'>, merchant: string, memberIds: readonly string[]): Suggestion | null {
+export function suggestFor(history: SplitHistory, line: Parameters<typeof itemKey>[0], merchant: string, memberIds: readonly string[]): Suggestion | null {
   const key = itemKey(line, merchant);
   const list = key ? history.get(key) : undefined;
   const newest = list?.[0];

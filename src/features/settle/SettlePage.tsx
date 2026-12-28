@@ -5,7 +5,7 @@ import { db } from '../../storage/db.ts';
 import { getSetting, setSetting } from '../../storage/repo.ts';
 import type { Receipt } from '../../core/types.ts';
 import { toNumber } from '../../core/rational.ts';
-import { confirmReceipts, receiptStatus } from '../../core/session.ts';
+import { receiptStatus } from '../../core/session.ts';
 import { checkSettlement, settleSession } from '../../core/settle.ts';
 import { mutateSession, useSession } from '../../app/data.ts';
 import { WhoPaid } from '../session/PayerChips.tsx';
@@ -85,13 +85,10 @@ export function SettlePage({ id }: { id: string }) {
   const unpaid = askPayer.filter((r) => r.payment?.kind !== 'split');
 
   const canShare = typeof navigator.share === 'function';
-  // Sharing the result stands by it (see confirmReceipts); written only when that changes a receipt.
-  const standBy = () => session.receipts.some((r) => !r.reviewed) && void mutateSession(id, confirmReceipts);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(summary);
       toast(t('common.copied'));
-      standBy();
     } catch {
       setFallback('copy');
     }
@@ -99,7 +96,6 @@ export function SettlePage({ id }: { id: string }) {
   const share = async () => {
     try {
       await navigator.share({ title: session.name, text: summary });
-      standBy();
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
       setFallback('share');
@@ -223,10 +219,7 @@ export function SettlePage({ id }: { id: string }) {
                         title={t('settle.markPaid', { from: name(tr.from), to: name(tr.to) })}
                         onClick={() => {
                           if (!paid && paidCount === st.transfers.length - 1) setJustSettled(true);
-                          void mutateSession(id, (s) => {
-                            setTransferPaid(s, st.transfers, tr, !paid);
-                            if (!paid) confirmReceipts(s);
-                          });
+                          void mutateSession(id, (s) => setTransferPaid(s, st.transfers, tr, !paid));
                         }}
                         className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-focus ${paid ? 'bg-accent text-on-fill' : 'bg-card text-faint ring-2 ring-line-strong'}`}
                       >

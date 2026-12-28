@@ -57,7 +57,7 @@ export function WhoPaid({ session, receipts }: { session: Session; receipts: rea
     <div className="flex flex-col gap-2">
       {groups.map((group) => (
         <div key={group[0]!.id} className="flex flex-col gap-1">
-          {receipts.length > 1 && <span className="text-sm">{together ? t('payment.together', { n: receipts.length }) : receiptTitle(group[0]!, session.receipts.findIndex((r) => r.id === group[0]!.id), t)}</span>}
+          {session.receipts.length > 1 && <span className="text-sm">{group.length > 1 ? t('payment.together', { n: receipts.length }) : receiptTitle(group[0]!, session.receipts.findIndex((r) => r.id === group[0]!.id), t)}</span>}
           <PayerChips session={session} receipts={group} onPick={(m) => void setPayer(session.id, group.map((r) => r.id), m)} />
         </div>
       ))}

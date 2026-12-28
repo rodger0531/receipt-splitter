@@ -24,6 +24,8 @@ describe('items', () => {
     expect(itemKey({ sku: null, description: '  Hot  Dog ' }, 'Costco')).toBe('n:costco:hot dog');
     expect(itemKey({ sku: null, description: '鮮奶' }, '全聯')).not.toBe(itemKey({ sku: null, description: '鮮奶' }, 'Costco'));
     expect(itemKey({ sku: null, description: ' ' }, 'Costco')).toBeNull();
+    // A line for the rest of a receipt, or for a whole bill, is no item: no price, no suggested split.
+    expect(itemKey(newLine({ description: '整張收據', review: { flagged: false, issues: ['rest'], confirmed: false, alternatives: [] } }), 'Costco')).toBeNull();
   });
   test('unit price: printed, else amount ÷ quantity, else amount', () => {
     expect(unitPriceOf({ unitPrice: 5000, amount: 10000, quantity: 2 })).toBe(5000);
@@ -42,9 +44,10 @@ describe('price records', () => {
     broken.receipts[0]!.printedTotal = 1;
     expect(priceRecords(broken)).toEqual([]);
     expect(priceRecords({ ...trip('2026-11-02', 36900), returnOf: { sessionId: 'x', name: 'x' } })).toEqual([]);
-    const whole = trip('2026-11-02', 36900); // one line for the whole bill has no price of its own
-    whole.receipts[0]!.lines[0]!.review.issues = ['rest'];
-    expect(priceRecords(whole)).toEqual([]);
+    // Paid for as it is: as good as reviewed, while it adds up.
+    const paid = { ...trip('2026-11-02', 36900, { reviewed: false }), paidTransfers: [{ from: 'J', to: 'R', amount: 100 }] };
+    expect(priceRecords(paid)).toHaveLength(1);
+    expect(priceRecords({ ...broken, paidTransfers: paid.paidTransfers })).toEqual([]);
   });
   test('previous price, changes and history', () => {
     const records = [trip('2026-09-01', 34900), trip('2026-11-02', 36900), trip('2026-12-07', 39900)].flatMap(priceRecords);
