@@ -19,12 +19,24 @@ function guardNetwork(page: Page) {
   return () => expect(external, 'external requests').toEqual([]);
 }
 
+/** On the new-trip page: exactly these people, in this order (a first trip starts with everyone). */
+async function pickMembers(page: Page, names: string[]) {
+  const chip = (name: string) => page.getByRole('button', { name, exact: true });
+  const picked = async (name: string) => (await chip(name).getAttribute('aria-pressed')) === 'true';
+  const everyone = ['R', 'J', 'C', '家用'];
+  await expect(async () => {
+    for (const name of everyone) if (await picked(name)) await chip(name).click();
+    for (const name of names) await chip(name).click();
+    for (const name of everyone) expect(await picked(name)).toBe(names.includes(name));
+  }).toPass();
+}
+
 async function seedPeopleAndSession(page: Page, opts: { defaultR?: boolean; members?: string[] } = {}) {
   await page.goto('./#/people');
   await page.getByRole('button', { name: /新增 R、J、C/ }).click();
   await expect(page.getByText('家用', { exact: true })).toBeVisible();
   await page.goto('./#/new');
-  for (const name of opts.members ?? ['R', 'J']) await page.getByRole('button', { name, exact: true }).click();
+  await pickMembers(page, opts.members ?? ['R', 'J']);
   if (opts.defaultR) {
     await page.locator('summary', { hasText: '預設成員' }).click();
     await page.getByLabel('預設成員').selectOption({ label: 'R' });
@@ -280,6 +292,54 @@ test('first trip, all from Home: names, a photo, who paid, everyone → share; t
   await page.getByRole('button', { name: '結算', exact: true }).click();
   await expect(page.getByRole('heading', { name: '2 筆待付款' })).toBeVisible();
   noExternal();
+});
+
+test('first trip typed by hand: everyone is in, Enter leads from name to amount to the next line, the shop names the trip', async ({ page }) => {
+  await page.goto('./');
+  const person = page.getByLabel('加入每個人，記得包含自己');
+  await expect(person).toHaveAttribute('autocorrect', 'off'); // only a real iPhone would show what it does to a name
+  await person.fill('Amy');
+  await person.press('Enter');
+  await expect(page.getByRole('button', { name: '編輯 Amy' })).toBeVisible();
+  await person.fill('Ben'); // not entered, and still not left out
+  await page.getByRole('button', { name: '新增分帳（自選成員）' }).click();
+  for (const name of ['Amy', 'Ben']) await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '先建立，稍後再加收據' }).click();
+  await page.getByRole('button', { name: '手動新增收據' }).click();
+  const form = page.getByRole('form', { name: '新增品項' });
+  const [item, amount] = [form.getByLabel('品名'), form.getByLabel('金額')];
+  await expect(item).toHaveAttribute('autocorrect', 'off');
+  await item.fill('紅茶');
+  await item.press('Enter');
+  await expect(amount).toBeFocused();
+  // The button asks for the amount as well, and for one that can be read: never a line without one.
+  for (const text of ['', '6o']) {
+    await amount.fill(text);
+    await item.focus();
+    await form.getByRole('button', { name: '新增品項' }).click();
+    await expect(amount).toBeFocused();
+  }
+  await expect(page.locator('li[id^="line-"]')).toHaveCount(0);
+  await amount.fill('60');
+  await amount.press('Enter');
+  await expect(line(page, '紅茶')).toContainText('NT$60');
+  await expect(item).toBeFocused();
+  // Not a Costco receipt unless they say so; its shop and day name the trip too, whatever changes first.
+  await expect(page.getByText(/Costco/)).toHaveCount(0);
+  await page.locator('summary', { hasText: '收據資訊' }).click();
+  const shop = page.getByLabel('商店');
+  await shop.fill('巷口茶館');
+  await shop.blur();
+  await expect(page.getByRole('heading', { level: 1, name: /^1\. 巷口茶館/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^巷口茶館 \d\d\/\d\d$/ })).toBeVisible();
+  await page.getByLabel('日期').fill('2026-12-20');
+  await expect(page.getByRole('link', { name: '巷口茶館 12/20' })).toBeVisible();
+  await shop.fill('');
+  await shop.blur();
+  await expect(page.getByRole('heading', { level: 1, name: /^1\. 手動/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^\d\d\/\d\d 的分帳$/ })).toBeVisible();
+  await page.getByLabel('類型').selectOption({ label: '賣場' });
+  await expect(page.getByRole('link', { name: 'Costco 12/20' })).toBeVisible();
 });
 
 test('a bill typed by its total alone, and several receipts paid by one person', async ({ page }) => {
@@ -641,7 +701,7 @@ test('assign: reset all; home: a long press on a session opens its menu without 
 /** A session of R and J on `date` with one reviewed manual receipt, paid by R. */
 async function trip(page: Page, name: string, date: string, lines: [string, string][]) {
   await page.goto('./#/new');
-  for (const m of ['R', 'J']) await page.getByRole('button', { name: m, exact: true }).click();
+  await pickMembers(page, ['R', 'J']);
   await page.getByLabel('名稱').fill(name);
   await page.getByLabel('日期').fill(date);
   await page.getByRole('button', { name: '建立' }).click();
@@ -964,13 +1024,14 @@ test('settlement blockers focus the missing amount, then its assignment', async 
   await seedPeopleAndSession(page);
   const tripUrl = page.url();
   await page.getByRole('button', { name: '手動新增收據' }).click();
-  const form = page.getByRole('form', { name: '新增品項' });
-  await form.getByLabel('品名').fill('測試品項'); // the amount later
-  await form.getByRole('button', { name: '新增品項' }).click();
+  await addLine(page, '測試品項', '50');
+  await openLine(page, '測試品項');
+  const amount = line(page, '測試品項').getByLabel('金額', { exact: true });
+  await amount.fill('');
+  await amount.blur();
   await expect(page.getByRole('button', { name: /測試品項.*金額未知/ })).toBeVisible();
   await page.goto(`${tripUrl}/settle`);
   await page.getByRole('button', { name: '前往', exact: true }).click();
-  const amount = line(page, '測試品項').getByLabel('金額', { exact: true });
   await expect(amount).toBeFocused();
   await amount.fill('60');
   await amount.blur();

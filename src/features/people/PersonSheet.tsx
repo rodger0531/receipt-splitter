@@ -63,7 +63,7 @@ export function AddPerson({ label, onAdded, addTypedRef }: { label: string; onAd
       <Field label={label} error={failed.length ? t('people.notAdded', { names: failed.join('、') }) : null}>
         {(id) => (
           <div className="flex gap-2">
-            <input ref={input} id={id} className={inputClass} value={name} maxLength={60} placeholder={t('people.namePlaceholder')} autoComplete="off" enterKeyHint="done" onChange={(e) => setName(e.target.value)} />
+            <input ref={input} id={id} className={inputClass} value={name} maxLength={60} placeholder={t('people.namePlaceholder')} autoComplete="off" autoCorrect="off" enterKeyHint="done" onChange={(e) => setName(e.target.value)} />
             <Button type="submit" className="shrink-0" disabled={!name.trim()}>{t('common.add')}</Button>
           </div>
         )}
@@ -104,9 +104,9 @@ export function PersonSheet({ person, onClose }: { person: Person; onClose: () =
   return (
     <Sheet open onClose={onClose} title={isNew ? t('people.add') : person.name}>
       <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), void save())}>
-        <Field label={t('common.name')}>{(id) => <input id={id} className={inputClass} value={p.name} required maxLength={60} onChange={(e) => rename(e.target.value)} />}</Field>
+        <Field label={t('common.name')}>{(id) => <input id={id} className={inputClass} value={p.name} required maxLength={60} autoCorrect="off" onChange={(e) => rename(e.target.value)} />}</Field>
         <Field label={t('people.initials')} hint={t('people.initialsHelp')} error={error}>
-          {(id) => <input id={id} className={inputClass} value={p.initials} required maxLength={4} autoCapitalize="characters" onChange={(e) => (setOwnInitials(true), setP({ ...p, initials: e.target.value }))} />}
+          {(id) => <input id={id} className={inputClass} value={p.initials} required maxLength={4} autoCapitalize="characters" autoCorrect="off" onChange={(e) => (setOwnInitials(true), setP({ ...p, initials: e.target.value }))} />}
         </Field>
         <fieldset>
           <legend className="mb-1 text-sm font-medium text-label">{t('people.color')}</legend>

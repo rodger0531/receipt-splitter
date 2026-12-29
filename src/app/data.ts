@@ -5,6 +5,7 @@ import { $ZodError } from 'zod/v4/core';
 import Dexie, { type Table } from 'dexie';
 import { create } from 'zustand';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { suggestedSessionName } from '../core/session.ts';
 import type { Session } from '../core/types.ts';
 import { db } from '../storage/db.ts';
 import { RefundTooLargeError, saveSession, sessionTables, type SessionEdit } from '../storage/repo.ts';
@@ -60,6 +61,9 @@ export async function mutateSession(
         base = stored;
         const next = structuredClone(stored);
         if (await recipe(next) === false || !current()) return null;
+        // A trip without a name, or still named after its receipts, follows a change of their shops or day.
+        const [was, name] = [suggestedSessionName(stored), suggestedSessionName(next)];
+        if (name !== was && (!next.name || next.name === was)) next.name = name ?? '';
         await saveSession(db, next, edit);
         if (!current()) Dexie.currentTransaction?.abort();
         return true;

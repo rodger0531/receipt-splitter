@@ -11,7 +11,7 @@ import { useLongPress } from '../../components/longPress.ts';
 import { AddPerson, PersonSheet, type AddTyped } from '../people/PersonSheet.tsx';
 import { QuickExpense } from '../session/QuickExpense.tsx';
 import { SessionMenu } from '../session/SessionMenu.tsx';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useT, type T } from '../../app/i18n.ts';
 import { navigate, tripStepRoute } from '../../app/router.ts';
 import { Page, Wordmark } from '../../app/Shell.tsx';
@@ -90,6 +90,8 @@ export function HomePage() {
   const recent = allDone ? done : done.slice(0, Math.max(RECENT, done.filter(isDue).length));
   // No trip yet, or nobody left from the last one: Home walks through it, until a trip is started with the new names.
   const first = !!people && !!sessions && start !== undefined && !start?.again;
+  // A name typed there but not entered yet still belongs to the trip about to start.
+  const addTypedRef = useRef<AddTyped>(async () => undefined);
 
   return (
     <Page
@@ -109,7 +111,7 @@ export function HomePage() {
         </>
       }
     >
-      {!people || !sessions || start === undefined ? null : first ? <FirstTrip people={people} busy={busy} onFiles={(f) => void quickScan(f)} t={t} /> : (
+      {!people || !sessions || start === undefined ? null : first ? <FirstTrip people={people} busy={busy} onFiles={(f) => void quickScan(f)} addTypedRef={addTypedRef} t={t} /> : (
         <section className="flex flex-col gap-4 rounded-card bg-accent p-5 text-on-fill">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-on-fill/15">
@@ -139,7 +141,7 @@ export function HomePage() {
         </section>
       )}
       {!!sessions && !!people?.length && <div className="grid grid-cols-2 gap-2">
-        <Button size="narrow" aria-label={t('home.manualSession')} onClick={() => navigate({ name: 'newSession' })}>
+        <Button size="narrow" aria-label={t('home.manualSession')} onClick={() => void addTypedRef.current().then(() => navigate({ name: 'newSession' }), toastSaveError)}>
           <Icon name="plus" size={16} />
           {t('home.newSession')}
         </Button>
@@ -212,9 +214,8 @@ export function HomePage() {
 }
 
 /** The first trip, from an empty app to a scan without leaving Home: who is splitting, then the receipt. */
-function FirstTrip({ people, busy, onFiles, t }: { people: Person[]; busy: boolean; onFiles: (files: File[]) => void; t: T }) {
+function FirstTrip({ people, busy, onFiles, addTypedRef, t }: { people: Person[]; busy: boolean; onFiles: (files: File[]) => void; addTypedRef: RefObject<AddTyped>; t: T }) {
   const [editing, setEditing] = useState<Person | null>(null);
-  const addTypedRef = useRef<AddTyped>(async () => undefined);
   const scan = (files: File[]) => void addTypedRef.current().then(() => onFiles(files), toastSaveError);
   const ready = people.length > 1;
   const number = (n: number, done: boolean) => (

@@ -5,7 +5,7 @@ import { previousPrice, type PriceRecord } from '../../core/prices.ts';
 import { newId, newLine } from '../../core/factory.ts';
 import { formatMoney, parseMoney } from '../../core/money.ts';
 import { needsCheck as receiptNeedsCheck, sessionProgress } from '../../core/progress.ts';
-import { isBlank, nextReviewAction, receiptStatus, suggestedSessionName } from '../../core/session.ts';
+import { isBlank, nextReviewAction, receiptStatus } from '../../core/session.ts';
 import type { LineKind, Receipt, ReceiptLine } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
 import { rememberSkuName } from '../../storage/repo.ts';
@@ -54,15 +54,13 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
     edit((r) => recipe(r.lines.find((l) => l.id === lineId)!), onRetrySaved);
   /**
    * The shop's name. On another shop's invoice it is remembered for its tax ID (used on later scans of that seller);
-   * cleared, it goes back to the tax ID. A session still named after its receipts follows the new name.
+   * cleared, it goes back to the tax ID.
    */
   const renameShop = (value: string, onRetrySaved: () => void) =>
-    mutateSession(id, (s) => {
-      const r = s.receipts.find((x) => x.id === receiptId)!;
-      const before = suggestedSessionName(s);
+    edit((r) => {
       // Invoice receipts saved before the tax ID was kept: it is in their default name ("統編 00690819").
       const seller = r.sellerId ?? (r.invoiceNumber ? /^\D*(\d{8})$/.exec(r.merchant)?.[1] : undefined);
-      const fallback = seller ? t('einvoice.merchant', { id: seller }) : 'Costco';
+      const fallback = seller ? t('einvoice.merchant', { id: seller }) : r.section === 'manual' ? '' : 'Costco';
       const name = value.trim();
       r.merchant = name || fallback;
       if (seller) {
@@ -70,8 +68,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
         if (name && name !== fallback) r.merchantNamedAt = new Date().toISOString();
         else delete r.merchantNamedAt;
       }
-      if (s.name === before) s.name = suggestedSessionName(s) ?? s.name;
-    }, { onRetrySaved });
+    }, onRetrySaved);
 
   // Sorting matters (and is offered) only while a line is flagged.
   const anyFlagged = st.unconfirmedLines.length > 0;
@@ -234,7 +231,10 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
           <div className="flex flex-col gap-3 pb-3">
             <div className="grid grid-cols-1 gap-2 min-[370px]:grid-cols-2">
               <Field label={t('receipt.section')}>
-                {(fid) => <Select id={fid} value={receipt.section} onChange={(v) => void edit((r) => void (r.section = v))} options={(['main', 'food_court', 'pharmacy', 'manual'] as const).map((v) => ({ value: v, label: t(`section.${v}`) }))} />}
+                {(fid) => <Select id={fid} value={receipt.section} onChange={(v) => void edit((r) => {
+                  r.section = v;
+                  if (v !== 'manual') r.merchant ||= 'Costco'; // its shop is not asked for any more
+                })} options={(['main', 'food_court', 'pharmacy', 'manual'] as const).map((v) => ({ value: v, label: t(`section.${v}`) }))} />}
               </Field>
               <Field label={t('common.date')}>
                 {(fid) => (
@@ -366,7 +366,8 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
 const unfinished = new Map<string, string>();
 
 /**
- * A line typed in one go: name, amount, Enter, and the next. Either may be missing, to be filled in on the line.
+ * A line typed in one go: name, Enter, amount, Enter, and the next. A name alone never makes a line: it leads to the
+ * amount (the name may be missing, to be filled in on the line).
  * `addTypedRef`: adds an amount typed but not entered, before the page goes on; false when it was not saved, or when there
  * is only a name or an amount that cannot be read (asked for then). Leaving the page adds an amount too. (Not leaving the
  * inputs, as elsewhere: the new row would move the button being pressed from under the pointer.)
@@ -411,15 +412,16 @@ function AddLine({ receiptId, count, onAdd, addTypedRef, t }: { receiptId: strin
       className="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-end gap-2 rounded-card bg-card p-3 ring-1 ring-line"
       onSubmit={(e) => {
         e.preventDefault();
+        if (amount === null) return second.current?.focus(); // missing, or not a number
         first.current?.focus(); // phones keep the keyboard up for the next line
-        if (!bad && (name.trim() || amount !== null)) void add();
+        void add();
       }}
     >
-      <Field label={t('line.description')}>{(id) => <input ref={first} id={id} className={inputClass} value={name} maxLength={200} autoComplete="off" onChange={(e) => setName(e.target.value)} />}</Field>
+      <Field label={t('line.description')}>{(id) => <input ref={first} id={id} className={inputClass} value={name} maxLength={200} autoComplete="off" autoCorrect="off" enterKeyHint="next" onChange={(e) => setName(e.target.value)} />}</Field>
       <Field label={t('line.amount')}>
         {(id) => <input ref={second} id={id} className={`${inputClass} text-right tabular-nums ${bad ? 'border-danger-edge bg-danger-soft' : ''}`} inputMode="decimal" enterKeyHint="done" aria-invalid={bad} value={text} autoComplete="off" onChange={(e) => setText(e.target.value)} />}
       </Field>
-      <IconButton type="submit" icon="plus" variant="secondary" small label={t('receipt.addLine')} disabled={bad || (!name.trim() && amount === null)} />
+      <IconButton type="submit" icon="plus" variant="secondary" small label={t('receipt.addLine')} disabled={!name.trim() && !text.trim()} />
     </form>
   );
 }

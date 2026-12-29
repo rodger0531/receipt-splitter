@@ -100,6 +100,10 @@ test('duplicate matching checks every trip for invoice number or matching date, 
   expect(likelyReceiptDuplicate(fresh, [prior], prior.id)?.receiptId).toBe(receipt.id); // scanned again into the same trip
   expect(likelyReceiptDuplicate({ ...fresh, date: '2026-12-11' }, [prior], 'current')).toBeUndefined();
   expect(likelyReceiptDuplicate({ ...fresh, lines: [newLine({ sku: '456', amount: 1200 })] }, [prior], 'current')).toBeUndefined();
+  // Typed by hand without its shop, then scanned: the day, total and items are enough; another shop's name rules it out.
+  const typed = (merchant: string) => [newSession({ receipts: [{ ...receipt, merchant, printedTotal: null }] })];
+  expect(likelyReceiptDuplicate(fresh, typed(''), 'current')).toBeDefined();
+  expect(likelyReceiptDuplicate(fresh, typed('全聯'), 'current')).toBeUndefined();
   const invoice = { ...receipt, invoiceNumber: 'AB12345678' };
   expect(likelyReceiptDuplicate({ ...fresh, date: null, invoiceNumber: invoice.invoiceNumber }, [{ ...prior, receipts: [invoice] }], 'current')?.tripId).toBe(prior.id);
   // The same invoice in the same trip is refused when saving, not asked about.

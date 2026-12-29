@@ -165,14 +165,14 @@ export function receiptTotal(r: Receipt): Money | null {
 
 /**
  * A name for a session from its receipts: the shops (as each receipt names its merchant) and the day of the first
- * dated receipt, "盛禾商行 11/30", "Costco、盛禾商行 12/01", "Costco +2 12/01". Null without receipts.
+ * dated receipt, "盛禾商行 11/30", "Costco、盛禾商行 12/01", "Costco +2 12/01". Null when none names its shop.
  */
 export function suggestedSessionName(s: Pick<Session, 'receipts' | 'date'>): string | null {
-  if (!s.receipts.length) return null;
   const shops = [...new Set(s.receipts.map((r) => r.merchant.trim()).filter(Boolean))];
+  if (!shops.length) return null;
   const day = s.receipts.find((r) => r.date)?.date ?? s.date;
   const who = shops.length <= 2 ? shops.join('、') : `${shops[0]} +${shops.length - 1}`;
-  return `${who}${day ? ` ${day.slice(5).replace('-', '/')}` : ''}`.trim().slice(0, 80) || null;
+  return `${who}${day ? ` ${day.slice(5).replace('-', '/')}` : ''}`.slice(0, 80);
 }
 
 /** What the session's receipts add up to; null while any amount is unknown. */

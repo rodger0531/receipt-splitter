@@ -1,6 +1,5 @@
 // Shared steps of the photo → receipts flow (home quick start and capture page).
 import { create } from 'zustand';
-import { suggestedSessionName } from '../core/session.ts';
 import type { Receipt, Session } from '../core/types.ts';
 import { newReceipt } from '../core/factory.ts';
 import { normalisePhoto } from '../ocr-browser/photos.ts';
@@ -45,12 +44,12 @@ export async function scanInto(sessionId: string, files: File[], opts?: { replac
 }
 
 let addingManual = false;
-/** A receipt entered by hand, opened to fill in. One per tap: a second tap while the first is saved does nothing. */
+/** A receipt entered by hand, opened to fill in; its shop is the user's to name (Costco's are scanned). One per tap: a second tap while the first is saved does nothing. */
 export async function addManualReceipt({ id, date }: Pick<Session, 'id' | 'date'>): Promise<void> {
   if (addingManual) return;
   addingManual = true;
   try {
-    const r = newReceipt({ section: 'manual', date });
+    const r = newReceipt({ section: 'manual', merchant: '', date });
     if (await mutateSession(id, (s) => void s.receipts.push(r))) navigate({ name: 'receipt', id, receiptId: r.id });
   } finally {
     addingManual = false;
@@ -96,7 +95,6 @@ export async function acceptReceipts(sessionId: string, receipts: Receipt[], pho
     if (!s.date) s.date = accepted.find((r) => r.date)?.date ?? s.date;
     for (const r of accepted) r.date ??= s.date;
     s.receipts.push(...accepted);
-    if (!s.name.trim()) s.name = suggestedSessionName(s) ?? '';
     added = accepted.map((r) => r.id);
   }, { retain: false, current, tables: [db.draftPhotos] });
   return saved ? added : stale ? 'stale' : null;

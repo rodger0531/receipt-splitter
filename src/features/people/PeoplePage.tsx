@@ -109,7 +109,7 @@ function PresetSheet({ preset, people, onClose }: { preset: Preset; people: Pers
   return (
     <Sheet open onClose={onClose} title={isNew ? t('presets.add') : preset.name}>
       <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), void save())}>
-        <Field label={t('common.name')}>{(id) => <input id={id} className={inputClass} value={p.name} required maxLength={60} onChange={(e) => setP({ ...p, name: e.target.value })} />}</Field>
+        <Field label={t('common.name')}>{(id) => <input id={id} className={inputClass} value={p.name} required maxLength={60} autoCorrect="off" onChange={(e) => setP({ ...p, name: e.target.value })} />}</Field>
         <fieldset>
           <legend className="mb-1 text-sm font-medium text-label">{t('session.members')}</legend>
           <div className="flex flex-wrap gap-2">

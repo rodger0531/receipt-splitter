@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { localDate, memberFromPerson, newSession } from '../../core/factory.ts';
 import type { Person } from '../../core/types.ts';
 import { db } from '../../storage/db.ts';
-import { saveSession, setSuggestedPayer } from '../../storage/repo.ts';
+import { quickStart, saveSession, setSuggestedPayer } from '../../storage/repo.ts';
 import { toastSaveError, usePeople, usePresets } from '../../app/data.ts';
 import { useT } from '../../app/i18n.ts';
 import { navigate } from '../../app/router.ts';
@@ -20,6 +20,12 @@ export function NewSessionPage() {
   const [name, setName] = useState('');
   const [date, setDate] = useState(() => localDate());
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // A first trip starts with everyone, as Home's camera does: they have just been added there.
+  useEffect(() => {
+    void quickStart(db).then((start) => {
+      if (start && !start.again) setSelectedIds((ids) => (ids.length ? ids : start.people.map((p) => p.id)));
+    });
+  }, []);
   const [preferredId, setPreferredId] = useState('');
   const activeById = new Map(people?.map((p) => [p.id, p]));
   const memberIds = selectedIds.filter((id) => activeById.has(id));
@@ -92,7 +98,7 @@ export function NewSessionPage() {
       </Card>
       <Card className="flex flex-col gap-3">
         <Field label={t('session.name')} hint={t('session.namePlaceholder')}>
-          {(id) => <input id={id} className={inputClass} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}
+          {(id) => <input id={id} className={inputClass} value={name} maxLength={80} autoCorrect="off" onChange={(e) => setName(e.target.value)} />}
         </Field>
         <Field label={t('common.date')}>{(id) => <input id={id} type="date" className={dateInputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
         <details>

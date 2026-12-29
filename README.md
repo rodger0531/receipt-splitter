@@ -31,7 +31,7 @@ A local-first PWA for splitting Costco Taiwan receipts. You photograph the recei
   - The total is checked against independent readings: the total box, payment minus change, and the barcode digits.
   - Coupon and item counts are checked against the printed counts.
   - A receipt cannot be marked reviewed while there is a mismatch or an unknown amount.
-  - By hand: name, amount, Enter, and the next. With only the receipt total typed, one tap adds the whole bill (or whatever is missing) as one line; nothing is ever balanced without that tap.
+  - By hand: name, Enter, amount, Enter, and the next. With only the receipt total typed, one tap adds the whole bill (or whatever is missing) as one line; nothing is ever balanced without that tap.
 - **Assign:**
   - Tap members to split a line (sole, or equal between the tapped members), or tap *Everyone*. Each line says who pays what (an equal split's amount each, a custom split's amount per person).
   - Or assign by person: pick someone, then tap all of their lines.

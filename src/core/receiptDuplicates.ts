@@ -31,7 +31,8 @@ export function likelyReceiptDuplicate(receipt: Receipt, sessions: readonly Sess
       // The same invoice in this trip is refused when saving (acceptReceipts), so there is nothing to ask.
       if (receipt.invoiceNumber && receipt.invoiceNumber === previous.invoiceNumber) return session.id === currentId ? undefined : match;
       if (!date || total === null || total <= 0 || !items.size || previous.date !== date || (previous.printedTotal ?? receiptTotal(previous)) !== total ||
-        (receipt.sellerId && previous.sellerId ? receipt.sellerId !== previous.sellerId : !shop || shop !== normalized(previous.merchant))) continue;
+        // (One typed by hand may not say its shop: then the rest decides.)
+        (receipt.sellerId && previous.sellerId ? receipt.sellerId !== previous.sellerId : !shop || (previous.merchant && shop !== normalized(previous.merchant)))) continue;
       const prior = signature(previous);
       let overlap = 0;
       for (const [token, count] of items) overlap += Math.min(count, prior.get(token) ?? 0);

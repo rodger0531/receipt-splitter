@@ -62,7 +62,7 @@ export function QuickExpense({ people, last, onClose }: { people: Person[]; last
         </div>
       ) : (
         <form className="grid gap-3" onSubmit={(event) => void submit(event)}>
-          <Field label={t('expense.label')}>{(id) => <input id={id} className={inputClass} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+          <Field label={t('expense.label')}>{(id) => <input id={id} className={inputClass} maxLength={60} autoCorrect="off" value={name} onChange={(e) => setName(e.target.value)} />}</Field>
           <Field label={t('expense.amount')}>{(id) => <input id={id} className={inputClass} inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} />}</Field>
           <fieldset className="flex flex-wrap gap-2">
             <legend className="mb-2 text-sm font-medium">{t('expense.payer')}</legend>

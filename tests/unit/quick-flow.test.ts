@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { memberFromPerson, newLine, newReceipt, newSession } from '../../src/core/factory.ts';
 import { db } from '../../src/storage/db.ts';
 import { addDraftPhoto, getSuggestedPayer, quickStart, replaceDraftPhoto, saveSession, savePerson, startQuickSession } from '../../src/storage/repo.ts';
+import { mutateSession } from '../../src/app/data.ts';
 import { acceptReceipts } from '../../src/app/scanFlow.ts';
 import { suggestedSessionName } from '../../src/core/session.ts';
 import type { Person } from '../../src/core/types.ts';
@@ -78,6 +79,25 @@ describe('accepting scanned receipts', () => {
     await acceptReceipts(named.id, [newReceipt({ merchant: '盛禾商行', date: '2026-11-30' })]);
     expect((await db.sessions.get(named.id))!.name).toBe('週末採買');
   });
+  test('a session named after its receipts follows them, until someone names it or clears its name', async () => {
+    const s = await saveSession(db, newSession({ date: '2026-12-08' }));
+    const name = async () => (await db.sessions.get(s.id))!.name;
+    const typed = newReceipt({ merchant: '', date: '2026-12-08' });
+    await mutateSession(s.id, (x) => void x.receipts.push(typed));
+    expect(await name()).toBe(''); // no shop, no name
+    await mutateSession(s.id, (x) => void (x.receipts[0]!.merchant = '巷口茶館'));
+    expect(await name()).toBe('巷口茶館 12/08');
+    await acceptReceipts(s.id, [newReceipt({ merchant: 'Costco', date: '2026-12-08' })]);
+    expect(await name()).toBe('巷口茶館、Costco 12/08');
+    await mutateSession(s.id, (x) => void (x.receipts = x.receipts.filter((r) => r.id !== typed.id)));
+    expect(await name()).toBe('Costco 12/08');
+    await mutateSession(s.id, (x) => void (x.name = ''));
+    await mutateSession(s.id, (x) => void (x.receipts[0]!.printedTotal = 100));
+    expect(await name()).toBe(''); // cleared on purpose
+    await mutateSession(s.id, (x) => void (x.name = '週末採買'));
+    await mutateSession(s.id, (x) => void (x.receipts = []));
+    expect(await name()).toBe('週末採買');
+  });
   test('rejects the whole batch when an input photo was replaced, then accepts a fresh scan', async () => {
     const trip = await saveSession(db, newSession());
     const first = await addDraftPhoto(db, trip.id, new Blob(['first']), 10, 10);
@@ -133,11 +153,12 @@ describe('invoices and returns in the session', () => {
 });
 
 describe('suggested session names', () => {
-  test('shop and day of the first dated receipt; two shops joined, more counted; none without receipts', () => {
+  test('shop and day of the first dated receipt; two shops joined, more counted; none without a shop', () => {
     const r = (merchant: string, date: string | null = null) => newReceipt({ merchant, date });
     expect(suggestedSessionName({ receipts: [r('Costco', '2026-12-01'), r('Costco')], date: '2026-12-08' })).toBe('Costco 12/01');
     expect(suggestedSessionName({ receipts: [r('Costco', '2026-12-01'), r('盛禾商行')], date: null })).toBe('Costco、盛禾商行 12/01');
     expect(suggestedSessionName({ receipts: [r('Costco'), r('盛禾商行'), r('lululemon')], date: '2026-12-08' })).toBe('Costco +2 12/08');
-    expect(suggestedSessionName({ receipts: [], date: '2026-12-08' })).toBeNull();
+    expect(suggestedSessionName({ receipts: [r(''), r('Costco', '2026-12-01')], date: '2026-12-08' })).toBe('Costco 12/01');
+    for (const receipts of [[], [r('', '2026-12-01')]]) expect(suggestedSessionName({ receipts, date: '2026-12-08' })).toBeNull();
   });
 });

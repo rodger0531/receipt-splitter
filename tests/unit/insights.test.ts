@@ -39,3 +39,11 @@ test('spending by place keeps cents', () => {
   const s = newSession({ date: '2026-12-01', members, receipts: [receipt(4950)] });
   expect(monthlySpending([s], '2026-12').places).toEqual([{ place: { kind: 'section', section: 'main' }, amount: 4950 }]);
 });
+
+test('a bill typed by hand is spent at Costco only when its shop says so', () => {
+  const s = newSession({ date: '2026-12-01', members, receipts: [receipt(3000, { merchant: '' }), receipt(2000, { merchant: 'costco 中和' })] });
+  expect(monthlySpending([s], '2026-12').places).toEqual([
+    { place: { kind: 'section', section: 'manual' }, amount: 3000 },
+    { place: { kind: 'section', section: 'main' }, amount: 2000 },
+  ]);
+});

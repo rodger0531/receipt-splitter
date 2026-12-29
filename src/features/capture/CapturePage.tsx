@@ -16,7 +16,7 @@ import { Page } from '../../app/Shell.tsx';
 import { Button, Card, CommitInput, Field, Icon, IconButton, toast } from '../../components/ui.tsx';
 import { PhotoPicker } from '../../components/PhotoPicker.tsx';
 import { WhoPaid } from '../session/PayerChips.tsx';
-import { nextLabel, receiptTitle, StatusBadge, MissingSession, TripSteps, useSessionTrail } from '../common.tsx';
+import { nextLabel, receiptTitle, StatusBadge, MissingSession, tripName, TripSteps, useSessionTrail } from '../common.tsx';
 
 const STAGES = ['prepare', 'layout', 'read', 'verify'] as const;
 
@@ -244,7 +244,7 @@ export function CapturePage({ id }: { id: string }) {
                 </div>
                 {match && (
                   <div className="mt-2 grid gap-2 rounded-control bg-warn-soft p-2 text-sm text-warn-deep">
-                    <p>{t('capture.possibleDuplicate', { trip: match.name, date: match.date })}</p>
+                    <p>{t('capture.possibleDuplicate', { trip: tripName(match, t), date: match.date })}</p>
                     <label className="flex min-h-11 items-center gap-2">
                       <input type="checkbox" className="h-5 w-5" checked={allowed.has(r.id)} disabled={saving} onChange={(e) => {
                         const keep = e.target.checked;

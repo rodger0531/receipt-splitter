@@ -128,11 +128,15 @@ function useInputDraft(value: string) {
   };
 }
 
-/** Text input that commits on blur/Enter, so typing does not write to the database on every key. */
+/**
+ * Text input that commits on blur/Enter, so typing does not write to the database on every key. No autocorrect, here and
+ * on every other name: iOS swaps a word it doubts as the field is left ("Tea" → "Yea"), after the last look at it.
+ */
 export function CommitInput({ value, onCommit, className, ...p }: { value: string; onCommit: Commit<string> } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
   const draft = useInputDraft(value);
   return (
     <input
+      autoCorrect="off"
       {...p}
       className={cx(inputClass, className)}
       value={draft.text}

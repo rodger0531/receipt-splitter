@@ -8,12 +8,13 @@ import type { Money, Receipt, Session } from './types.ts';
 /** YYYY-MM of a session: its date, else the day it was made. */
 export const monthOf = (s: Session): string => sessionDay(s).slice(0, 7);
 
-/** Where a receipt was spent: a Costco section, or the merchant for anything else. */
-export type Place = { kind: 'section'; section: 'main' | 'food_court' | 'pharmacy' } | { kind: 'merchant'; name: string };
+/** Where a receipt was spent: a Costco section, or the merchant for anything else ("manual" when nobody named it). */
+export type Place = { kind: 'section'; section: Receipt['section'] } | { kind: 'merchant'; name: string };
 
 function placeOf(r: Receipt): Place {
-  if (r.section !== 'manual') return { kind: 'section', section: r.section };
-  return /costco/i.test(r.merchant) || !r.merchant.trim() ? { kind: 'section', section: 'main' } : { kind: 'merchant', name: r.merchant.trim() };
+  const shop = r.merchant.trim();
+  if (r.section !== 'manual' || !shop) return { kind: 'section', section: r.section };
+  return /costco/i.test(shop) ? { kind: 'section', section: 'main' } : { kind: 'merchant', name: shop };
 }
 const placeKey = (p: Place) => (p.kind === 'section' ? `section:${p.section}` : `merchant:${p.name}`);
 
