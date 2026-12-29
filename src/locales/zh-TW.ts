@@ -190,6 +190,7 @@ export const zhTW: Record<MessageKey, string> = {
   'receipt.next.apply': '套用',
   'receipt.next.payer': '請選擇或確認付款人',
   'receipt.next.done': '全部相符',
+  'receipt.next.unverified': '可以繼續。填上收據總金額，可再核對一次。',
   'scan.separate': '這張收據旁邊還有另一張，但讀不到它的抬頭。請確認內容是否完整。',
   'scan.cutMarker': '第 {photo} 張照片在折價券或取消品項的金額前就結束了，下一張照片應與它重疊。',
   'scan.invoiceTotal': '電子發票 QR Code 的總額是 NT${qr}，但收據讀到的是 NT${read}。已採用 QR Code 的總額，請檢查品項。',

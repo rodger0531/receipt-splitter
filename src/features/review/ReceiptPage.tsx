@@ -164,7 +164,7 @@ export function ReceiptPage({ id, receiptId, target }: { id: string; receiptId: 
                     ? t('receipt.next.difference', { amount: formatMoney(action.difference, { sign: true }) })
                     : action.kind === 'payer'
                       ? t('receipt.next.payer')
-                      : t('receipt.next.done')}
+                      : t(st.state === 'matched' ? 'receipt.next.done' : 'receipt.next.unverified')}
             </span>
             {action.kind === 'done' ? (
               <Button variant="primary" className="shrink-0" onClick={() => void confirmAndGo()}>

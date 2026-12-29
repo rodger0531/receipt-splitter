@@ -189,6 +189,7 @@ export const en = {
   'receipt.next.apply': 'Apply',
   'receipt.next.payer': 'Choose or confirm who paid',
   'receipt.next.done': 'Everything adds up',
+  'receipt.next.unverified': 'Ready. Add the total to double-check.',
   'scan.separate': 'This receipt was found beside another one, but its header could not be read. Check that it is complete.',
   'scan.cutMarker': 'Photo {photo} ends just before the amount of a coupon or void. The next photo should overlap it.',
   'scan.invoiceTotal': 'The e-invoice QR code gives a total of NT${qr}, but the receipt was read as NT${read}. The QR total is used: check the lines.',

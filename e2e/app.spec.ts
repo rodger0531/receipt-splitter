@@ -340,6 +340,12 @@ test('first trip typed by hand: everyone is in, Enter leads from name to amount 
   await expect(page.getByRole('link', { name: /^\d\d\/\d\d 的分帳$/ })).toBeVisible();
   await page.getByLabel('類型').selectOption({ label: '賣場' });
   await expect(page.getByRole('link', { name: 'Costco 12/20' })).toBeVisible();
+  // Its total is optional: nothing claims to add up until there is one to compare with.
+  await payer(page, 'Amy').click();
+  await expect(page.getByText('可以繼續。')).toBeVisible();
+  await page.getByLabel('收據總金額').fill('60');
+  await page.getByLabel('收據總金額').blur();
+  await expect(page.getByText('全部相符')).toBeVisible();
 });
 
 test('a bill typed by its total alone, and several receipts paid by one person', async ({ page }) => {
